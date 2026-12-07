@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/api_constants.dart';
+import '../../../core/utils/error_parser.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/professor_tokens.dart';
@@ -103,7 +104,7 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Unable to load analytics: $e',
+              Text('Unable to load analytics. ${ErrorParser.parse(e)}',
                   style: const TextStyle(color: AppColors.dangerRose)),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -205,7 +206,11 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
                                 const SizedBox(height: 24),
                                 _AtRiskPanel(
                                     courseId: courseId,
-                                    students: data['at_risk_students']),
+                                    students: data['at_risk_students'],
+                                    initialThreshold:
+                                        (data['at_risk_threshold'] as num?)
+                                                ?.toDouble() ??
+                                            40.0),
                               ],
                             ),
                           ),
@@ -218,7 +223,10 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
                       const SizedBox(height: 24),
                       _AtRiskPanel(
                           courseId: courseId,
-                          students: data['at_risk_students']),
+                          students: data['at_risk_students'],
+                          initialThreshold:
+                              (data['at_risk_threshold'] as num?)?.toDouble() ??
+                                  40.0),
                     ],
                   ],
                 );
@@ -576,15 +584,34 @@ class _WeightagePanel extends StatelessWidget {
 class _AtRiskPanel extends ConsumerStatefulWidget {
   final int courseId;
   final List<dynamic> students;
-  const _AtRiskPanel({required this.courseId, required this.students});
+  final double initialThreshold;
+  const _AtRiskPanel({
+    required this.courseId,
+    required this.students,
+    this.initialThreshold = 40.0,
+  });
 
   @override
   ConsumerState<_AtRiskPanel> createState() => _AtRiskPanelState();
 }
 
 class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
-  double _threshold = 50.0;
+  late double _threshold;
   bool _isRefreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _threshold = widget.initialThreshold;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AtRiskPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialThreshold != widget.initialThreshold && !_isRefreshing) {
+      _threshold = widget.initialThreshold;
+    }
+  }
 
   Future<void> _applyThreshold() async {
     setState(() => _isRefreshing = true);
@@ -873,13 +900,13 @@ class _AssessmentComponentBreakdownRow extends StatelessWidget {
         title: 'Midterm Average',
         value: '${mid.toStringAsFixed(1)} / 20',
         subtitle: 'Max 20 marks (Fixed)',
-        color: const Color(0xFF10B981),
+        color: const Color(0xFF2648C8),
       ),
       _ComponentCard(
         title: 'Final Exam Average',
         value: '${fin.toStringAsFixed(1)} / 50',
         subtitle: 'Max 50 marks (Fixed)',
-        color: const Color(0xFF10B981),
+        color: const Color(0xFF2648C8),
       ),
       _ComponentCard(
         title: 'Internal Combined',
@@ -891,7 +918,7 @@ class _AssessmentComponentBreakdownRow extends StatelessWidget {
         title: 'Total OBE Score',
         value: '${total.toStringAsFixed(1)} / 100',
         subtitle: 'Composite Average (Max 100)',
-        color: const Color(0xFF10B981),
+        color: const Color(0xFF2648C8),
       ),
     ];
 

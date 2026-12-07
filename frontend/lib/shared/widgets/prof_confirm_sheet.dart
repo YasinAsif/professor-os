@@ -82,7 +82,7 @@ class ProfConfirmSheet {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isDangerous
                           ? const Color(0xFFB91C1C)
-                          : const Color(0xFF10B981),
+                          : const Color(0xFF2648C8),
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),

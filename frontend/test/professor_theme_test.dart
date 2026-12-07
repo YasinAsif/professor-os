@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:professor_os/core/theme/professor_tokens.dart';
 import 'package:professor_os/core/theme/app_theme.dart';
+import 'package:professor_os/shared/widgets/prof_button.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,37 @@ void main() {
       expect(light.extensions[ProfessorTokens], same(ProfessorTokens.light));
       expect(light.textTheme.bodyMedium?.fontFamily, contains('IBM Plex Sans'));
       expect(light.brightness, Brightness.light);
+    });
+
+    test('dark tokens use cohesive cobalt accent ramp', () {
+      const dark = ProfessorTokens.dark;
+      expect(dark.accent, const Color(0xFF4F6FE8));
+      expect(dark.accentInk, const Color(0xFF8DA2FB));
+    });
+
+    testWidgets('ProfButton exposes button semantics and inkwell focus', (
+      tester,
+    ) async {
+      var tapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: ProfButton(
+              label: 'Save Grade',
+              onPressed: () => tapped = true,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(InkWell), findsOneWidget);
+      final semantics = tester.getSemantics(find.byType(ProfButton));
+      expect(semantics.label, contains('Save Grade'));
+
+      await tester.tap(find.text('Save Grade'));
+      await tester.pump();
+      expect(tapped, isTrue);
     });
   });
 }

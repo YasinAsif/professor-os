@@ -86,7 +86,7 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
               loading: () => const Center(
                   child: CircularProgressIndicator(color: AppColors.signal)),
               error: (err, _) => Center(
-                child: Text('Error: $err',
+                child: Text('Could not load signup requests. ${ErrorParser.parse(err)}',
                     style: GoogleFonts.ibmPlexSans(color: AppColors.dangerRose)),
               ),
               data: (users) {
@@ -155,7 +155,7 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
         title: Text('Reject $name?',
             style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
         content: Text(
-            'This will permanently remove their registration. They will need to sign up again.',
+            'This will permanently remove their registration and cannot be undone. They will need to sign up again.',
             style: GoogleFonts.ibmPlexSans(
                 fontSize: 14, color: AppColors.textSecondary)),
         actions: [

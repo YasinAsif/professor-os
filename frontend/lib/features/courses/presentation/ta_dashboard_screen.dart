@@ -47,54 +47,70 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
       int pending = 0;
       int graded = 0;
 
-      for (final course in courses) {
-        final courseId = course['id'] as int;
-        final assignmentsRes =
-            await repo.listAssignments(courseId, status: 'published');
-        final assignments = (assignmentsRes['assignments'] as List<dynamic>)
-            .cast<Map<String, dynamic>>();
+      // Fetch assignments across all courses in parallel instead of serially.
+      final courseAssignments = await Future.wait(
+        courses.map((course) async {
+          final courseId = course['id'] as int;
+          try {
+            final res = await repo.listAssignments(courseId, status: 'published');
+            final list = (res['assignments'] as List<dynamic>)
+                .cast<Map<String, dynamic>>();
+            return (course, list);
+          } catch (_) {
+            return (course, <Map<String, dynamic>>[]);
+          }
+        }),
+      );
 
+      final submissionFutures = <Future<void>>[];
+      for (final (course, assignments) in courseAssignments) {
+        final courseId = course['id'] as int;
         for (final a in assignments) {
           final aid = a['id'] as int;
-          try {
-            final subsRes = await repo.listSubmissions(courseId, aid);
-            final submissions = (subsRes['submissions'] as List<dynamic>? ?? [])
-                .whereType<Map<String, dynamic>>()
-                .toList();
-            final reviewCount = submissions
-                .where((submission) => submission['needs_review'] == true)
-                .length;
-            final promptCount = submissions.where((submission) {
-              final reasons = submission['triage_reasons'];
-              return reasons is List && reasons.contains('injection_detected');
-            }).length;
-            final unreadableCount = submissions.where((submission) {
-              final reasons = submission['triage_reasons'];
-              return reasons is List &&
-                  reasons.any((reason) =>
-                      reason == 'blank_or_unreadable' ||
-                      reason == 'scanned_or_image_only');
-            }).length;
-            final p = subsRes['pending_count'] as int? ?? 0;
-            final g = subsRes['graded_count'] as int? ?? 0;
-            pending += p;
-            graded += g;
-            if (p > 0) {
-              tasks.add({
-                'course_id': courseId,
-                'course_name': '${course['code']} – ${course['title']}',
-                'assignment_id': aid,
-                'assignment_title': a['title'],
-                'pending_count': p,
-                'review_count': reviewCount,
-                'prompt_count': promptCount,
-                'unreadable_count': unreadableCount,
-                'deadline': a['deadline'],
-              });
-            }
-          } catch (_) {}
+          submissionFutures.add(() async {
+            try {
+              final subsRes = await repo.listSubmissions(courseId, aid);
+              final submissions =
+                  (subsRes['submissions'] as List<dynamic>? ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .toList();
+              final reviewCount = submissions
+                  .where((submission) => submission['needs_review'] == true)
+                  .length;
+              final promptCount = submissions.where((submission) {
+                final reasons = submission['triage_reasons'];
+                return reasons is List &&
+                    reasons.contains('injection_detected');
+              }).length;
+              final unreadableCount = submissions.where((submission) {
+                final reasons = submission['triage_reasons'];
+                return reasons is List &&
+                    reasons.any((reason) =>
+                        reason == 'blank_or_unreadable' ||
+                        reason == 'scanned_or_image_only');
+              }).length;
+              final p = subsRes['pending_count'] as int? ?? 0;
+              final g = subsRes['graded_count'] as int? ?? 0;
+              pending += p;
+              graded += g;
+              if (p > 0) {
+                tasks.add({
+                  'course_id': courseId,
+                  'course_name': '${course['code']} – ${course['title']}',
+                  'assignment_id': aid,
+                  'assignment_title': a['title'],
+                  'pending_count': p,
+                  'review_count': reviewCount,
+                  'prompt_count': promptCount,
+                  'unreadable_count': unreadableCount,
+                  'deadline': a['deadline'],
+                });
+              }
+            } catch (_) {}
+          }());
         }
       }
+      await Future.wait(submissionFutures);
 
       if (mounted) {
         setState(() {

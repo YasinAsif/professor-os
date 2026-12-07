@@ -40,14 +40,14 @@ class StudentDashboardScreen extends ConsumerWidget {
         title: const ProfBreadcrumbs(
           items: [
             BreadcrumbItem(label: 'Home', path: '/dashboard'),
-            BreadcrumbItem(label: 'Student Terminal'),
+            BreadcrumbItem(label: 'Dashboard'),
           ],
         ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(
             height: 1,
-            color: isDark ? AppColorsDark.rule : const Color(0xFFE2E8F0),
+            color: context.t.border,
           ),
         ),
         actions: [
@@ -62,12 +62,12 @@ class StudentDashboardScreen extends ConsumerWidget {
                     fontWeight: FontWeight.w600, fontSize: 13, color: Colors.white),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
+                backgroundColor: context.t.accent,
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.r6)),
+                    borderRadius: BorderRadius.circular(Radii.sm)),
               ),
             ),
           ),
@@ -169,8 +169,9 @@ class StudentDashboardScreen extends ConsumerWidget {
               icon: Icons.school_rounded,
               title: 'Not enrolled in any courses',
               subtitle:
-                  'Your professor will enroll you shortly. Contact them if you believe this is an error.',
-              actionLabel: null,
+                  'Enter an invitation code from your instructor or wait to be enrolled.',
+              actionLabel: 'Join Course',
+              onAction: () => _showJoinDialog(context, ref),
             );
           }
 
@@ -179,11 +180,12 @@ class StudentDashboardScreen extends ConsumerWidget {
             children: [
               // The first read is the student's workload, not a profile dossier.
               Container(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
                 decoration: BoxDecoration(
-                  color: context.t.invertBg,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: context.t.shadowMd,
+                  color: context.t.surface,
+                  borderRadius: BorderRadius.circular(Radii.lg),
+                  border: Border.all(color: context.t.border),
+                  boxShadow: context.t.shadowSm,
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -194,35 +196,56 @@ class StudentDashboardScreen extends ConsumerWidget {
                         children: [
                           Text(
                             'YOUR ACADEMIC DESK',
-                            style: GoogleFonts.ibmPlexSans(
-                              fontSize: 10,
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 1.1,
-                              color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE),
+                              letterSpacing: 1.0,
+                              color: context.t.accentInk,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           Text(
-                            'Welcome back,\n${(user?['full_name'] as String? ?? 'Student').split(' ').first}.',
+                            'Welcome back, ${(user?['full_name'] as String? ?? 'Student').split(' ').first}.',
                             style: GoogleFonts.ibmPlexSans(
-                              fontSize: 30,
-                              height: 1.08,
+                              fontSize: 26,
+                              height: 1.15,
                               fontWeight: FontWeight.w700,
-                              color: context.t.invertInk,
-                              letterSpacing: -1.1,
+                              color: context.t.ink,
+                              letterSpacing: -0.7,
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          Text('Here is what needs your attention.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE))),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Here is what needs your attention.',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13.5,
+                              color: context.t.ink2,
+                            ),
+                          ),
                         ],
                       ),
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(allCourses.length.toString().padLeft(2, '0'), style: GoogleFonts.ibmPlexMono(fontSize: 54, height: 1, fontWeight: FontWeight.w700, color: context.t.accent)),
+                        Text(
+                          allCourses.length.toString().padLeft(2, '0'),
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 44,
+                            height: 1,
+                            fontWeight: FontWeight.w700,
+                            color: context.t.accent,
+                          ),
+                        ),
                         const SizedBox(height: 6),
-                        Text('ACTIVE COURSES', style: GoogleFonts.ibmPlexMono(fontSize: 9, letterSpacing: .6, color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE))),
+                        Text(
+                          'ACTIVE COURSES',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 9.5,
+                            letterSpacing: 0.6,
+                            color: context.t.ink2,
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -312,7 +335,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                               ? AppColors.accentAmber
                               : AppColors.signal,
                     ),
-                    title: Text(item['title']?.toString() ?? 'Assignment'),
+                    title: Text((item['title'] ?? item['assignment_title'])?.toString() ?? 'Assignment'),
                     subtitle: Text(isFeedback
                         ? 'Score: ${item['score'] ?? '-'}/${item['max_marks'] ?? '-'} • ${item['date_label'] ?? 'Graded'}'
                         : item['needs_review'] == true

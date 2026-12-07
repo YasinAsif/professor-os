@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../../core/theme/app_theme.dart';
 import '../../core/theme/professor_tokens.dart';
 import '../../core/motion.dart';
 
@@ -45,7 +44,7 @@ class _ProfButtonState extends State<ProfButton> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.t;
     final isEnabled = widget.onPressed != null && !widget.isLoading;
 
     // Size dimensions
@@ -75,67 +74,40 @@ class _ProfButtonState extends State<ProfButton> {
         break;
     }
 
-    // Color resolution
+    // Color resolution using unified ProfessorTokens
     Color bgColor;
     Color fgColor;
     Border? border;
 
     switch (widget.variant) {
+      case ProfButtonVariant.primary:
       case ProfButtonVariant.cta:
-        bgColor = _isHovered ? AppColors.ctaHover : AppColors.cta;
+        bgColor = _isHovered ? tokens.accentDeep : tokens.accent;
         fgColor = Colors.white;
         break;
       case ProfButtonVariant.secondary:
-        bgColor = isDark
-            ? (_isHovered ? AppColors.surfaceHigh : AppColors.surfaceMid)
-            : (_isHovered
-                  ? AppColorsLight.surfaceHigh
-                  : AppColorsLight.surfaceMid);
-        fgColor = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
-        border = Border.all(
-          color: isDark ? AppColors.rule : AppColorsLight.rule,
-          width: 1,
-        );
+        bgColor = _isHovered ? tokens.surface3 : tokens.surface2;
+        fgColor = tokens.ink;
+        border = Border.all(color: tokens.border, width: 1);
         break;
       case ProfButtonVariant.outline:
-        bgColor = _isHovered
-            ? (isDark
-                  ? AppColors.surfaceMid.withOpacity(0.5)
-                  : AppColorsLight.surfaceMid)
-            : Colors.transparent;
-        fgColor = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
-        border = Border.all(
-          color: isDark ? AppColors.ruleStrong : AppColorsLight.ruleStrong,
-          width: 1,
-        );
+        bgColor = _isHovered ? tokens.surface2 : Colors.transparent;
+        fgColor = tokens.ink;
+        border = Border.all(color: tokens.border2, width: 1);
         break;
       case ProfButtonVariant.danger:
-        bgColor = _isHovered
-            ? const Color(0xFFB91C1C)
-            : const Color(0xFFDC2626);
+        bgColor = _isHovered ? const Color(0xFF881D21) : tokens.critInk;
         fgColor = Colors.white;
         break;
       case ProfButtonVariant.ghost:
-        bgColor = _isHovered
-            ? (isDark
-                  ? AppColors.surfaceMid.withOpacity(0.4)
-                  : AppColorsLight.surfaceMid)
-            : Colors.transparent;
-        fgColor = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
-        break;
-      case ProfButtonVariant.primary:
-        bgColor = _isHovered
-            ? const Color(0xFF047857)
-            : const Color(0xFF10B981);
-        fgColor = Colors.white;
+        bgColor = _isHovered ? tokens.surface2 : Colors.transparent;
+        fgColor = tokens.ink2;
         break;
     }
 
     if (!isEnabled) {
-      bgColor = isDark
-          ? AppColors.surfaceMid.withOpacity(0.4)
-          : const Color(0xFFE2E8F0);
-      fgColor = isDark ? AppColors.inkGhost : const Color(0xFF94A3B8);
+      bgColor = tokens.surface2;
+      fgColor = tokens.ink3;
       border = null;
     }
 
@@ -176,37 +148,40 @@ class _ProfButtonState extends State<ProfButton> {
       ],
     );
 
-    Widget button = MouseRegion(
-      cursor: isEnabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) {
-        if (isEnabled && mounted) setState(() => _isHovered = true);
-      },
-      onExit: (_) {
-        if (isEnabled && mounted) setState(() => _isHovered = false);
-      },
-      child: GestureDetector(
-        onTap: isEnabled ? widget.onPressed : null,
-        onTapDown: isEnabled ? (_) => setState(() => _isPressed = true) : null,
-        onTapUp: isEnabled ? (_) => setState(() => _isPressed = false) : null,
-        onTapCancel: isEnabled
-            ? () => setState(() => _isPressed = false)
-            : null,
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedScale(
-          duration: context.motion(Dur.micro),
-          curve: AppCurves.spring,
-          scale: _isPressed && !context.reduceMotion ? .975 : 1,
-          child: AnimatedContainer(
-            duration: context.motion(Dur.micro),
-            height: height,
-            padding: padding,
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: radius,
-              border: border,
+    Widget button = Semantics(
+      button: true,
+      enabled: isEnabled,
+      label: widget.label ?? widget.tooltip,
+      child: AnimatedScale(
+        duration: context.motion(Dur.micro),
+        curve: AppCurves.spring,
+        scale: _isPressed && !context.reduceMotion ? .975 : 1,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            onTap: isEnabled ? widget.onPressed : null,
+            onHover: (hovered) {
+              if (isEnabled && mounted) setState(() => _isHovered = hovered);
+            },
+            onHighlightChanged: (pressed) {
+              if (isEnabled && mounted) setState(() => _isPressed = pressed);
+            },
+            borderRadius: radius,
+            mouseCursor:
+                isEnabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+            child: AnimatedContainer(
+              duration: context.motion(Dur.micro),
+              height: height,
+              padding: padding,
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: radius,
+                border: border,
+              ),
+              alignment: Alignment.center,
+              child: content,
             ),
-            alignment: Alignment.center,
-            child: content,
           ),
         ),
       ),

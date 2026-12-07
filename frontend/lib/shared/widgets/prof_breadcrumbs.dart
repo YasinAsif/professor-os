@@ -110,7 +110,7 @@ class _BreadcrumbNodeState extends State<_BreadcrumbNode> {
         fontWeight: widget.isLast ? FontWeight.w600 : FontWeight.w500,
         color: widget.isLast
             ? widget.inkPrimary
-            : (_isHovered ? const Color(0xFF10B981) : widget.inkSecondary),
+            : (_isHovered ? const Color(0xFF2648C8) : widget.inkSecondary),
         decoration: (_isHovered && isClickable) ? TextDecoration.underline : TextDecoration.none,
       ),
       maxLines: 1,
@@ -147,7 +147,7 @@ class _BreadcrumbNodeState extends State<_BreadcrumbNode> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(
-            color: _isHovered ? const Color(0xFF10B981).withOpacity(0.08) : Colors.transparent,
+            color: _isHovered ? const Color(0xFF2648C8).withOpacity(0.08) : Colors.transparent,
             borderRadius: BorderRadius.circular(4),
           ),
           child: Row(
@@ -157,14 +157,14 @@ class _BreadcrumbNodeState extends State<_BreadcrumbNode> {
                 Icon(
                   widget.item.icon ?? Icons.home_outlined,
                   size: widget.fontSize + 1,
-                  color: _isHovered ? const Color(0xFF10B981) : widget.inkSecondary,
+                  color: _isHovered ? const Color(0xFF2648C8) : widget.inkSecondary,
                 ),
                 const SizedBox(width: 5),
               ] else if (widget.item.icon != null) ...[
                 Icon(
                   widget.item.icon,
                   size: widget.fontSize + 1,
-                  color: _isHovered ? const Color(0xFF10B981) : widget.inkSecondary,
+                  color: _isHovered ? const Color(0xFF2648C8) : widget.inkSecondary,
                 ),
                 const SizedBox(width: 5),
               ],

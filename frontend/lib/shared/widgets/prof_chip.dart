@@ -23,7 +23,7 @@ class ProfChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = activeColor ?? const Color(0xFF10B981);
+    final primary = activeColor ?? const Color(0xFF2648C8);
 
     final bgColor = isSelected
         ? primary.withOpacity(isDark ? 0.2 : 0.12)

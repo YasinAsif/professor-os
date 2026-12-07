@@ -1,4 +1,6 @@
-# ProfessorOS Code Issues Report
+# ProfessorOS Code Issues Report (Historical Archive)
+
+> **Status: Superseded (2026-12-07).** This report was generated on 2026-08-17 during early development. The critical issues listed below (such as missing `await db.commit()` on assignment/rubric deletes and CSV enrollment imports) have since been resolved in the codebase. Kept for historical reference.
 
 Date: 2026-08-17
 Severity: Critical, High, Medium

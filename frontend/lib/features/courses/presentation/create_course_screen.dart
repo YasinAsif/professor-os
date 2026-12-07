@@ -177,14 +177,14 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
 
     if (m != 20) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Midterm weightage must be exactly 20 marks.'),
+        content: Text('HEC (Higher Education Commission) rules fix the Midterm at 20 marks. Set Midterm to 20 to continue.'),
         backgroundColor: AppColors.feedbackRed,
       ));
       return;
     }
     if (f != 50) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Final Exam weightage must be exactly 50 marks.'),
+        content: Text('HEC rules fix the Final Exam at 50 marks. Set Final Exam to 50 to continue.'),
         backgroundColor: AppColors.feedbackRed,
       ));
       return;
@@ -192,7 +192,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     final internalTotal = (q + a).roundToDouble();
     if (internalTotal > 30.001) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Internal assessment weightage cannot exceed 30 marks (currently ${internalTotal.toInt()}).'),
+        content: Text('HEC rules cap internal assessments (quizzes + assignments) at 30 marks total (currently ${internalTotal.toInt()}).'),
         backgroundColor: AppColors.feedbackRed,
       ));
       return;
@@ -343,7 +343,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF2648C8)))
           : Form(
               key: _formKey,
               child: ListView(
@@ -430,7 +430,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
+                          backgroundColor: const Color(0xFF2648C8),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -464,8 +464,8 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     required bool isComplete,
     required bool isDark,
   }) {
-    final activeBg = const Color(0xFF10B981).withOpacity(0.1);
-    const activeBorder = Color(0xFF10B981);
+    final activeBg = const Color(0xFF2648C8).withOpacity(0.1);
+    const activeBorder = Color(0xFF2648C8);
     final inactiveBorder = isDark ? const Color(0xFF232935) : const Color(0xFFD5DAE4);
 
     return InkWell(
@@ -483,7 +483,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           color: isActive ? activeBg : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isActive ? activeBorder : (isComplete ? const Color(0xFF10B981) : inactiveBorder),
+            color: isActive ? activeBorder : (isComplete ? const Color(0xFF2648C8) : inactiveBorder),
             width: isActive ? 1.5 : 1,
           ),
         ),
@@ -491,14 +491,14 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (isComplete)
-              const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF10B981))
+              const Icon(Icons.check_circle_rounded, size: 16, color: Color(0xFF2648C8))
             else
               Container(
                 width: 18,
                 height: 18,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isActive ? const Color(0xFF10B981) : Colors.grey.withOpacity(0.3),
+                  color: isActive ? const Color(0xFF2648C8) : Colors.grey.withOpacity(0.3),
                 ),
                 alignment: Alignment.center,
                 child: Text(
@@ -512,7 +512,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               style: GoogleFonts.ibmPlexSans(
                 fontSize: 13,
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                color: isActive ? const Color(0xFF10B981) : (isDark ? Colors.white70 : Colors.black87),
+                color: isActive ? const Color(0xFF2648C8) : (isDark ? Colors.white70 : Colors.black87),
               ),
             ),
           ],
@@ -632,7 +632,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       }
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
+                backgroundColor: const Color(0xFF2648C8),
                 foregroundColor: Colors.white,
               ),
               child: saving
@@ -731,10 +731,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withOpacity(0.1),
+                color: const Color(0xFF2648C8).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.menu_book_rounded, color: Color(0xFF10B981), size: 22),
+              child: const Icon(Icons.menu_book_rounded, color: Color(0xFF2648C8), size: 22),
             ),
             const SizedBox(width: 12),
             Column(
@@ -788,8 +788,8 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             builder: (context, ref, child) {
               final profsAsync = ref.watch(professorsListProvider);
               return profsAsync.when(
-                loading: () => const LinearProgressIndicator(color: Color(0xFF10B981)),
-                error: (e, _) => Text('Error loading faculty list: $e',
+                loading: () => const LinearProgressIndicator(color: Color(0xFF2648C8)),
+                error: (e, _) => Text('Could not load the list of professors. ${ErrorParser.parse(e)}',
                     style: const TextStyle(color: AppColors.feedbackRed)),
                 data: (profs) {
                   return DropdownButtonFormField<int>(
@@ -807,7 +807,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                        borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
                       ),
                     ),
                     items: profs.map<DropdownMenuItem<int>>((p) {
@@ -828,14 +828,14 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF10B981).withOpacity(0.06),
+            color: const Color(0xFF2648C8).withOpacity(0.06),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF10B981).withOpacity(0.2)),
+            border: Border.all(color: const Color(0xFF2648C8).withOpacity(0.2)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.hub_outlined, size: 18, color: Color(0xFF10B981)),
+              const Icon(Icons.hub_outlined, size: 18, color: Color(0xFF2648C8)),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -858,10 +858,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             ),
             TextButton.icon(
               onPressed: () => _openNewMasterCourseDialog(context, isDark, inkPrimary, inkSecondary, ruleColor),
-              icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF10B981)),
+              icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF2648C8)),
               label: Text(
                 '+ New Curriculum Course',
-                style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF10B981)),
+                style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF2648C8)),
               ),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -873,7 +873,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
         const SizedBox(height: 6),
         if (_loadingMasterCourses)
-          const LinearProgressIndicator(color: Color(0xFF10B981))
+          const LinearProgressIndicator(color: Color(0xFF2648C8))
         else if (_masterCourses.isNotEmpty)
           DropdownButtonFormField<int>(
             value: _selectedMasterCourseId,
@@ -891,7 +891,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
               ),
             ),
             items: _masterCourses.map<DropdownMenuItem<int>>((c) {
@@ -1004,7 +1004,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                             style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: const Color(0xFF10B981))),
+                                color: const Color(0xFF2648C8))),
                       ),
                     ],
                     onChanged: (val) {
@@ -1029,7 +1029,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(
-                            color: Color(0xFF10B981), width: 1.5),
+                            color: Color(0xFF2648C8), width: 1.5),
                       ),
                     ),
                   ),
@@ -1079,7 +1079,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(
-                            color: Color(0xFF10B981), width: 1.5),
+                            color: Color(0xFF2648C8), width: 1.5),
                       ),
                     ),
                   ),
@@ -1112,7 +1112,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
+              borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
             ),
           ),
         ),
@@ -1148,7 +1148,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'Students with cumulative scores below this threshold are automatically flagged on the Cohort Intelligence matrix.',
+          'Students whose course average falls below this percentage are flagged as At-Risk on the analytics dashboard so you can follow up early.',
           style: GoogleFonts.ibmPlexSans(fontSize: 12, color: inkSecondary, height: 1.4),
         ),
         const SizedBox(height: 12),
@@ -1191,17 +1191,17 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withOpacity(0.1),
+                color: const Color(0xFF2648C8).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.balance_rounded, color: Color(0xFF10B981), size: 22),
+              child: const Icon(Icons.balance_rounded, color: Color(0xFF2648C8), size: 22),
             ),
             const SizedBox(width: 12),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Step 2: OBE Assessment Weightage Rules',
+                  'Step 2: Assessment Weightage (HEC / OBE Rules)',
                   style: GoogleFonts.ibmPlexSans(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
@@ -1209,7 +1209,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                   ),
                 ),
                 Text(
-                  'Midterm = 20, Final = 50 (fixed). Internal assessments combined <= 30 marks.',
+                  'HEC university rules fix Midterm at 20 and Final at 50 marks. Internal work (quizzes & assignments) totals up to 30 marks.',
                   style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
                 ),
               ],
@@ -1223,12 +1223,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: isValid
-                ? const Color(0xFF10B981).withOpacity(0.08)
+                ? const Color(0xFF2648C8).withOpacity(0.08)
                 : AppColors.feedbackRed.withOpacity(0.08),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isValid
-                  ? const Color(0xFF10B981).withOpacity(0.3)
+                  ? const Color(0xFF2648C8).withOpacity(0.3)
                   : AppColors.feedbackRed.withOpacity(0.3),
             ),
           ),
@@ -1239,7 +1239,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 children: [
                   Icon(
                     isValid ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
-                    color: isValid ? const Color(0xFF10B981) : AppColors.feedbackRed,
+                    color: isValid ? const Color(0xFF2648C8) : AppColors.feedbackRed,
                     size: 22,
                   ),
                   const SizedBox(width: 10),
@@ -1253,7 +1253,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: isValid ? const Color(0xFF10B981) : AppColors.feedbackRed,
+                        color: isValid ? const Color(0xFF2648C8) : AppColors.feedbackRed,
                       ),
                     ),
                   ),

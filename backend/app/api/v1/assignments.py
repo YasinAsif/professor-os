@@ -23,6 +23,39 @@ import json
 import re
 
 
+_STUDENT_SECRET_KEYS = (
+    "teacher_reference_answer",
+    "reference_answer",
+    "answer_key",
+    "rubric_guidelines",
+    "ground_truth",
+    "correct",
+    "correct_answer",
+    "answer",
+    "distractor_rationale",
+    "rationale",
+)
+
+
+def _strip_question_secrets(item: dict) -> None:
+    for secret in _STUDENT_SECRET_KEYS:
+        item.pop(secret, None)
+    raw_opts = item.get("options")
+    if isinstance(raw_opts, list):
+        clean_opts = []
+        for opt in raw_opts:
+            if isinstance(opt, dict):
+                clean_opts.append(str(opt.get("text") or opt.get("option") or opt.get("label") or opt).strip())
+            else:
+                clean_opts.append(str(opt).strip())
+        item["options"] = clean_opts
+    parts = item.get("parts")
+    if isinstance(parts, list):
+        for p in parts:
+            if isinstance(p, dict):
+                _strip_question_secrets(p)
+
+
 def _sanitize_mcq_description(desc: Optional[str]) -> Optional[str]:
     """Sanitizes assignment description for student visibility, stripping teacher ground truth."""
     if not desc:
@@ -32,23 +65,13 @@ def _sanitize_mcq_description(desc: Optional[str]) -> Optional[str]:
         try:
             data = json.loads(stripped)
             if isinstance(data, dict):
-                for k in ["teacher_reference_answer", "reference_answer", "answer_key", "rubric_guidelines"]:
+                for k in _STUDENT_SECRET_KEYS:
                     data.pop(k, None)
                 questions = data.get("questions")
                 if isinstance(questions, list):
                     for q in questions:
                         if isinstance(q, dict):
-                            for secret in ["correct", "correct_answer", "answer", "reference_answer", "distractor_rationale", "rationale"]:
-                                q.pop(secret, None)
-                            raw_opts = q.get("options")
-                            if isinstance(raw_opts, list):
-                                clean_opts = []
-                                for opt in raw_opts:
-                                    if isinstance(opt, dict):
-                                        clean_opts.append(str(opt.get("text") or opt.get("option") or opt.get("label") or opt).strip())
-                                    else:
-                                        clean_opts.append(str(opt).strip())
-                                q["options"] = clean_opts
+                            _strip_question_secrets(q)
                 return json.dumps(data)
         except Exception:
             pass
@@ -308,14 +331,9 @@ async def get_rubric(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    course_svc = CourseService(db)
     svc = AssignmentService(db)
     try:
-        # Verify user has access to this course
-        await course_svc.get_course_with_access_check(course_id, user)
-
-        assignment = await svc.get_assignment(aid)
-        # Verify assignment belongs to this course
+        assignment = await svc.verify_assignment_access(aid, user)
         if assignment.course_id != course_id:
             raise PermissionError("Assignment not found in this course.")
     except (ValueError, PermissionError) as e:
@@ -450,14 +468,12 @@ async def get_assignment_rubric(
 ):
     """Retrieve rubric for an assignment directly by assignment ID."""
     svc = AssignmentService(db)
-    course_svc = CourseService(db)
-    assignment = await svc.get_assignment(aid)
-    if not assignment:
-        raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
-        await course_svc.get_course_with_access_check(assignment.course_id, user)
+        await svc.verify_assignment_access(aid, user)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
     rubric = await svc.get_rubric(aid)
     if not rubric:
@@ -530,11 +546,13 @@ async def export_assignment_grades_csv(
     import csv
     import io
 
-    course_svc = CourseService(db)
-    await course_svc.verify_course_management_access(course_id, user)
-
     svc = AssignmentService(db)
-    assignment = await svc.get_assignment(aid)
+    try:
+        assignment = await svc.verify_assignment_access(aid, user)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     if assignment.course_id != course_id:
         raise HTTPException(status_code=404, detail="Assignment not found in this course.")
 

@@ -109,7 +109,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Export failed: $e'),
+          content: Text('Export failed. ${ErrorParser.parse(e)}'),
           backgroundColor: AppColors.dangerRose,
         ));
       }
@@ -127,7 +127,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     final usersAsync = ref.watch(adminUsersProvider(query));
     final statsAsync = ref.watch(adminUserStatsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const primaryIndigo = Color(0xFF10B981);
+    const primaryIndigo = Color(0xFF2648C8);
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
@@ -319,7 +319,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        e.toString(),
+                        ErrorParser.parse(e),
                         textAlign: TextAlign.center,
                         style: GoogleFonts.ibmPlexSans(
                             color: AppColors.dangerRose, fontSize: 13),
@@ -412,7 +412,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
 
     final cards = [
       _buildStatCard('Total Users', '$total', Icons.people_alt_outlined,
-          const Color(0xFF10B981)),
+          const Color(0xFF2648C8)),
       _buildStatCard('Active', '$active', Icons.check_circle_outline,
           AppColors.successGreen),
       _buildStatCard('Inactive', '$inactive', Icons.pause_circle_outline,

@@ -64,3 +64,33 @@ async def test_grade_submission_accepts_matching_pending_version():
     assert submission.graded_by_id == 10
     assert submission.graded_at is not None
     db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_grade_submission_accepts_naive_db_timestamp_matching_aware_utc_client():
+    # PostgreSQL TIMESTAMP WITHOUT TIME ZONE returns naive UTC; clients send ISO ...Z.
+    saved_at_naive = datetime(2026, 12, 1, 12, 30, 0)
+    client_aware = datetime(2026, 12, 1, 12, 30, 0, tzinfo=timezone.utc)
+    submission = SimpleNamespace(
+        id=19, assignment_id=4, score=6.0, feedback="Initial", status="graded",
+        graded_by_id=9, graded_at=saved_at_naive, evaluation_metadata="{}",
+    )
+    result = SimpleNamespace(scalar_one_or_none=lambda: submission)
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=result),
+        get=AsyncMock(return_value=SimpleNamespace(max_marks=10)),
+        flush=AsyncMock(),
+    )
+    service = SubmissionService(db)
+    service._recompute_analytics = AsyncMock()
+
+    saved = await service.grade_submission(
+        19,
+        SubmissionGrade(score=9, feedback="Updated", expected_graded_at=client_aware),
+        grader_id=10,
+    )
+
+    assert saved is submission
+    assert submission.score == 9
+    assert submission.feedback == "Updated"
+    db.flush.assert_awaited_once()

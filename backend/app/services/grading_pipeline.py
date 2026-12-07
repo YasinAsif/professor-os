@@ -237,7 +237,7 @@ def extract_teacher_reference_answer(assignment_prompt: str) -> str:
             if parts:
                 lines.append(f"Question {i}: {q_text}")
                 for p in parts:
-                    part_label = p.get("part", "")
+                    part_label = p.get("part") or p.get("part_label") or ""
                     p_text = p.get("question", "")
                     p_ref = p.get("reference_answer", "")
                     p_marks = p.get("marks", "")
@@ -388,8 +388,8 @@ def _fallback_rubric_evaluation(
         diagnostic_reasoning=diag,
         student_feedback=feedback,
         highlights=highlights,
-        needs_review=False,
-        review_reasons=[],
+        needs_review=True,
+        review_reasons=["llm_fallback_used"],
     )
 
 

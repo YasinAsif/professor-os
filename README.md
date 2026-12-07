@@ -13,8 +13,8 @@
 - 🔐 **Zero-Trust Multi-Role Authentication:** Argon2id password hashing, dual JWT tokens (Access + Refresh), and 4-tier Role-Based Access Control (`Admin`, `Professor`, `Teaching Assistant (TA)`, `Student`).
 - 📚 **Course & Roster Management:** Dynamic course creation, cryptographically generated 6-character hex join codes (`JOIN_CODE`), student self-enrolment, and bulk CSV roster onboarding.
 - 🎯 **HEC Outcome-Based Education (OBE):** Direct mapping of assignment rubric criteria to HEC Course Learning Outcomes (CLOs).
-- 📊 **Real-time Cohort Analytics:** Statistical metrics (Mean, Median, StdDev), automated HEC letter grade conversion, At-Risk student detection ($\theta = 50\%$), and server-side PDF report exports.
-- 🎨 **"Marginalia" Design System:** Clean paper-and-ink visual aesthetic inspired by academic journals, featuring adaptive responsive layouts (Desktop Ledger Rail vs Mobile Bottom Navigation).
+- 📊 **Real-time Cohort Analytics:** Statistical metrics (Mean, Median, StdDev), automated HEC letter grade conversion, At-Risk student detection (default $\theta = 40\%$ course average, adjustable per course), and server-side PDF report exports.
+- 🎨 **ProfessorOS Design System:** Clean warm-sage canvas and cobalt-accent workspace built with IBM Plex typography and adaptive responsive navigation (Collapsible Desktop Rail + Mobile Bottom Bar & Drawer).
 
 ---
 

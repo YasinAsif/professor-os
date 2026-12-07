@@ -362,7 +362,7 @@ async def list_course_materials(
             mtime = datetime.fromtimestamp(os.path.getmtime(full_path), tz=timezone.utc).isoformat()
 
             chunks_count = indexed_map.get(orig_name, 0) or indexed_map.get(mat_id, 0)
-            status_str = "indexed" if chunks_count > 0 else "indexed"
+            status_str = "indexed" if chunks_count > 0 else "indexing"
 
             materials.append({
                 "material_id": mat_id,
@@ -935,57 +935,87 @@ async def submit_quiz_attempt(
     if attempt.submitted_at is not None:
         raise HTTPException(status_code=400, detail="This quiz attempt has already been submitted.")
 
+    now = datetime.now(timezone.utc)
+    quiz_config = await db.get(QuizConfig, attempt.quiz_id)
+    assignment = (
+        await db.get(Assignment, quiz_config.assignment_id)
+        if quiz_config and quiz_config.assignment_id
+        else None
+    )
+
+    # Enforce quiz time limit (+ 120s grace) if configured
+    if quiz_config and quiz_config.time_limit_minutes and attempt.started_at:
+        started = attempt.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        elapsed_sec = (now - started).total_seconds()
+        if elapsed_sec > (quiz_config.time_limit_minutes * 60 + 120):
+            raise HTTPException(
+                status_code=400,
+                detail="Quiz time limit has expired.",
+            )
+
+    # Load authoritative quiz questions for this quiz_id (prevents cross-quiz injection & partial-answer exploit)
+    qq_res = await db.execute(
+        select(QuizQuestion, QuestionBankItem)
+        .join(QuestionBankItem, QuestionBankItem.question_id == QuizQuestion.question_id)
+        .where(QuizQuestion.quiz_id == attempt.quiz_id)
+        .order_by(QuizQuestion.order_index.asc())
+    )
+    quiz_q_rows = qq_res.all()
+
+    # Index submitted answers by unique question_id (first/latest unique entry per question)
+    submitted_by_qid: dict[str, Any] = {}
+    for item in body.answers:
+        submitted_by_qid[str(item.question_id)] = item
+
     graded_answers = []
     total_earned = 0.0
     total_possible = 0.0
 
-    for item in body.answers:
-        try:
-            q_uuid = uuid.UUID(item.question_id)
-        except ValueError:
-            continue
-
-        qb_item = await db.get(QuestionBankItem, q_uuid)
-        if not qb_item:
-            continue
-
-        max_s = 1.0
+    for qq, qb_item in quiz_q_rows:
+        qid_str = str(qb_item.question_id)
+        item = submitted_by_qid.get(qid_str)
+        max_s = float(qq.points or 1.0)
+        if max_s <= 0:
+            max_s = 1.0
         earned = 0.0
-        student_ans = (item.selected_option or item.text_answer or "").strip()
+        selected_opt = item.selected_option if item else None
+        text_ans = item.text_answer if item else None
+        student_ans = (selected_opt or text_ans or "").strip()
         correct_ans = (qb_item.correct_answer or "").strip()
 
-        if qb_item.question_type == "MCQ":
-            if student_ans.lower() == correct_ans.lower():
-                earned = max_s
-        else:
-            # Case-insensitive match for short answer
-            if student_ans.lower() == correct_ans.lower():
-                earned = max_s
+        if student_ans and student_ans.lower() == correct_ans.lower():
+            earned = max_s
 
         total_earned += earned
         total_possible += max_s
 
         graded_answers.append({
-            "question_id": str(qb_item.question_id),
-            "selected_option": item.selected_option,
-            "text_answer": item.text_answer,
+            "question_id": qid_str,
+            "selected_option": selected_opt,
+            "text_answer": text_ans,
             "earned_score": earned,
             "max_score": max_s,
             "clo_id": str(qb_item.clo_id) if qb_item.clo_id else None,
             "is_correct": earned == max_s,
         })
 
-    now = datetime.now(timezone.utc)
     attempt.answers = graded_answers
     attempt.auto_score = Decimal(str(round(total_earned, 2)))
     attempt.submitted_at = now
 
     pct = round((total_earned / total_possible * 100.0), 2) if total_possible > 0 else 0.0
 
-    # Item 2.1: Upsert into submissions table so gradebook, student dashboard & course grades reflect the quiz
-    quiz_config = await db.get(QuizConfig, attempt.quiz_id)
+    # Upsert into submissions table scaled to assignment.max_marks
     if quiz_config and quiz_config.assignment_id:
         from app.models.submission import Submission
+        assign_max = float(assignment.max_marks) if (assignment and assignment.max_marks) else total_possible
+        scaled_score = (
+            round((total_earned / total_possible) * assign_max, 2)
+            if total_possible > 0
+            else 0.0
+        )
         sub_res = await db.execute(
             select(Submission).where(
                 Submission.assignment_id == quiz_config.assignment_id,
@@ -995,7 +1025,7 @@ async def submit_quiz_attempt(
         sub = sub_res.scalars().first()
         feedback_str = f"Automated Assessment: {round(total_earned, 2)}/{round(total_possible, 2)} marks ({pct}%)."
         if sub:
-            sub.score = round(total_earned, 2)
+            sub.score = scaled_score
             sub.status = "graded"
             sub.feedback = feedback_str
             sub.graded_at = now
@@ -1007,7 +1037,7 @@ async def submit_quiz_attempt(
                 submission_type="mcq",
                 content=json.dumps(attempt.answers),
                 status="graded",
-                score=round(total_earned, 2),
+                score=scaled_score,
                 feedback=feedback_str,
                 graded_at=now,
                 submitted_at=now,
@@ -1023,13 +1053,21 @@ async def submit_quiz_attempt(
         except Exception as err:
             logger.warning("Analytics recompute on quiz submit failed: %s", err)
 
+    can_show_results = bool(
+        (quiz_config.show_answers_after if quiz_config else True)
+        and (getattr(assignment, "show_results_after", True) if assignment else True)
+    )
     return SubmitAttemptResponse(
         attempt_id=attempt_id,
-        auto_score=total_earned,
+        auto_score=total_earned if can_show_results else 0.0,
         total_possible=total_possible,
-        percentage=pct,
+        percentage=pct if can_show_results else 0.0,
         submitted_at=now,
-        message="Quiz submitted and auto-scored successfully.",
+        message=(
+            "Quiz submitted and auto-scored successfully."
+            if can_show_results
+            else "Quiz submitted successfully. Results will be released by your instructor."
+        ),
     )
 
 
@@ -1065,7 +1103,15 @@ async def get_quiz_attempt_result(
         await verify_course_staff_access(db, assignment.course_id, user, allow_ta=True)
 
     is_staff = getattr(user.role, "value", user.role) in ["professor", "admin", "ta"]
-    show_answers = True if is_staff else bool(quiz_config.show_answers_after if quiz_config else True)
+    assignment_obj = (
+        await db.get(Assignment, quiz_config.assignment_id)
+        if quiz_config and quiz_config.assignment_id
+        else None
+    )
+    show_answers = True if is_staff else bool(
+        (quiz_config.show_answers_after if quiz_config else True)
+        and (getattr(assignment_obj, "show_results_after", True) if assignment_obj else True)
+    )
 
     breakdown: List[AttemptResultItem] = []
     answers_list = attempt.answers or []
@@ -1098,16 +1144,16 @@ async def get_quiz_attempt_result(
                 options=q_opts,
                 student_answer=student_choice,
                 correct_answer=qb_item.correct_answer if (show_answers and qb_item) else None,
-                earned_score=earned,
+                earned_score=earned if show_answers else 0.0,
                 max_score=max_s,
-                is_correct=earned == max_s,
+                is_correct=(earned == max_s) if show_answers else False,
                 distractor_rationale=rationale if show_answers else None,
             )
         )
 
-    score = float(attempt.auto_score or 0.0)
+    score = float(attempt.auto_score or 0.0) if show_answers else 0.0
     total_possible = sum(b.max_score for b in breakdown) or 1.0
-    pct = round((score / total_possible) * 100.0, 2)
+    pct = round((score / total_possible) * 100.0, 2) if show_answers else 0.0
 
     return AttemptResultResponse(
         attempt_id=str(attempt.attempt_id),

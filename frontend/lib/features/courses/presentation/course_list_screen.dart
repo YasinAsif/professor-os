@@ -35,16 +35,11 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
     var loading = false;
     var error = '';
 
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor = isDark
-        ? const Color(0xFF232935)
-        : const Color(0xFFE4E7EE);
-    final inkPrimary = isDark
-        ? const Color(0xFFF1F4F9)
-        : const Color(0xFF0A0C11);
-    final inkSecondary = isDark
-        ? const Color(0xFF98A2B3)
-        : const Color(0xFF5A6271);
+    final tokens = context.t;
+    final surfaceColor = tokens.surface;
+    final ruleColor = tokens.border;
+    final inkPrimary = tokens.ink;
+    final inkSecondary = tokens.ink2;
 
     await showDialog<void>(
       context: context,
@@ -52,7 +47,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
         builder: (ctx, setDialogState) => Dialog(
           backgroundColor: surfaceColor,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(Radii.lg),
             side: BorderSide(color: ruleColor),
           ),
           child: ConstrainedBox(
@@ -69,12 +64,12 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF10B981).withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(10),
+                          color: tokens.accentSoft,
+                          borderRadius: BorderRadius.circular(Radii.input),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.group_add_rounded,
-                          color: Color(0xFF10B981),
+                          color: tokens.accentInk,
                           size: 22,
                         ),
                       ),
@@ -121,18 +116,16 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                       ),
                       counterText: '',
                       filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF0B0E14)
-                          : const Color(0xFFF7F8FB),
+                      fillColor: tokens.canvas,
                       contentPadding: const EdgeInsets.symmetric(vertical: 14),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(Radii.input),
                         borderSide: BorderSide(color: ruleColor),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(
-                          color: Color(0xFF10B981),
+                        borderRadius: BorderRadius.circular(Radii.input),
+                        borderSide: BorderSide(
+                          color: tokens.accent,
                           width: 1.5,
                         ),
                       ),
@@ -173,7 +166,8 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                                 final code = codeCtrl.text.trim().toUpperCase();
                                 if (code.length < 4) {
                                   setDialogState(
-                                    () => error = 'Enter a valid join code',
+                                    () => error =
+                                        'Enter the 6-character code from your professor (e.g. A1B2C3).',
                                   );
                                   return;
                                 }
@@ -185,6 +179,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                                   await CourseRepository().joinCourse(code);
                                   if (context.mounted) {
                                     ref.invalidate(courseListProvider);
+                                    ref.invalidate(studentDashboardProvider);
                                     Navigator.pop(dialogCtx);
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
@@ -203,10 +198,10 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
+                          backgroundColor: tokens.accent,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(Radii.sm),
                           ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 18,
@@ -298,7 +293,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                           width: 7,
                           height: 7,
                           decoration: const BoxDecoration(
-                            color: Color(0xFF10B981),
+                            color: Color(0xFF2648C8),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -322,7 +317,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Create Course'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF10B981),
+                          backgroundColor: const Color(0xFF2648C8),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 18,
@@ -343,7 +338,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                               ),
                               label: const Text('Join Course'),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF10B981),
+                                backgroundColor: const Color(0xFF2648C8),
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 18,
@@ -444,7 +439,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(15),
                               borderSide: const BorderSide(
-                                color: Color(0xFF10B981),
+                                color: Color(0xFF2648C8),
                                 width: 1.5,
                               ),
                             ),
@@ -504,7 +499,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                   padding: EdgeInsets.symmetric(vertical: 60),
                   child: Center(
                     child: CircularProgressIndicator(
-                      color: Color(0xFF10B981),
+                      color: Color(0xFF2648C8),
                       strokeWidth: 2.5,
                     ),
                   ),
@@ -658,12 +653,12 @@ class _FilterTab extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
           color: active
-              ? const Color(0xFF10B981).withOpacity(0.12)
+              ? const Color(0xFF2648C8).withOpacity(0.12)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: active
-                ? const Color(0xFF10B981)
+                ? const Color(0xFF2648C8)
                 : (isDark ? const Color(0xFF232935) : const Color(0xFFD5DAE4)),
           ),
         ),
@@ -673,7 +668,7 @@ class _FilterTab extends StatelessWidget {
             fontSize: 12.5,
             fontWeight: active ? FontWeight.w600 : FontWeight.w500,
             color: active
-                ? const Color(0xFF10B981)
+                ? const Color(0xFF2648C8)
                 : (isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271)),
           ),
         ),
@@ -791,7 +786,7 @@ class _CourseCardState extends State<_CourseCard> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withOpacity(0.1),
+                            color: const Color(0xFF2648C8).withOpacity(0.1),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -799,7 +794,7 @@ class _CourseCardState extends State<_CourseCard> {
                             style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF10B981),
+                              color: const Color(0xFF2648C8),
                             ),
                           ),
                         ),
@@ -812,8 +807,8 @@ class _CourseCardState extends State<_CourseCard> {
                             ),
                             decoration: BoxDecoration(
                               color: hasMultipleSections
-                                  ? const Color(0xFF10B981).withOpacity(0.12)
-                                  : const Color(0xFF10B981).withOpacity(0.1),
+                                  ? const Color(0xFF2648C8).withOpacity(0.12)
+                                  : const Color(0xFF2648C8).withOpacity(0.1),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -824,8 +819,8 @@ class _CourseCardState extends State<_CourseCard> {
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
                                 color: hasMultipleSections
-                                    ? const Color(0xFF10B981)
-                                    : const Color(0xFF10B981),
+                                    ? const Color(0xFF2648C8)
+                                    : const Color(0xFF2648C8),
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -843,7 +838,7 @@ class _CourseCardState extends State<_CourseCard> {
                     decoration: BoxDecoration(
                       color: isArchived
                           ? const Color(0xFF64748B).withOpacity(0.12)
-                          : const Color(0xFF10B981).withOpacity(0.12),
+                          : const Color(0xFF2648C8).withOpacity(0.12),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -853,7 +848,7 @@ class _CourseCardState extends State<_CourseCard> {
                         fontWeight: FontWeight.w600,
                         color: isArchived
                             ? const Color(0xFF64748B)
-                            : const Color(0xFF10B981),
+                            : const Color(0xFF2648C8),
                       ),
                     ),
                   ),
@@ -906,10 +901,10 @@ class _CourseCardState extends State<_CourseCard> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withOpacity(0.08),
+                              color: const Color(0xFF2648C8).withOpacity(0.08),
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: const Color(0xFF10B981).withOpacity(0.2),
+                                color: const Color(0xFF2648C8).withOpacity(0.2),
                               ),
                             ),
                             child: Row(
@@ -920,14 +915,14 @@ class _CourseCardState extends State<_CourseCard> {
                                   style: GoogleFonts.ibmPlexSans(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF10B981),
+                                    color: const Color(0xFF2648C8),
                                   ),
                                 ),
                                 const SizedBox(width: 4),
                                 const Icon(
                                   Icons.arrow_forward_rounded,
                                   size: 11,
-                                  color: Color(0xFF10B981),
+                                  color: Color(0xFF2648C8),
                                 ),
                               ],
                             ),
@@ -979,7 +974,7 @@ class _CourseCardState extends State<_CourseCard> {
                           Icon(
                             Icons.people_alt_outlined,
                             size: 15,
-                            color: const Color(0xFF10B981),
+                            color: const Color(0xFF2648C8),
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -1052,7 +1047,7 @@ class _CourseListError extends StatelessWidget {
             icon: const Icon(Icons.refresh_rounded, size: 16),
             label: const Text('Retry'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF10B981),
+              backgroundColor: const Color(0xFF2648C8),
               foregroundColor: Colors.white,
             ),
           ),

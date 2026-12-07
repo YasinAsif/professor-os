@@ -133,7 +133,7 @@ void main() {
     );
 
     expect(find.text('Exam Locked: Fullscreen Focus Lost'), findsOneWidget);
-    expect(find.textContaining('Recorded Strikes:'), findsOneWidget);
+    expect(find.textContaining('Recorded Warnings:'), findsOneWidget);
     expect(find.text('Return to Exam'), findsOneWidget);
     expect(find.byIcon(Icons.fullscreen_exit_rounded), findsOneWidget);
 

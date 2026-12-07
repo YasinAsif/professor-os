@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../data/auth_repository.dart';
@@ -58,15 +59,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor =
-        isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
-    final inkPrimary =
-        isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
-    final inkSecondary =
-        isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
+    final tokens = context.t;
+    final isDark = tokens.isDark;
+    final bgPage = tokens.canvas;
+    final surfaceColor = tokens.surface;
+    final ruleColor = tokens.border;
+    final inkPrimary = tokens.ink;
+    final inkSecondary = tokens.ink2;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -173,7 +172,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 height: 44,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF10B981), Color(0xFF10B981)],
+                    colors: [Color(0xFF2648C8), Color(0xFF2648C8)],
                   ),
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -260,7 +259,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ),
         const SizedBox(height: 10),
         Text(
-          'Your $_role account request has been recorded.\nAn administrator will review and approve your credentials before sign in.',
+          'Your $_role signup request has been submitted.\nYou cannot sign in yet — a university administrator must approve your account first. Please check back once approved.',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: inkSecondary,
@@ -272,7 +271,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ElevatedButton(
           onPressed: () => context.go('/auth/login'),
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF10B981),
+            backgroundColor: const Color(0xFF2648C8),
             foregroundColor: Colors.white,
             minimumSize: const Size(double.infinity, 48),
             shape:
@@ -396,7 +395,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide:
-                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                    const BorderSide(color: Color(0xFF2648C8), width: 1.5),
               ),
             ),
           ),
@@ -436,7 +435,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide:
-                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                    const BorderSide(color: Color(0xFF2648C8), width: 1.5),
               ),
             ),
           ),
@@ -469,14 +468,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
                           color: _role == r.$1
-                              ? const Color(0xFF10B981).withOpacity(0.12)
+                              ? const Color(0xFF2648C8).withOpacity(0.12)
                               : (isDark
                                   ? const Color(0xFF0B0E14)
                                   : const Color(0xFFF7F8FB)),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: _role == r.$1
-                                ? const Color(0xFF10B981)
+                                ? const Color(0xFF2648C8)
                                 : ruleColor,
                             width: _role == r.$1 ? 1.5 : 1,
                           ),
@@ -487,7 +486,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               r.$3,
                               size: 18,
                               color: _role == r.$1
-                                  ? const Color(0xFF10B981)
+                                  ? const Color(0xFF2648C8)
                                   : inkSecondary,
                             ),
                             const SizedBox(height: 4),
@@ -499,7 +498,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                     ? FontWeight.w600
                                     : FontWeight.w500,
                                 color: _role == r.$1
-                                    ? const Color(0xFF10B981)
+                                    ? const Color(0xFF2648C8)
                                     : inkPrimary,
                               ),
                             ),
@@ -561,7 +560,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide:
-                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                    const BorderSide(color: Color(0xFF2648C8), width: 1.5),
               ),
             ),
           ),
@@ -605,7 +604,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: ElevatedButton(
               onPressed: _loading ? null : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
+                backgroundColor: const Color(0xFF2648C8),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -638,7 +637,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       style: GoogleFonts.ibmPlexSans(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFF10B981))),
+                          color: const Color(0xFF2648C8))),
                 ),
               ],
             ),

@@ -62,7 +62,7 @@ class _ProfSearchBarState extends State<ProfSearchBar> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.r8),
-          borderSide: const BorderSide(color: Color(0xFF10B981), width: 2),
+          borderSide: const BorderSide(color: Color(0xFF2648C8), width: 2),
         ),
       ),
     );

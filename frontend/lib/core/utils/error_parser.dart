@@ -2,6 +2,7 @@
 /// Converts raw DioException/error objects into user-friendly strings.
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 class ErrorParser {
   ErrorParser._();
@@ -13,7 +14,12 @@ class ErrorParser {
         final detail = data['detail'];
         if (detail is String && detail.isNotEmpty) return detail;
         if (detail is List && detail.isNotEmpty) {
-          return detail.map((e) => e['msg'] ?? e.toString()).join(', ');
+          return detail
+              .map((e) => e is Map && e['msg'] != null
+                  ? e['msg'].toString().replaceFirst('Value error, ', '')
+                  : 'Some fields are invalid.')
+              .toSet()
+              .join(' ');
         }
       }
       switch (error.type) {
@@ -31,15 +37,24 @@ class ErrorParser {
           if (code == 429)
             return 'Too many requests. Please wait and try again.';
           if (code >= 500) return 'Server error. Please try again later.';
-          return 'An error occurred (${code}).';
+          if (code == 400 || code == 409 || code == 422) {
+            return 'Some of the information is not valid. Please check and try again.';
+          }
+          return 'Something went wrong (code $code). Please try again.';
         default:
-          return 'An unexpected network error occurred.';
+          return 'Could not reach the server. Please try again.';
       }
     }
+    // Only plain `Exception('message')` carries a message meant for people.
+    // Anything else (TypeError, StateError, ...) is a code bug: keep the
+    // technical text in the debug log, show a calm message to the user.
     final msg = error.toString();
-    if (msg.contains('Exception:')) {
-      return msg.split('Exception:').last.trim();
+    if (msg.startsWith('Exception: ') && msg.length > 11) {
+      return msg.substring(11).trim();
     }
-    return msg;
+    debugPrint('ErrorParser: unexpected error: $msg');
+    return genericMessage;
   }
+
+  static const genericMessage = 'Something went wrong. Please try again.';
 }

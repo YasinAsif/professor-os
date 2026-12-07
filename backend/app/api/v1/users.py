@@ -101,10 +101,15 @@ async def change_password(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    from app.api.v1.auth import _validate_password_strength
+    from app.services.auth_service import AuthService
+
+    _validate_password_strength(body.new_password)
     if not await asyncio.to_thread(verify_password, body.old_password, user.hashed_password):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     user.hashed_password = hash_password(body.new_password)
     await db.flush()
+    await AuthService(db).revoke_all_sessions(user.id)
     return {"message": "Password changed successfully."}
 
 

@@ -169,7 +169,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     children: [
                       CircleAvatar(
                         radius: 36,
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         child: Text(
                           AvatarHelper.initialsFor(name),
                           style: GoogleFonts.ibmPlexSans(
@@ -211,7 +211,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                           height: 22,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: Color(0xFF10B981),
+                                            color: Color(0xFF2648C8),
                                           ),
                                         )
                                       : IconButton(
@@ -295,7 +295,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ProfBadge(
                                   label:
                                       role[0].toUpperCase() + role.substring(1),
-                                  color: const Color(0xFF10B981),
+                                  color: const Color(0xFF2648C8),
                                 ),
                               ],
                             ),
@@ -455,7 +455,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ElevatedButton(
                           onPressed: _savingPw ? null : _changePassword,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF10B981),
+                            backgroundColor: const Color(0xFF2648C8),
                             foregroundColor: Colors.white,
                             minimumSize: const Size(double.infinity, 48),
                             shape: RoundedRectangleBorder(
@@ -942,7 +942,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 : surface,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: isSelected ? const Color(0xFF10B981) : rule,
+              color: isSelected ? const Color(0xFF2648C8) : rule,
               width: isSelected ? 1.5 : 1.0,
             ),
           ),
@@ -956,7 +956,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     width: 6,
                     height: 6,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
+                      color: Color(0xFF2648C8),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -972,7 +972,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           ? FontWeight.w600
                           : FontWeight.w400,
                       color: isSelected
-                          ? (isDark ? Colors.white : const Color(0xFF10B981))
+                          ? (isDark ? Colors.white : const Color(0xFF2648C8))
                           : textSecondary,
                     ),
                   ),

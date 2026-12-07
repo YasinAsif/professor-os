@@ -103,82 +103,67 @@ class JournalScaffold extends ConsumerWidget {
               ),
             },
             child: Scaffold(
-              backgroundColor: context.t.page,
-              body: Padding(
-                padding: const EdgeInsets.all(18),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: context.t.canvas,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: context.t.border),
-                    boxShadow: context.t.shadowLg,
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // ── Navigation Sidebar ─────
-                        Builder(
-                          builder: (ctx) {
-                            // ProfessorOS uses a compact icon rail on desktop.
-                            const double navWidth = 228;
-                            final double targetWidth =
-                                isCollapsed ? 76 : navWidth;
-                            return AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeInOut,
-                              width: targetWidth,
-                              child: ClipRect(
-                                child: OverflowBox(
-                                  alignment: Alignment.topLeft,
-                                  minWidth: isCollapsed ? 76 : navWidth,
-                                  maxWidth: isCollapsed ? 76 : navWidth,
-                                  child: SizedBox(
-                                    width: isCollapsed ? 76 : navWidth,
-                                    child: _JournalNavColumn(
-                                      currentPath: currentPath,
-                                      isCollapsed: isCollapsed,
-                                    ),
-                                  ),
-                                ),
+              backgroundColor: context.t.canvas,
+              body: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ── Navigation Sidebar ─────
+                  Builder(
+                    builder: (ctx) {
+                      // ProfessorOS uses a compact icon rail on desktop.
+                      const double navWidth = 228;
+                      final double targetWidth = isCollapsed ? 76 : navWidth;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeInOut,
+                        width: targetWidth,
+                        child: ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.topLeft,
+                            minWidth: isCollapsed ? 76 : navWidth,
+                            maxWidth: isCollapsed ? 76 : navWidth,
+                            child: SizedBox(
+                              width: isCollapsed ? 76 : navWidth,
+                              child: _JournalNavColumn(
+                                currentPath: currentPath,
+                                isCollapsed: isCollapsed,
                               ),
-                            );
-                          },
-                        ),
-
-                        // 1px Vertical Divider
-                        Container(width: 1, color: ruleColor),
-
-                        // ── Primary Workspace ────────────────────────────
-                        Expanded(
-                          child: AnimatedSwitcher(
-                            duration: context.motion(Dur.component),
-                            switchInCurve: AppCurves.out,
-                            switchOutCurve: AppCurves.inn,
-                            child: KeyedSubtree(
-                                key: ValueKey(currentPath), child: workspace),
-                          ),
-                        ),
-
-                        // ── Annotation / Right Detail Column ─
-                        if (showAnnotationPanel) ...[
-                          Container(
-                            width: 1.0,
-                            color: context.t.border2,
-                          ),
-                          SizedBox(
-                            width: 240,
-                            child: Container(
-                              color: context.t.surface,
-                              child: annotationColumn!,
                             ),
                           ),
-                        ],
-                      ],
+                        ),
+                      );
+                    },
+                  ),
+
+                  // 1px Vertical Divider
+                  Container(width: 1, color: ruleColor),
+
+                  // ── Primary Workspace ────────────────────────────
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: context.motion(Dur.component),
+                      switchInCurve: AppCurves.out,
+                      switchOutCurve: AppCurves.inn,
+                      child: KeyedSubtree(
+                          key: ValueKey(currentPath), child: workspace),
                     ),
                   ),
-                ),
+
+                  // ── Annotation / Right Detail Column ─
+                  if (showAnnotationPanel) ...[
+                    Container(
+                      width: 1.0,
+                      color: context.t.border2,
+                    ),
+                    SizedBox(
+                      width: 240,
+                      child: Container(
+                        color: context.t.surface,
+                        child: annotationColumn!,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -207,8 +192,8 @@ class JournalScaffold extends ConsumerWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981),
-                      borderRadius: BorderRadius.circular(8),
+                      color: context.t.accent,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(Icons.school_rounded,
                         color: Colors.white, size: 20),
@@ -365,10 +350,8 @@ class JournalScaffold extends ConsumerWidget {
               final item = entry.value;
               final isSelected = selectedIndex == idx;
               final color = isSelected
-                  ? const Color(0xFF10B981)
-                  : (isDark
-                      ? AppColorsDark.inkSecondary
-                      : AppColorsLight.inkSecondary);
+                  ? context.t.accentInk
+                  : context.t.ink2;
 
               return Expanded(
                 child: InkWell(
@@ -436,13 +419,13 @@ class _MobileDrawerItem extends StatelessWidget {
     final isSelected = currentPath.startsWith(path);
     return ListTile(
       leading: Icon(icon,
-          size: 20, color: isSelected ? const Color(0xFF10B981) : null),
+          size: 20, color: isSelected ? context.t.accentInk : context.t.ink2),
       title: Text(
         label,
         style: GoogleFonts.ibmPlexSans(
           fontSize: 14,
           fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-          color: isSelected ? const Color(0xFF10B981) : null,
+          color: isSelected ? context.t.accentInk : context.t.ink,
         ),
       ),
       onTap: () {
@@ -494,33 +477,19 @@ class _JournalNavColumn extends ConsumerWidget {
           // Platform Brand Header
           if (isCollapsed) ...[
             Tooltip(
-              message: 'ProfessorOS (Spring 2027 • STMU)',
+              message: 'ProfessorOS',
               child: Container(
-                width: 46,
-                height: 46,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF10B981), Color(0xFF10B981)],
-                  ),
-                  borderRadius: BorderRadius.circular(15),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF10B981).withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  color: context.t.accent,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Center(
-                  child: Text('P',
-                      style: GoogleFonts.ibmPlexSans(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white)),
-                ),
+                child: const Icon(Icons.school_rounded,
+                    color: Colors.white, size: 20),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             IconButton(
               tooltip: 'Expand Sidebar (Ctrl+B)',
               icon: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -537,10 +506,8 @@ class _JournalNavColumn extends ConsumerWidget {
                     width: 34,
                     height: 34,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF10B981), Color(0xFF10B981)],
-                      ),
-                      borderRadius: BorderRadius.circular(8),
+                      color: context.t.accent,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(Icons.school_rounded,
                         color: Colors.white, size: 18),
@@ -562,11 +529,11 @@ class _JournalNavColumn extends ConsumerWidget {
                           ),
                         ),
                         Text(
-                          'Spring 2027 • STMU',
+                          'Academic Workspace',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.ibmPlexSans(
-                            fontSize: 10,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w500,
                             color: inkSecondary,
                           ),
@@ -589,9 +556,7 @@ class _JournalNavColumn extends ConsumerWidget {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
 
           // Navigation Section
           if (!isCollapsed)
@@ -660,48 +625,6 @@ class _JournalNavColumn extends ConsumerWidget {
 
           const Spacer(),
 
-          // System Status Pill
-          if (!isCollapsed)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                      color: const Color(0xFF10B981).withOpacity(0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF10B981),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'AI Engine Online',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.ibmPlexSans(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF10B981),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: 14),
-
           // User Profile Card & Sign Out
           Padding(
             padding: EdgeInsets.symmetric(horizontal: isCollapsed ? 12 : 18),
@@ -714,7 +637,7 @@ class _JournalNavColumn extends ConsumerWidget {
               message: '$name (${role.toUpperCase()})',
               child: CircleAvatar(
                 radius: 16,
-                backgroundColor: const Color(0xFF10B981),
+                backgroundColor: context.t.accent,
                 child: Text(
                   initials,
                   style: GoogleFonts.ibmPlexSans(
@@ -738,7 +661,7 @@ class _JournalNavColumn extends ConsumerWidget {
                 children: [
                   CircleAvatar(
                     radius: 16,
-                    backgroundColor: const Color(0xFF10B981),
+                    backgroundColor: context.t.accent,
                     child: Text(
                       initials,
                       style: GoogleFonts.ibmPlexSans(
@@ -802,20 +725,7 @@ class _JournalNavColumn extends ConsumerWidget {
     );
   }
 
-  Color _roleBadgeColor(String role) {
-    switch (role.toLowerCase()) {
-      case 'professor':
-        return const Color(0xFF10B981);
-      case 'student':
-        return const Color(0xFF10B981);
-      case 'admin':
-        return const Color(0xFFD97706);
-      case 'ta':
-        return const Color(0xFF10B981);
-      default:
-        return const Color(0xFF64748B);
-    }
-  }
+  Color _roleBadgeColor(String role) => AppColors.badgeColor(role);
 }
 
 class _JournalNavItem extends StatelessWidget {
@@ -840,12 +750,10 @@ class _JournalNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isSelected = currentPath.startsWith(path);
-    final activeBg = isDark
-        ? const Color(0xFF10B981).withOpacity(0.15)
-        : const Color(0xFF10B981).withOpacity(0.08);
-    const activeColor = Color(0xFF10B981);
-    final inactiveColor =
-        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final tokens = context.t;
+    final activeBg = tokens.accentSoft;
+    final activeColor = tokens.accentInk;
+    final inactiveColor = tokens.ink2;
 
     final itemIcon = Icon(
       isSelected ? activeIcon : icon,
@@ -861,24 +769,19 @@ class _JournalNavItem extends StatelessWidget {
           preferBelow: false,
           child: InkWell(
             onTap: () => context.go(path),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             child: Container(
               width: 44,
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: isSelected
-                    ? (isDark ? Colors.white : const Color(0xFF0A0C11))
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(15),
-                boxShadow: isSelected ? context.t.shadowMd : null,
+                color: isSelected ? tokens.accentSoft : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
                 isSelected ? activeIcon : icon,
                 size: 20,
-                color: isSelected
-                    ? (isDark ? const Color(0xFF0A0C11) : Colors.white)
-                    : inactiveColor,
+                color: isSelected ? activeColor : inactiveColor,
               ),
             ),
           ),
@@ -890,12 +793,12 @@ class _JournalNavItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: InkWell(
         onTap: () => context.go(path),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: isSelected ? activeBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
@@ -907,11 +810,7 @@ class _JournalNavItem extends StatelessWidget {
                   style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: isSelected
-                        ? activeColor
-                        : (isDark
-                            ? const Color(0xFFE2E8F0)
-                            : const Color(0xFF1E293B)),
+                    color: isSelected ? activeColor : tokens.ink,
                   ),
                 ),
               ),

@@ -41,6 +41,8 @@ class SubmissionResponse(BaseModel):
     needs_review: bool = False
     triage_reasons: List[str] = Field(default_factory=list)
     injection_detected: bool = False
+    can_retake: bool = False
+    retake_granted: bool = False
 
     model_config = {"from_attributes": True}
 

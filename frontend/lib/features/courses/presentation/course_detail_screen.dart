@@ -348,7 +348,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
           ? FloatingActionButton.extended(
               onPressed: () =>
                   context.go('/courses/${widget.courseId}/assignments/new'),
-              backgroundColor: const Color(0xFF10B981),
+              backgroundColor: const Color(0xFF2648C8),
               elevation: 0,
               icon: const Icon(Icons.add_rounded, color: Colors.white),
               label: Text('New Assessment',
@@ -750,10 +750,10 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.1),
+                      color: const Color(0xFF2648C8).withOpacity(0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.school_rounded, color: Color(0xFF10B981), size: 20),
+                    child: const Icon(Icons.school_rounded, color: Color(0xFF2648C8), size: 20),
                   ),
                   const SizedBox(width: 12),
                   Column(
@@ -778,7 +778,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: isPassing
-                          ? const Color(0xFF10B981).withOpacity(0.1)
+                          ? const Color(0xFF2648C8).withOpacity(0.1)
                           : AppColors.dangerRose.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(6),
                     ),
@@ -787,7 +787,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                       style: GoogleFonts.ibmPlexMono(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: isPassing ? const Color(0xFF10B981) : AppColors.dangerRose,
+                        color: isPassing ? const Color(0xFF2648C8) : AppColors.dangerRose,
                       ),
                     ),
                   ),
@@ -796,13 +796,13 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
               const SizedBox(height: 18),
               Row(
                 children: [
-                  _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF10B981)),
+                  _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF2648C8)),
                   const SizedBox(width: 12),
-                  _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF10B981)),
+                  _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF2648C8)),
                   const SizedBox(width: 12),
                   _gradeStatCard('Internal', '${intScore.toStringAsFixed(1)} / 30', 'Quiz, Assign, Proj', const Color(0xFFF59E0B)),
                   const SizedBox(width: 12),
-                  _gradeStatCard('Total Grade', '${total.toStringAsFixed(1)} / 100', isPassing ? 'Passing' : 'Below par', isPassing ? const Color(0xFF10B981) : AppColors.dangerRose),
+                  _gradeStatCard('Total Grade', '${total.toStringAsFixed(1)} / 100', isPassing ? 'Passing' : 'Below par', isPassing ? const Color(0xFF2648C8) : AppColors.dangerRose),
                 ],
               ),
             ],
@@ -1108,7 +1108,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                 enrollmentsAsync.when(
                   loading: () => ProfShimmer.lines(count: 4),
                   error: (e, _) => Center(
-                      child: Text(e.toString(),
+                      child: Text(ErrorParser.parse(e),
                           style: const TextStyle(color: AppColors.dangerRose))),
                   data: (enrollments) {
                     final filtered = enrollments.where((e) {
@@ -1447,7 +1447,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                     ref.watch(courseClosProvider(course['id'] as int)).when(
                           loading: () => const LinearProgressIndicator(),
                           error: (err, _) => Text(
-                            'Failed to load CLOs: $err',
+                            'Could not load learning outcomes (CLOs). ${ErrorParser.parse(err)}',
                             style: const TextStyle(
                                 color: AppColors.dangerRose, fontSize: 12),
                           ),
@@ -1900,7 +1900,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('AI Teaching Assistant',
-                            style: GoogleFonts.dmSans(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.inkPrimary)),
@@ -2099,7 +2099,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
           ),
           child: SelectableText(
             msg.text,
-            style: GoogleFonts.dmSans(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 14,
               color: AppColors.inkPrimary,
               height: 1.5,
@@ -2130,7 +2130,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                 const Icon(Icons.psychology, size: 16, color: AppColors.signal),
                 const SizedBox(width: 6),
                 Text('AI Assistant',
-                    style: GoogleFonts.dmSans(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AppColors.signal)),
@@ -2146,35 +2146,35 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
               data: msg.text,
               selectable: true,
               styleSheet: MarkdownStyleSheet(
-                p: GoogleFonts.dmSans(
+                p: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   color: AppColors.inkPrimary,
                   height: 1.55,
                 ),
-                h1: GoogleFonts.fraunces(
+                h1: GoogleFonts.ibmPlexSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkPrimary,
                   height: 1.3,
                 ),
-                h2: GoogleFonts.fraunces(
+                h2: GoogleFonts.ibmPlexSans(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkPrimary,
                   height: 1.3,
                 ),
-                h3: GoogleFonts.fraunces(
+                h3: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkPrimary,
                   height: 1.3,
                 ),
-                strong: GoogleFonts.dmSans(
+                strong: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkPrimary,
                 ),
-                em: GoogleFonts.dmSans(
+                em: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   fontStyle: FontStyle.italic,
                   color: AppColors.inkPrimary,
@@ -2195,7 +2195,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                     top: BorderSide(color: AppColors.rule, width: 1),
                   ),
                 ),
-                listBullet: GoogleFonts.dmSans(
+                listBullet: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   color: AppColors.inkPrimary,
                 ),
@@ -2342,7 +2342,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                 children: [
                   Text(
                     'Course Lecture Materials',
-                    style: GoogleFonts.dmSans(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                       color: AppColors.inkPrimary,
@@ -2351,7 +2351,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                   const SizedBox(height: 4),
                   Text(
                     'Course lecture materials indexed for AI teaching assistant.',
-                    style: GoogleFonts.dmSans(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
                       color: AppColors.inkSecondary,
                     ),
@@ -2447,7 +2447,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                     children: [
                       Text(
                         'No lecture materials uploaded yet.',
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 15,
                           color: AppColors.inkSecondary,
                         ),
@@ -2457,7 +2457,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                         isProf
                             ? 'Upload lecture PDFs or slides so students can review them and Course AI can answer from them.'
                             : 'Your instructor has not uploaded lecture documents yet.',
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           color: AppColors.inkGhost,
                         ),
@@ -2498,7 +2498,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                             children: [
                               Text(
                                 filename,
-                                style: GoogleFonts.dmSans(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.inkPrimary,
@@ -2520,7 +2520,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                                             color: AppColors.inkGhost)),
                                     Text(
                                       '$chunksCount AI Knowledge Chunks',
-                                      style: GoogleFonts.dmSans(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 12,
                                         color: AppColors.inkSecondary,
                                       ),
@@ -2601,11 +2601,11 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete Material',
-            style: GoogleFonts.fraunces(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 18, fontWeight: FontWeight.bold)),
         content: Text(
           'Are you sure you want to delete "$filename"? It will also be removed from AI search context.',
-          style: GoogleFonts.dmSans(fontSize: 14),
+          style: GoogleFonts.ibmPlexSans(fontSize: 14),
         ),
         actions: [
           TextButton(

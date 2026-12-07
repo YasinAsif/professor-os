@@ -16,11 +16,11 @@ abstract final class Sp {
 }
 
 abstract final class Radii {
-  static const double sm = 12,
-      md = 16,
-      lg = 20,
-      xl = 26,
-      input = 14,
+  static const double sm = 8,
+      md = 12,
+      lg = 16,
+      xl = 20,
+      input = 10,
       full = 999;
 }
 
@@ -126,10 +126,10 @@ class ProfessorTokens extends ThemeExtension<ProfessorTokens> {
     invertBg: Color(0xFFF1F4F9),
     invertInk: Color(0xFF0A0C11),
     shine: Color(0x2E000000),
-    accent: Color(0xFF2648C8),
-    accentInk: Color(0xFF34D399),
-    accentDeep: Color(0xFF1F3BA8),
-    accentSoft: Color(0x2910B981),
+    accent: Color(0xFF4F6FE8),
+    accentInk: Color(0xFF8DA2FB),
+    accentDeep: Color(0xFF3B5BDB),
+    accentSoft: Color(0x294F6FE8),
     warnBg: Color(0x33B45309),
     warnInk: Color(0xFFFCD34D),
     warnBd: Color(0x47FCD34D),
@@ -146,7 +146,7 @@ class ProfessorTokens extends ThemeExtension<ProfessorTokens> {
   Color _sh(double a) {
     final base = isDark ? const Color(0xFF000000) : const Color(0xFF0A0C11);
     final v = a * shadowK;
-    return base.withOpacity(v > 1 ? 1.0 : v);
+    return base.withValues(alpha: v > 1 ? 1.0 : v);
   }
 
   List<BoxShadow> get shadowSm => [

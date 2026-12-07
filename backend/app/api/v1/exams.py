@@ -50,7 +50,7 @@ def sanitize_plain_text(text: Optional[str], max_length: int = 255) -> Optional[
 class ViolationRequest(BaseModel):
     type: str = Field(
         ...,
-        pattern="^(tab_switch|window_blur|fullscreen_exit|copy_paste|multi_monitor)$",
+        pattern="^(tab_switch|window_blur|fullscreen_exit|fullscreen_exit_timeout|return_timeout|copy_paste|multi_monitor)$",
         description="Type of anti-cheat telemetry violation (heartbeat_missed is server-only)",
     )
     details: Optional[str] = Field(None, max_length=255)
@@ -338,12 +338,14 @@ async def record_violation(
 
     strike_flag = getattr(assignment, "strike_limit_flag", DEFAULT_STRIKE_LIMIT_FLAG) or DEFAULT_STRIKE_LIMIT_FLAG
     strike_auto = getattr(assignment, "strike_limit_autosubmit", DEFAULT_STRIKE_LIMIT_AUTOSUBMIT) or DEFAULT_STRIKE_LIMIT_AUTOSUBMIT
+    baseline = getattr(attempt, "reviewed_strike_baseline", 0) or 0
+    effective_strikes = max(0, (attempt.tab_switch_count or 0) - baseline)
 
     # 5. Strike limit & auto-flagging logic
-    if attempt.tab_switch_count >= strike_flag and not attempt.is_flagged:
+    if effective_strikes >= strike_flag and not attempt.is_flagged:
         attempt.is_flagged = True
         attempt.flag_reason = (
-            f"Flagged: {attempt.tab_switch_count} violations detected ({violation_type})."
+            f"Flagged: {effective_strikes} violations detected ({violation_type})."
         )
 
     # 5b. Immediate disqualification on fullscreen return timeout
@@ -357,9 +359,9 @@ async def record_violation(
         auto_closed = True
 
     # 6. Excessive violations auto-submit
-    elif attempt.tab_switch_count >= strike_auto:
+    elif effective_strikes >= strike_auto:
         attempt.is_flagged = True
-        attempt.flag_reason = f"Disqualified: Reached violation strike limit ({attempt.tab_switch_count} strikes)."
+        attempt.flag_reason = f"Disqualified: Reached violation strike limit ({effective_strikes} strikes)."
         await auto_close_attempt(attempt, assignment, db, reason="excessive_violations")
         auto_closed = True
 
@@ -388,33 +390,9 @@ record_violation_atomic = record_violation
 
 def _sanitize_exam_description_for_student(desc: Optional[str]) -> Optional[str]:
     """Strip teacher ground-truth, correct answers, and reference answers from student exam payloads."""
-    if not desc or not desc.strip().startswith("{"):
-        return desc
-    try:
-        data = json.loads(desc)
-        if isinstance(data, dict) and "questions" in data:
-            sanitized_q = []
-            for q in data.get("questions", []):
-                q_copy = dict(q)
-                q_copy.pop("correct", None)
-                q_copy.pop("correct_answer", None)
-                q_copy.pop("reference_answer", None)
-                q_copy.pop("ground_truth", None)
-                opts = q_copy.get("options")
-                if isinstance(opts, list):
-                    clean_opts = []
-                    for opt in opts:
-                        if isinstance(opt, dict):
-                            clean_opts.append(opt.get("text") or opt.get("option") or str(opt))
-                        else:
-                            clean_opts.append(str(opt))
-                    q_copy["options"] = clean_opts
-                sanitized_q.append(q_copy)
-            data["questions"] = sanitized_q
-            return json.dumps(data)
-    except Exception:
-        pass
-    return desc
+    from app.api.v1.assignments import _sanitize_mcq_description
+
+    return _sanitize_mcq_description(desc)
 
 
 def _make_attempt_payload(
@@ -821,11 +799,27 @@ async def submit_exam(
                 "is_flagged": attempt.is_flagged,
             }
 
+    assignment = attempt.assignment or await db.get(Assignment, assignment_id)
+
+    # Enforce server-side exam time limit + grace period before accepting client body
+    if attempt.submitted_at is None and assignment and is_attempt_expired(
+        attempt, assignment, now=now, grace_seconds=DEFAULT_GRACE_SECONDS
+    ):
+        auto_sub = await auto_close_attempt(attempt, assignment, db, reason="time_expired")
+        await db.commit()
+        return {
+            "message": "Time expired. Your saved answers were auto-submitted.",
+            "attempt_id": attempt.id,
+            "submission_id": auto_sub.id if auto_sub else None,
+            "tab_switch_count": attempt.tab_switch_count,
+            "strike_count": attempt.tab_switch_count,
+            "is_flagged": attempt.is_flagged,
+            "auto_submitted": True,
+        }
+
     # Close the attempt if not already closed
     if attempt.submitted_at is None:
         attempt.submitted_at = now
-
-    assignment = attempt.assignment or await db.get(Assignment, assignment_id)
 
     # Determine submission content from body or draft answers
     raw_payload = None

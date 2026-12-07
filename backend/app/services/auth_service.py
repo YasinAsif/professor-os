@@ -63,7 +63,7 @@ class AuthService:
         token: Optional[str] = None
         if not flags["is_verified"]:
             token = create_email_token(user.email, purpose="verify")
-            verify_url = f"{self.settings.BACKEND_URL}/auth/verify-email?token={token}"
+            verify_url = f"{self.settings.FRONTEND_URL}/auth/verify-email?token={token}"
             await asyncio.to_thread(send_verification_email, user.email, user.full_name, verify_url)
 
         return user, token, needs_approval

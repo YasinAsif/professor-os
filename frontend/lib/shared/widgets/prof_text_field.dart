@@ -100,7 +100,7 @@ class _ProfTextFieldState extends State<ProfTextField> {
             style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: _isFocused ? const Color(0xFF10B981) : labelColor,
+              color: _isFocused ? const Color(0xFF2648C8) : labelColor,
             ),
           ),
           const SizedBox(height: 6),
@@ -147,7 +147,7 @@ class _ProfTextFieldState extends State<ProfTextField> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.r8),
-              borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
+              borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.r8),

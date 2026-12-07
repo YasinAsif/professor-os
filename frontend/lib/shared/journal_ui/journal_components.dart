@@ -163,7 +163,7 @@ class _SecondaryButtonState extends State<SecondaryButton> {
             widget.isLoading
                 ? (widget.loadingLabel ?? '${widget.label}…')
                 : widget.label,
-            style: GoogleFonts.dmSans(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 14,
               fontWeight: FontWeight.w500,
               color: widget.isLoading ? AppColors.inkGhost : textColor,
@@ -210,7 +210,7 @@ class _GhostButtonState extends State<GhostButton> {
         onTap: widget.onPressed,
         child: Text(
           widget.label,
-          style: GoogleFonts.dmSans(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 13,
             fontWeight: FontWeight.w500,
             color: color,
@@ -276,7 +276,7 @@ class StampBadge extends StatelessWidget {
         children: [
           Text(
             symbol,
-            style: GoogleFonts.dmSans(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 11,
               fontWeight: FontWeight.bold,
               color: ink,
@@ -287,7 +287,7 @@ class StampBadge extends StatelessWidget {
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.dmSans(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: ink,
@@ -427,7 +427,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                       children: [
                         Text(
                           'AI Suggestion: [ $suggestedValStr ]',
-                          style: GoogleFonts.dmSans(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.statusPassInk,
@@ -436,7 +436,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                         const SizedBox(width: 4),
                         Text(
                           '• Tap to apply',
-                          style: GoogleFonts.dmSans(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 10,
                             fontWeight: FontWeight.w400,
                             color: AppColors.statusPassInk.withOpacity(0.8),
@@ -468,7 +468,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                         const SizedBox(width: 4),
                         Text(
                           'AI $suggestedValStr • Undo',
-                          style: GoogleFonts.dmSans(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.inkSecondary,
@@ -686,7 +686,7 @@ class _ToastWidgetState extends State<_ToastWidget>
                           children: [
                             Text(
                               widget.message,
-                              style: GoogleFonts.dmSans(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.inkPrimary,
@@ -696,7 +696,7 @@ class _ToastWidgetState extends State<_ToastWidget>
                               const SizedBox(height: 2),
                               Text(
                                 widget.secondary!,
-                                style: GoogleFonts.dmSans(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   color: AppColors.inkSecondary,
                                 ),

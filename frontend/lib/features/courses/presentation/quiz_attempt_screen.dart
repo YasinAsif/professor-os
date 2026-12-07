@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/network/api_constants.dart';
+import '../../../core/utils/error_parser.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/journal_ui/journal_components.dart';
@@ -50,8 +51,16 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
 
   // Answers map: question_id -> selected_option or text_answer
   final Map<String, String> _userAnswers = {};
+  final Map<String, TextEditingController> _textControllers = {};
   // Flagged questions set for review
   final Set<String> _flaggedQuestions = {};
+
+  TextEditingController _controllerForQuestion(String qId) {
+    return _textControllers.putIfAbsent(
+      qId,
+      () => TextEditingController(text: _userAnswers[qId] ?? ''),
+    );
+  }
 
   // Anti-cheat
   int _tabSwitchCount = 0;
@@ -86,6 +95,10 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
     detachWebVisibilityListener();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    for (final ctrl in _textControllers.values) {
+      ctrl.dispose();
+    }
+    _textControllers.clear();
     super.dispose();
   }
 
@@ -207,7 +220,14 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           rawQuestions.map((q) => Map<String, dynamic>.from(q as Map)).toList();
 
       if (_timeLimitMinutes != null && _timeLimitMinutes! > 0) {
-        _secondsRemaining = _timeLimitMinutes! * 60;
+        final totalSecs = _timeLimitMinutes! * 60;
+        final startedAt = DateTime.tryParse(data['started_at']?.toString() ?? '');
+        if (startedAt != null) {
+          final elapsed = DateTime.now().toUtc().difference(startedAt.toUtc()).inSeconds;
+          _secondsRemaining = (totalSecs - elapsed).clamp(0, totalSecs);
+        } else {
+          _secondsRemaining = totalSecs;
+        }
         _startTimer();
       }
 
@@ -224,7 +244,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
     } catch (e) {
       setState(() {
         _loading = false;
-        _errorMessage = 'An unexpected error occurred: $e';
+        _errorMessage = ErrorParser.parse(e);
       });
     }
   }
@@ -406,7 +426,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
-    const primaryIndigo = Color(0xFF10B981);
+    const primaryIndigo = Color(0xFF2648C8);
 
     return PopScope(
       canPop: false,
@@ -637,7 +657,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                                     _flaggedQuestions.contains(qId)
                                         ? 'Flagged for Review'
                                         : 'Flag for Review',
-                                    style: GoogleFonts.dmSans(
+                                    style: GoogleFonts.ibmPlexSans(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w500,
                                       color: _flaggedQuestions.contains(qId)
@@ -763,12 +783,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                       TextField(
                         maxLines: 5,
                         enableInteractiveSelection: false,
-                        controller:
-                            TextEditingController(text: _userAnswers[qId] ?? '')
-                              ..selection = TextSelection.fromPosition(
-                                TextPosition(
-                                    offset: (_userAnswers[qId] ?? '').length),
-                              ),
+                        controller: _controllerForQuestion(qId),
                         style: GoogleFonts.ibmPlexSans(
                             fontSize: 14, color: textPrimary),
                         decoration: InputDecoration(
@@ -843,7 +858,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           Color borderColor = rule;
           if (isActive) {
             bgColor = isDark ? const Color(0xFF047857).withOpacity(0.5) : const Color(0xFFD1FAE5);
-            borderColor = const Color(0xFF10B981);
+            borderColor = const Color(0xFF2648C8);
           } else if (isFlagged) {
             bgColor = AppColors.statusPendingBg;
             borderColor = AppColors.statusPendingInk;
@@ -878,7 +893,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                         fontWeight:
                             isActive ? FontWeight.w700 : FontWeight.w500,
                         color: isActive
-                            ? (isDark ? Colors.white : const Color(0xFF10B981))
+                            ? (isDark ? Colors.white : const Color(0xFF2648C8))
                             : textSecondary,
                       ),
                     ),
@@ -1038,11 +1053,13 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
 
             ...breakdown.map((b) {
               final bMap = Map<String, dynamic>.from(b as Map);
-              final isCorrect = bMap['is_correct'] == true;
+              final showAnswersAfter = _resultData?['show_answers'] as bool? ??
+                  _resultData?['show_answers_after'] as bool? ??
+                  _resultData?['show_results_after'] as bool? ??
+                  true;
+              final isCorrect = showAnswersAfter && bMap['is_correct'] == true;
               final qText = bMap['question_text'] ?? '';
               final studentAns = bMap['student_answer'] ?? '(No answer)';
-              final showAnswersAfter = _resultData?['show_answers_after'] as bool? ??
-                  _resultData?['show_results_after'] as bool? ?? true;
               final correctAns = showAnswersAfter ? bMap['correct_answer'] : null;
               final rationale = showAnswersAfter ? bMap['distractor_rationale'] : null;
 

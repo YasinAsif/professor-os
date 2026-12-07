@@ -539,7 +539,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           setDialogState(() {
                                             aiGrading = false;
                                             aiStatusMessage =
-                                                'AI grading failed: ${e.toString().replaceAll('Exception:', '').trim()}';
+                                                'AI grading failed. ${ErrorParser.parse(e)}';
                                           });
                                         }
                                       },
@@ -1050,7 +1050,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to export CSV: $e'),
+          content: Text('Failed to export CSV. ${ErrorParser.parse(e)}'),
           backgroundColor: AppColors.dangerRose,
         ));
       }
@@ -1134,7 +1134,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     enabled: !hasAttempts,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Strikes Threshold to Flag (default: 3)',
+                      labelText: 'Warnings Before Flagging for Review (default: 3)',
+                      helperText: 'Counts tab switches, leaving fullscreen, or blocked copy/paste.',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -1145,7 +1146,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText:
-                          'Strikes Threshold to Auto-Submit (default: 5)',
+                          'Warnings Before Auto-Submit (default: 5)',
+                      helperText: 'Exam submits automatically once a student reaches this limit.',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -1234,7 +1236,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                       } catch (e) {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text('Failed to save settings: $e'),
+                            content: Text('Failed to save settings. ${ErrorParser.parse(e)}'),
                             backgroundColor: AppColors.dangerRose,
                           ));
                         }
@@ -1325,7 +1327,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               } catch (e) {
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Failed to record decision: $e'),
+                    content: Text('Failed to record decision. ${ErrorParser.parse(e)}'),
                     backgroundColor: AppColors.dangerRose,
                   ));
                 }
@@ -1441,7 +1443,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '$switchCount Strikes recorded',
+                        '$switchCount ${switchCount == 1 ? 'warning' : 'warnings'} recorded',
                         style: GoogleFonts.ibmPlexSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1525,7 +1527,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     Expanded(
                       child: Text(
                         isFlagged
-                            ? "FLAGGED: ${attempt['flag_reason'] ?? 'Exceeded strike threshold'}"
+                            ? "FLAGGED: ${attempt['flag_reason'] ?? 'Exceeded warning limit'}"
                             : "Clean / In Good Standing",
                         style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
@@ -1762,7 +1764,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   } catch (e) {
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('Publishing failed: ${e.toString()}'),
+                        content: Text('Publishing failed. ${ErrorParser.parse(e)}'),
                         backgroundColor: AppColors.dangerRose,
                       ));
                     }
@@ -2111,7 +2113,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   if (pendingCount > 0)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(
@@ -2231,7 +2233,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                             .take(2)
                                             .join()
                                             .toUpperCase(),
-                                        style: GoogleFonts.dmSans(
+                                        style: GoogleFonts.ibmPlexSans(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.inkPrimary,
@@ -2249,7 +2251,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           Text(sub['student_name'] ?? 'Student',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.dmSans(
+                                              style: GoogleFonts.ibmPlexSans(
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w600,
                                                   color: AppColors.inkPrimary)),
@@ -2257,7 +2259,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           Text(sub['student_email'] ?? '',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.dmSans(
+                                              style: GoogleFonts.ibmPlexSans(
                                                   fontSize: 12,
                                                   color:
                                                       AppColors.inkSecondary)),
@@ -2372,7 +2374,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           Text(
                                             _formatSubmissionDate(
                                                 sub['submitted_at']),
-                                            style: GoogleFonts.dmSans(
+                                            style: GoogleFonts.ibmPlexSans(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w500,
                                                 color: AppColors.inkSecondary),
@@ -2389,7 +2391,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           color: AppColors.inkPrimary),
                                       label: Text(
                                         'Grade',
-                                        style: GoogleFonts.dmSans(
+                                        style: GoogleFonts.ibmPlexSans(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
                                             color: AppColors.inkPrimary),
@@ -2441,7 +2443,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               score: sub['score'] != null
                                   ? '${sub['score']}'
                                   : '--',
-                              grader: isGraded ? 'System' : null,
+                              grader: isGraded ? (sub['grader_name']?.toString() ?? 'Graded') : null,
                             ),
                           ],
                         ),
@@ -3294,7 +3296,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               ),
             ],
             Text(isQuiz ? 'Quiz Assessment' : 'Timed Examination',
-                style: GoogleFonts.dmSans(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
                     color: AppColors.inkPrimary)),
@@ -3303,7 +3305,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               isQuiz
                   ? 'This is an academic quiz assessment with structured questions. Click below to begin your attempt in focused assessment mode.'
                   : 'This is a timed examination (${timeLimitMinutes ?? 60} minutes). Once you start, the assessment begins and fullscreen focus mode is active.',
-              style: GoogleFonts.dmSans(
+              style: GoogleFonts.ibmPlexSans(
                   color: AppColors.inkSecondary, height: 1.5),
             ),
             const SizedBox(height: 24),
@@ -3435,11 +3437,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   horizontal: 12, vertical: 6),
                             ),
                             onPressed: () {
-                              final targetType = (assignmentType == 'mcq' ||
-                                      isQuizOrExam ||
-                                      hasMcqQuestions)
-                                  ? 'mcq'
-                                  : (_assignment!['type'] ?? 'text');
+                              final targetType =
+                                  (assignmentType == 'mcq' || hasMcqQuestions)
+                                      ? 'mcq'
+                                      : (_assignment!['type'] ?? 'text');
                               context
                                   .push(
                                     examRoutePath(
@@ -3522,7 +3523,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                     size: 16),
                                 label: const Text('Download Submitted File'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF10B981),
+                                  backgroundColor: const Color(0xFF2648C8),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 14, vertical: 8),
@@ -3649,9 +3650,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         ],
                       ),
                     ),
-                  if (isGraded) ...[
+                  if (isGraded && _assignment?['show_results_after'] != false) ...[
                     const SizedBox(height: 14),
                     _buildStudentAppealSection(sub),
+                  ] else if (isGraded) ...[
+                    const SizedBox.shrink(),
                   ] else if (isSubmissionClosed)
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -3763,9 +3766,17 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         const allowedExtList = [
                           'pdf',
                           'zip',
+                          'tar',
+                          'gz',
                           'docx',
                           'doc',
                           'txt',
+                          'py',
+                          'java',
+                          'c',
+                          'cpp',
+                          'cs',
+                          'ts',
                           'png',
                           'jpg',
                           'jpeg'
@@ -3881,7 +3892,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -3946,7 +3957,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -4174,7 +4185,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           }
                                         },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF10B981),
+                                    backgroundColor: const Color(0xFF2648C8),
                                     foregroundColor: Colors.white,
                                     minimumSize:
                                         const Size(double.infinity, 48),
@@ -4442,7 +4453,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                     }
                                   },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF10B981),
+                              backgroundColor: const Color(0xFF2648C8),
                               foregroundColor: Colors.white,
                               minimumSize: const Size(double.infinity, 48),
                               shape: RoundedRectangleBorder(
@@ -4509,7 +4520,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -4838,7 +4849,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     IconData statusIcon;
     switch (status) {
       case 'accepted':
-        badgeColor = const Color(0xFF10B981);
+        badgeColor = const Color(0xFF2648C8);
         statusTitle = 'Appeal Accepted (Score Adjusted)';
         statusIcon = Icons.check_circle_rounded;
         break;
@@ -4881,7 +4892,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               if (_studentAppeal!['adjusted_score'] != null)
                 ProfBadge(
                   label: 'Adjusted: ${_studentAppeal!['adjusted_score']} pts',
-                  color: const Color(0xFF10B981),
+                  color: const Color(0xFF2648C8),
                 ),
             ],
           ),
@@ -5031,7 +5042,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             .showSnackBar(const SnackBar(
                           content: Text(
                               '✓ Grade dispute submitted successfully for instructor review.'),
-                          backgroundColor: Color(0xFF10B981),
+                          backgroundColor: Color(0xFF2648C8),
                         ));
                       } catch (e) {
                         setDlgState(() => isSubmitting = false);
@@ -5079,7 +5090,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(Icons.check_circle_outline_rounded,
-                              size: 48, color: Color(0xFF10B981)),
+                              size: 48, color: Color(0xFF2648C8)),
                           const SizedBox(height: 12),
                           Text('No Grade Appeals',
                               style: GoogleFonts.ibmPlexSans(
@@ -5156,7 +5167,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   color: isPending
                                       ? const Color(0xFFF59E0B)
                                       : (status == 'accepted'
-                                          ? const Color(0xFF10B981)
+                                          ? const Color(0xFF2648C8)
                                           : const Color(0xFFEF4444)),
                                 ),
                               ],
@@ -5194,7 +5205,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                       style: GoogleFonts.ibmPlexSans(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color: const Color(0xFF10B981))),
+                                          color: const Color(0xFF2648C8))),
                                 ],
                               ],
                             ),
@@ -5231,7 +5242,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   FilledButton.icon(
                                     style: FilledButton.styleFrom(
                                         backgroundColor:
-                                            const Color(0xFF10B981)),
+                                            const Color(0xFF2648C8)),
                                     icon: const Icon(Icons.check_rounded,
                                         size: 16),
                                     label: const Text('Adjust Grade'),
@@ -5325,7 +5336,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor:
-                    accept ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                    accept ? const Color(0xFF2648C8) : const Color(0xFFEF4444),
               ),
               onPressed: isSaving
                   ? null
@@ -5363,7 +5374,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           content: Text(
                               '✓ Appeal ${accept ? "accepted and grade updated" : "rejected"}.'),
                           backgroundColor: accept
-                              ? const Color(0xFF10B981)
+                              ? const Color(0xFF2648C8)
                               : const Color(0xFFEF4444),
                         ));
                       } catch (e) {
@@ -5411,7 +5422,7 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withOpacity(0.12),
+                    color: const Color(0xFF2648C8).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -5419,7 +5430,7 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices,
                     style: GoogleFonts.ibmPlexSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF10B981),
+                      color: const Color(0xFF2648C8),
                     ),
                   ),
                 ),
@@ -5442,10 +5453,10 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices,
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withOpacity(0.1),
+                color: const Color(0xFF2648C8).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(6),
                 border:
-                    Border.all(color: const Color(0xFF10B981).withOpacity(0.3)),
+                    Border.all(color: const Color(0xFF2648C8).withOpacity(0.3)),
               ),
               child: Text(
                 optDisplay,
@@ -5570,7 +5581,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     setState(() => _savingCurrent = true);
     try {
       if (score != null) {
-        await CourseRepository().gradeSubmission(
+        final saved = await CourseRepository().gradeSubmission(
           sid,
           score,
           feedback.isEmpty ? null : feedback,
@@ -5578,17 +5589,23 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
             sub['graded_at']?.toString() ?? '',
           ),
         );
-      }
-      final updated = Map<String, dynamic>.from(sub);
-      updated['score'] = score;
-      updated['feedback'] = feedback;
-      if (score != null) {
+        final updated = Map<String, dynamic>.from(sub);
+        updated['score'] = score;
+        updated['feedback'] = feedback;
         updated['status'] = 'graded';
         updated['needs_review'] = false;
         updated['triage_reasons'] = [];
+        if (saved['graded_at'] != null) {
+          updated['graded_at'] = saved['graded_at'];
+          sub['graded_at'] = saved['graded_at'];
+        }
+        widget.onSave(_currentIndex, updated);
+      } else {
+        final updated = Map<String, dynamic>.from(sub);
+        updated['score'] = score;
+        updated['feedback'] = feedback;
+        widget.onSave(_currentIndex, updated);
       }
-
-      widget.onSave(_currentIndex, updated);
       _initialScore = _scoreCtrl.text;
       _initialFeedback = _feedbackCtrl.text;
 
@@ -5649,6 +5666,12 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
       final score = (res['score'] as num?)?.toDouble();
       final feedback = res['feedback']?.toString() ??
           res['diagnostic_reasoning']?.toString();
+      if (res['graded_at'] != null) {
+        sub['graded_at'] = res['graded_at'];
+      }
+      if (res['status'] != null) {
+        sub['status'] = res['status'];
+      }
       setState(() {
         _aiSuggestedScore = score;
         _isAiAccepted = false;
@@ -5713,14 +5736,14 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.1),
+                      color: const Color(0xFF2648C8).withOpacity(0.1),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text('Question $qNum',
                         style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFF10B981))),
+                            color: const Color(0xFF2648C8))),
                   ),
                   if (header.isNotEmpty) ...[
                     const SizedBox(width: 8),
@@ -5819,7 +5842,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
       appBar: AppBar(
         title: Text('SpeedGrader',
             style:
-                GoogleFonts.dmSans(fontWeight: FontWeight.w500, fontSize: 16)),
+                GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500, fontSize: 16)),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
@@ -5856,7 +5879,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                     children: [
                       Text(
                         '${sub['roll_number'] ?? 'Student #${sub['student_id'] ?? (_currentIndex + 1)}'} • ${sub['student_name']}',
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: AppColors.inkPrimary,
@@ -5866,7 +5889,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                       const SizedBox(height: 2),
                       Text(
                         sub['student_email'] ?? '',
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           color: AppColors.inkSecondary,
                         ),
@@ -5923,7 +5946,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                             ? Column(
                                 children: [
                                   const Icon(Icons.insert_drive_file,
-                                      size: 56, color: Color(0xFF10B981)),
+                                      size: 56, color: Color(0xFF2648C8)),
                                   const SizedBox(height: 12),
                                   Text(sub['content'] ?? '',
                                       style: GoogleFonts.ibmPlexSans(
@@ -5943,7 +5966,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                         const Text('Download Submission File'),
                                     style: ElevatedButton.styleFrom(
                                         backgroundColor:
-                                            const Color(0xFF10B981)),
+                                            const Color(0xFF2648C8)),
                                   ),
                                 ],
                               )
@@ -5985,7 +6008,10 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                               const SizedBox(height: 10),
                               ...criteria.map((c) {
                                 final critName = c['name'] as String;
-                                final weight = c['weight'] as int;
+                                final weight = (c['weight'] as num).toDouble();
+                                final weightLabel = weight == weight.roundToDouble()
+                                    ? '${weight.toInt()}%'
+                                    : '${weight.toStringAsFixed(1)}%';
                                 final levels = c['levels'] as List<dynamic>;
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 12),
@@ -5995,7 +6021,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text('$critName ($weight%)',
+                                        Text('$critName ($weightLabel)',
                                             style: GoogleFonts.ibmPlexSans(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700)),
@@ -6029,13 +6055,23 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                                             element['name'] ==
                                                             key);
                                                     final matchWeight =
-                                                        matchCrit['weight']
-                                                            as int;
+                                                        (matchCrit['weight']
+                                                                as num)
+                                                            .toDouble();
+                                                    final norm =
+                                                        val.toLowerCase().trim();
                                                     double factor = 1.0;
-                                                    if (val == 'good')
+                                                    if (norm == 'satisfactory' ||
+                                                        norm == 'good') {
                                                       factor = 0.75;
-                                                    if (val == 'poor')
-                                                      factor = 0.40;
+                                                    } else if (norm ==
+                                                        'developing') {
+                                                      factor = 0.50;
+                                                    } else if (norm ==
+                                                            'insufficient' ||
+                                                        norm == 'poor') {
+                                                      factor = 0.25;
+                                                    }
                                                     calculatedTotal +=
                                                         matchWeight * factor;
                                                   });
@@ -6098,7 +6134,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                   children: [
                                     Text(
                                       'AI Suggestion: [ ${_aiSuggestedScore!.toStringAsFixed(1)} ]',
-                                      style: GoogleFonts.dmSans(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.statusPassInk,
@@ -6107,7 +6143,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                     const SizedBox(width: 6),
                                     Text(
                                       '• Tap to apply',
-                                      style: GoogleFonts.dmSans(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 11,
                                         color: AppColors.statusPassInk
                                             .withOpacity(0.85),
@@ -6147,7 +6183,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                     const SizedBox(width: 6),
                                     Text(
                                       'AI ${_aiSuggestedScore!.toStringAsFixed(1)} • Undo',
-                                      style: GoogleFonts.dmSans(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.inkSecondary,
@@ -6176,7 +6212,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                             children: [
                               Text(
                                 'SCORE (max ${widget.maxMarks.toStringAsFixed(0)}):',
-                                style: GoogleFonts.dmSans(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.6,
@@ -6231,7 +6267,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
 
                       Text(
                         'QUALITATIVE FEEDBACK:',
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.6,
@@ -6242,13 +6278,13 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                       TextField(
                         controller: _feedbackCtrl,
                         maxLines: 4,
-                        style: GoogleFonts.dmSans(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 14, color: AppColors.inkPrimary),
                         decoration: InputDecoration(
                           hintText:
                               'Enter qualitative rubric feedback and diagnostics...',
                           hintStyle:
-                              GoogleFonts.dmSans(color: AppColors.inkGhost),
+                              GoogleFonts.ibmPlexSans(color: AppColors.inkGhost),
                           filled: true,
                           fillColor: AppColors.surfaceMid,
                           border: OutlineInputBorder(

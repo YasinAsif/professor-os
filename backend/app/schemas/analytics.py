@@ -5,6 +5,8 @@ from typing import Optional, List, Dict
 
 from pydantic import BaseModel
 
+from app.models.course import DEFAULT_AT_RISK_THRESHOLD
+
 
 class DistributionBucket(BaseModel):
     label: str  # "0-20", "21-40", etc.
@@ -36,6 +38,8 @@ class StudentCourseGradeSummary(BaseModel):
     final_score: float    # out of 50
     internal_score: float # out of 30
     total_score: float    # out of 100
+    letter_grade: str = "F"
+    is_passing: bool = False
 
 
 class AnalyticsDashboardResponse(BaseModel):
@@ -51,6 +55,7 @@ class AnalyticsDashboardResponse(BaseModel):
     overall_score: float
     cohort_trend: List[CohortTrendPoint]
     at_risk_students: List[AtRiskStudentResponse]
+    at_risk_threshold: float = DEFAULT_AT_RISK_THRESHOLD
     quiz_weight: int
     assignment_weight: int
     midterm_weight: int

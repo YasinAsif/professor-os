@@ -9,6 +9,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/api_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../data/auth_repository.dart';
@@ -158,15 +159,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor =
-        isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
-    final inkPrimary =
-        isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
-    final inkSecondary =
-        isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
+    final tokens = context.t;
+    final isDark = tokens.isDark;
+    final bgPage = tokens.canvas;
+    final surfaceColor = tokens.surface;
+    final ruleColor = tokens.border;
+    final inkPrimary = tokens.ink;
+    final inkSecondary = tokens.ink2;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -567,7 +566,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                   borderSide:
-                      const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                      const BorderSide(color: Color(0xFF2648C8), width: 1.5),
                 ),
                 errorBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
@@ -646,7 +645,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
                   borderSide:
-                      const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                      const BorderSide(color: Color(0xFF2648C8), width: 1.5),
                 ),
                 errorBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),

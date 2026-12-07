@@ -47,7 +47,7 @@ class _ProfCardState extends State<ProfCard> {
           right: BorderSide(color: borderColor, width: 1),
           bottom: BorderSide(color: borderColor, width: 1),
           left: BorderSide(
-            color: widget.leadingStripe ? const Color(0xFF10B981) : borderColor,
+            color: widget.leadingStripe ? tokens.accent : borderColor,
             width: widget.leadingStripe ? 4 : 1,
           ),
         ),
@@ -59,21 +59,19 @@ class _ProfCardState extends State<ProfCard> {
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(Radii.lg),
         clipBehavior: Clip.antiAlias,
-        child: Padding(padding: widget.padding, child: widget.child),
+        child: isClickable
+            ? InkWell(
+                onTap: widget.onTap,
+                onHover: (hovered) => setState(() => _isHovered = hovered),
+                borderRadius: BorderRadius.circular(Radii.lg),
+                child: Padding(padding: widget.padding, child: widget.child),
+              )
+            : Padding(padding: widget.padding, child: widget.child),
       ),
     );
 
     if (isClickable) {
-      return MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: card,
-        ),
-      );
+      return Semantics(button: true, child: card);
     }
 
     return card;

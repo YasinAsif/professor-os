@@ -31,6 +31,14 @@ def validate_grade_score(score: float, max_marks: float) -> float:
     return score
 
 
+def _normalize_utc(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 class GradeConflictError(ValueError):
     """Raised when another grader changed the submission after it was opened."""
 
@@ -202,8 +210,8 @@ class SubmissionService:
         if not submission:
             raise ValueError("Submission not found.")
 
-        expected = data.expected_graded_at
-        current = submission.graded_at
+        expected = _normalize_utc(data.expected_graded_at)
+        current = _normalize_utc(submission.graded_at)
         if expected != current:
             raise GradeConflictError(
                 "This submission was updated by another grader. Reload it to review the latest mark and feedback."

@@ -32,7 +32,14 @@ class AnalyticsService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def compute_analytics(self, course_id: int, scores: List[float]) -> AnalyticsSnapshot:
+    async def compute_analytics(
+        self,
+        course_id: int,
+        scores: List[float],
+        *,
+        total_students_override: Optional[int] = None,
+        criterion_scores: Optional[Dict[str, float]] = None,
+    ) -> AnalyticsSnapshot:
         """Compute and store analytics snapshot from a list of scores."""
         # Keep snapshots append-only so concurrent refreshes cannot erase the
         # last known result before a replacement is committed. Readers use the
@@ -40,7 +47,8 @@ class AnalyticsService:
         if not scores:
             snapshot = AnalyticsSnapshot(
                 course_id=course_id, mean=0, median=0, std_dev=0,
-                total_students=0, dist_buckets={}, criterion_scores={},
+                total_students=total_students_override or 0,
+                dist_buckets={}, criterion_scores=criterion_scores or {},
                 hec_grade=None,
             )
             self.db.add(snapshot)
@@ -69,8 +77,9 @@ class AnalyticsService:
 
         snapshot = AnalyticsSnapshot(
             course_id=course_id, mean=round(mean, 2), median=round(median, 2),
-            std_dev=round(std_dev, 2), total_students=len(scores),
-            dist_buckets=buckets, criterion_scores={}, hec_grade=grade,
+            std_dev=round(std_dev, 2),
+            total_students=total_students_override if total_students_override is not None else len(scores),
+            dist_buckets=buckets, criterion_scores=criterion_scores or {}, hec_grade=grade,
         )
         self.db.add(snapshot)
         await self.db.flush()
@@ -128,10 +137,11 @@ class AnalyticsService:
 
     async def compute_analytics_from_db(self, course_id: int) -> Optional[AnalyticsSnapshot]:
         """Compute analytics from actual graded submission scores stored in the DB, normalized by max_marks."""
+        import json
         from sqlalchemy import text
         score_result = await self.db.execute(
             text(
-                "SELECT s.score, a.max_marks, s.student_id FROM submissions s "
+                "SELECT s.score, a.max_marks, s.student_id, s.evaluation_metadata FROM submissions s "
                 "JOIN assignments a ON a.id = s.assignment_id "
                 "WHERE a.course_id = :cid AND s.status = 'graded' AND s.score IS NOT NULL"
             ),
@@ -140,6 +150,7 @@ class AnalyticsService:
         rows = score_result.fetchall()
         scores = []
         student_scores_map: Dict[int, List[float]] = {}
+        criterion_pcts: Dict[str, List[float]] = {}
         for r in rows:
             raw_score = float(r[0])
             max_m = float(r[1]) if r[1] and float(r[1]) > 0 else 100.0
@@ -147,8 +158,33 @@ class AnalyticsService:
             scores.append(round(pct, 2))
             sid = int(r[2])
             student_scores_map.setdefault(sid, []).append(pct)
+            raw_meta = r[3] if len(r) > 3 else None
+            if raw_meta:
+                try:
+                    meta = json.loads(raw_meta) if isinstance(raw_meta, str) else raw_meta
+                    for ce in (meta.get("criteria_evaluations") or []):
+                        c_name = ce.get("criterion_name") or ce.get("name")
+                        c_max = float(ce.get("max_score") or 0)
+                        c_awarded = float(ce.get("score_awarded") or 0)
+                        if c_name and c_max > 0:
+                            criterion_pcts.setdefault(c_name, []).append(
+                                min(100.0, max(0.0, (c_awarded / c_max) * 100.0))
+                            )
+                except Exception:
+                    pass
 
-        snapshot = await self.compute_analytics(course_id, scores)
+        aggregated_criteria = {
+            name: round(statistics.mean(vals), 1)
+            for name, vals in criterion_pcts.items()
+            if vals
+        }
+
+        snapshot = await self.compute_analytics(
+            course_id,
+            scores,
+            total_students_override=len(student_scores_map),
+            criterion_scores=aggregated_criteria,
+        )
 
         # Detect at-risk students using student course average across assignments
         student_scores = {
@@ -156,9 +192,9 @@ class AnalyticsService:
             for sid, pct_list in student_scores_map.items()
         }
 
-        from app.models.course import Course
+        from app.models.course import Course, DEFAULT_AT_RISK_THRESHOLD
         course = await self.db.get(Course, course_id)
-        threshold = course.at_risk_threshold if course else 50.0
+        threshold = (course.at_risk_threshold if course else None) or DEFAULT_AT_RISK_THRESHOLD
         if student_scores:
             await self.detect_at_risk_students(course_id, threshold, student_scores)
 

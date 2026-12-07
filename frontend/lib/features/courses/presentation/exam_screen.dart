@@ -651,6 +651,14 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           details: item['details'] as String?,
         );
         _violationQueue.removeFirst();
+      } on DioException catch (e) {
+        final code = e.response?.statusCode;
+        if (code != null && code >= 400 && code < 500 && code != 408 && code != 429) {
+          // Non-retryable client error (e.g. 400/404/422): discard so queue never stalls
+          _violationQueue.removeFirst();
+          continue;
+        }
+        break;
       } catch (_) {
         // Network still unavailable or failed mid-stream: keep all remaining in queue
         break;
@@ -879,7 +887,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         fontSize: 22, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Text(
-                  'Please verify your identity using biometrics or device PIN to start the exam.',
+                  'Verify it is you using Windows Hello, fingerprint, or device PIN. If your device does not support this, you can skip after a failed check.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary),
                 ),
@@ -893,7 +901,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   icon: const Icon(Icons.fingerprint),
                   label: const Text('Verify Identity'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
+                    backgroundColor: const Color(0xFF2648C8),
                     foregroundColor: Colors.white,
                     minimumSize: const Size(200, 48),
                     shape: RoundedRectangleBorder(
@@ -946,7 +954,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   _instructionItem(Icons.visibility,
                       'Leaving the app or switching tabs is recorded in an audit timeline and flagged for your instructor.'),
                   _instructionItem(Icons.warning_amber_rounded,
-                      'After $_serverStrikeLimitFlag tab switches or violations, your attempt will be flagged for review (auto-submit at $_serverStrikeLimitAutosubmit strikes).'),
+                      'Leaving fullscreen, switching tabs, or copying/pasting counts as a warning. After $_serverStrikeLimitFlag warnings, your attempt is flagged for your instructor; at $_serverStrikeLimitAutosubmit warnings, it auto-submits.'),
                   _instructionItem(
                       _effectiveBlockClipboard ? Icons.content_paste_off_rounded : Icons.content_paste_rounded,
                       _effectiveBlockClipboard
@@ -1027,7 +1035,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         await _startExam();
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF10B981),
+                        backgroundColor: const Color(0xFF2648C8),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 52),
                         shape: RoundedRectangleBorder(
@@ -1102,7 +1110,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF10B981),
+                    backgroundColor: const Color(0xFF2648C8),
                     foregroundColor: Colors.white,
                     minimumSize: const Size(200, 48),
                     shape: RoundedRectangleBorder(
@@ -1479,8 +1487,8 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                 const SizedBox(width: 8),
                                 Text(
                                   _isFlagged
-                                      ? 'Attempt flagged ($_tabSwitchCount strikes) — instructor notified'
-                                      : 'Proctor strikes: $_tabSwitchCount / 3 before flagging',
+                                      ? 'Attempt flagged ($_tabSwitchCount warnings) — instructor notified'
+                                      : 'Proctor warnings: $_tabSwitchCount / $_serverStrikeLimitFlag before flagging',
                                   style: GoogleFonts.ibmPlexSans(
                                     fontSize: 13,
                                     color: _isFlagged
@@ -1570,36 +1578,37 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 520),
                       child: Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 16),
                         child: SingleChildScrollView(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                             const Icon(Icons.fullscreen_exit_rounded,
-                                size: 72, color: Colors.red),
-                            const SizedBox(height: 20),
+                                size: 48, color: Colors.red),
+                            const SizedBox(height: 12),
                             Text(
                               'Exam Locked: Fullscreen Focus Lost',
                               textAlign: TextAlign.center,
                               style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 22,
+                                  fontSize: 20,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.red),
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 8),
                             Text(
                               'You exited fullscreen mode. All exits are recorded as proctoring violations and reported to your instructor. Return immediately to continue.',
                               textAlign: TextAlign.center,
                               style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                   color: AppColors.textSecondary,
-                                  height: 1.5),
+                                  height: 1.4),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 10),
                             Container(
-                              margin: const EdgeInsets.symmetric(vertical: 12),
+                              margin: const EdgeInsets.symmetric(vertical: 8),
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 24, vertical: 14),
+                                  horizontal: 20, vertical: 10),
                               decoration: BoxDecoration(
                                 color: Colors.red.withOpacity(0.08),
                                 borderRadius: BorderRadius.circular(12),
@@ -1614,12 +1623,12 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       const Icon(Icons.timer_outlined,
-                                          color: Colors.red, size: 28),
+                                          color: Colors.red, size: 24),
                                       const SizedBox(width: 8),
                                       Text(
                                         '$_returnSecondsRemaining',
                                         style: GoogleFonts.ibmPlexSans(
-                                          fontSize: 38,
+                                          fontSize: 32,
                                           fontWeight: FontWeight.w800,
                                           color: Colors.red.shade700,
                                         ),
@@ -1628,7 +1637,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                       Text(
                                         'sec',
                                         style: GoogleFonts.ibmPlexSans(
-                                          fontSize: 16,
+                                          fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                           color: Colors.red.shade700,
                                         ),
@@ -1639,7 +1648,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                   Text(
                                     'Time Left to Return before Auto-Submission',
                                     style: GoogleFonts.ibmPlexSans(
-                                      fontSize: 13,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                       color: Colors.red.shade800,
                                     ),
@@ -1658,19 +1667,19 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
+                                  horizontal: 14, vertical: 6),
                               decoration: BoxDecoration(
                                 color: Colors.red.withOpacity(0.1),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                'Recorded Strikes: $_tabSwitchCount',
+                                'Recorded Warnings: $_tabSwitchCount',
                                 style: GoogleFonts.ibmPlexSans(
                                     fontWeight: FontWeight.w600,
                                     color: Colors.red),
                               ),
                             ),
-                            const SizedBox(height: 28),
+                            const SizedBox(height: 16),
                             SizedBox(
                               width: double.infinity,
                               child: ElevatedButton.icon(

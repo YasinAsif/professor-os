@@ -24,7 +24,6 @@ import '../../features/courses/presentation/ta_dashboard_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/admin/presentation/admin_dashboard_screen.dart';
 
-import '../theme/app_theme.dart';
 import '../../shared/journal_ui/journal_scaffold.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -185,108 +184,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-Widget _buildLedgerRail(BuildContext context, String currentPath, Ref ref) {
-  final user = ref.watch(authProvider).valueOrNull;
-  final role = user?['role'] as String? ?? 'student';
-  final isAdmin = role == 'admin';
-  final isStudent = role == 'student';
-  final isTA = role == 'ta';
-
-  return Container(
-    width: 72,
-    decoration: const BoxDecoration(
-      color: AppColors.bgMargin,
-      border: Border(right: BorderSide(color: AppColors.marginRule, width: 1)),
-    ),
-    child: Column(
-      children: [
-        const SizedBox(height: 24),
-        // App icon at the top
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: AppColors.signal,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child:
-              const Icon(Icons.school_rounded, color: Colors.white, size: 20),
-        ),
-        const SizedBox(height: 32),
-
-        if (isStudent)
-          _RailItem(
-              icon: Icons.dashboard_rounded,
-              path: '/dashboard',
-              currentPath: currentPath),
-        if (isTA)
-          _RailItem(
-              icon: Icons.grading_rounded,
-              path: '/ta-dashboard',
-              currentPath: currentPath),
-        _RailItem(
-            icon: Icons.menu_book_rounded,
-            path: '/courses',
-            currentPath: currentPath),
-        if (isAdmin)
-          _RailItem(
-              icon: Icons.admin_panel_settings_rounded,
-              path: '/admin',
-              currentPath: currentPath),
-        _RailItem(
-            icon: Icons.person_rounded,
-            path: '/profile',
-            currentPath: currentPath),
-
-        const Spacer(),
-
-        IconButton(
-          icon: const Icon(Icons.logout_rounded, color: AppColors.inkSecondary),
-          tooltip: 'Sign Out',
-          onPressed: () => ref.read(authProvider.notifier).logout(),
-        ),
-        const SizedBox(height: 24),
-      ],
-    ),
-  );
-}
-
-class _RailItem extends StatelessWidget {
-  final IconData icon;
-  final String path;
-  final String currentPath;
-
-  const _RailItem(
-      {required this.icon, required this.path, required this.currentPath});
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = currentPath.startsWith(path);
-    return Tooltip(
-      message: path.replaceAll('/', '').toUpperCase(),
-      child: GestureDetector(
-        onTap: () => context.go(path),
-        child: Container(
-          width: 72,
-          height: 56,
-          decoration: BoxDecoration(
-            color: selected ? AppColors.bgActive : Colors.transparent,
-            border: Border(
-                left: BorderSide(
-                    color: selected ? AppColors.signal : Colors.transparent,
-                    width: 3)),
-          ),
-          child: Icon(
-            icon,
-            color: selected ? AppColors.signal : AppColors.inkSecondary,
-            size: 24,
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _RouterNotifier extends ChangeNotifier {
   _RouterNotifier(Ref ref) {

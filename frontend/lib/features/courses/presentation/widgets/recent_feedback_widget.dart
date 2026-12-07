@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/professor_tokens.dart';
 import '../../../../shared/widgets/prof_badge.dart';
 import '../../../../shared/widgets/prof_card.dart';
 
@@ -15,6 +15,7 @@ class RecentFeedbackWidget extends StatelessWidget {
     if (feedbackItems.isEmpty) {
       return const SizedBox.shrink();
     }
+    final tokens = context.t;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -24,7 +25,7 @@ class RecentFeedbackWidget extends StatelessWidget {
           style: GoogleFonts.ibmPlexSans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+            color: tokens.ink,
           ),
         ),
         const SizedBox(height: 12),
@@ -33,14 +34,15 @@ class RecentFeedbackWidget extends StatelessWidget {
           final assignmentId = fb['assignment_id'] as int? ?? 1;
           final title = fb['assignment_title'] as String? ?? 'Assignment';
           final courseCode = fb['course_code'] as String? ?? 'CS-101';
-          final score = fb['score']?.toString() ?? '100';
-          final comment = fb['comment'] as String? ?? 'Good job!';
+          final rawScore = fb['score'];
+          final scoreLabel = rawScore != null ? '$rawScore pts' : 'Pending';
+          final comment = fb['comment'] as String? ?? '';
           final dateStr = fb['date_label'] as String? ?? 'Recently';
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: InkWell(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(Radii.sm),
               onTap: () => context.go('/courses/$courseId/assignments/$assignmentId'),
               child: ProfCard(
               padding: const EdgeInsets.all(14),
@@ -52,11 +54,11 @@ class RecentFeedbackWidget extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: AppColors.verified.withAlpha(20),
+                          color: tokens.passBg,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.rate_review_outlined,
-                            color: AppColors.verified, size: 18),
+                        child: Icon(Icons.rate_review_outlined,
+                            color: tokens.passInk, size: 18),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -66,19 +68,21 @@ class RecentFeedbackWidget extends StatelessWidget {
                             Text(
                               title,
                               style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 15, fontWeight: FontWeight.w600),
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.ink),
                             ),
                             Text(
                               '$courseCode • Graded $dateStr',
                               style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 12, color: AppColors.textSecondary),
+                                  fontSize: 12, color: tokens.ink2),
                             ),
                           ],
                         ),
                       ),
                       ProfBadge(
-                        label: '$score pts',
-                        color: AppColors.signal,
+                        label: scoreLabel,
+                        color: rawScore != null ? tokens.accent : tokens.warnInk,
                       ),
                     ],
                   ),
@@ -88,16 +92,16 @@ class RecentFeedbackWidget extends StatelessWidget {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.bgMargin,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.marginRule),
+                        color: tokens.canvas,
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                        border: Border.all(color: tokens.border),
                       ),
                       child: Text(
                         '"$comment"',
                         style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontStyle: FontStyle.italic,
-                          color: AppColors.inkPrimary,
+                          color: tokens.ink,
                         ),
                       ),
                     ),

@@ -864,11 +864,11 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF10B981).withOpacity(0.08)
+              ? const Color(0xFF2648C8).withOpacity(0.08)
               : AppColors.bgSurface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: selected ? const Color(0xFF10B981) : AppColors.marginRule,
+            color: selected ? const Color(0xFF2648C8) : AppColors.marginRule,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -880,12 +880,12 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 Icon(icon,
                     size: 20,
                     color: selected
-                        ? const Color(0xFF10B981)
+                        ? const Color(0xFF2648C8)
                         : AppColors.textSecondary),
                 const Spacer(),
                 if (selected)
                   const Icon(Icons.check_circle_rounded,
-                      size: 16, color: Color(0xFF10B981)),
+                      size: 16, color: Color(0xFF2648C8)),
               ],
             ),
             const SizedBox(height: 10),
@@ -895,7 +895,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: selected
-                    ? const Color(0xFF10B981)
+                    ? const Color(0xFF2648C8)
                     : AppColors.textPrimary,
               ),
             ),
@@ -956,12 +956,12 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
                 color: isMarksMatched
-                    ? const Color(0xFF10B981).withOpacity(0.1)
+                    ? const Color(0xFF2648C8).withOpacity(0.1)
                     : AppColors.dangerRose.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: isMarksMatched
-                      ? const Color(0xFF10B981)
+                      ? const Color(0xFF2648C8)
                       : AppColors.dangerRose,
                 ),
               ),
@@ -971,7 +971,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: isMarksMatched
-                      ? const Color(0xFF10B981)
+                      ? const Color(0xFF2648C8)
                       : AppColors.dangerRose,
                 ),
               ),
@@ -1001,14 +1001,14 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        color: const Color(0xFF2648C8).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text('Question ${qi + 1}',
                           style: GoogleFonts.ibmPlexSans(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF10B981))),
+                              color: const Color(0xFF2648C8))),
                     ),
                     const SizedBox(width: 12),
                     Text(
@@ -1107,7 +1107,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8)),
                       filled: true,
-                      fillColor: const Color(0xFF10B981).withOpacity(0.03),
+                      fillColor: const Color(0xFF2648C8).withOpacity(0.03),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -1144,7 +1144,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                   style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF10B981))),
+                                      color: const Color(0xFF2648C8))),
                               const Spacer(),
                               SizedBox(
                                 width: 100,
@@ -1204,7 +1204,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                   borderRadius: BorderRadius.circular(8)),
                               filled: true,
                               fillColor:
-                                  const Color(0xFF10B981).withOpacity(0.03),
+                                  const Color(0xFF2648C8).withOpacity(0.03),
                             ),
                             onChanged: (_) => setState(() {}),
                           ),
@@ -1279,7 +1279,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             icon: const Icon(Icons.add_rounded, size: 18),
             label: Text('Add Question (${_mainQuestions.length + 1})'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF10B981),
+              backgroundColor: const Color(0xFF2648C8),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               shape: RoundedRectangleBorder(
@@ -1550,7 +1550,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                               style: GoogleFonts.ibmPlexMono(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
-                                color: const Color(0xFF10B981),
+                                color: const Color(0xFF2648C8),
                               ),
                             ),
                           ],
@@ -1753,11 +1753,23 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Linked Course Learning Outcomes (CLOs)*',
-                        style: GoogleFonts.ibmPlexSans(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: AppColors.textPrimary)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Linked Course Learning Outcomes (CLOs)*',
+                            style: GoogleFonts.ibmPlexSans(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                                color: AppColors.textPrimary)),
+                        const SizedBox(width: 6),
+                        const Tooltip(
+                          message:
+                              'Course Learning Outcomes (CLOs) are the skills students should demonstrate in this course, used for HEC accreditation tracking.',
+                          child: Icon(Icons.help_outline_rounded,
+                              size: 16, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
                     TextButton.icon(
                       icon: const Icon(Icons.add_rounded, size: 16),
                       label:
@@ -1769,7 +1781,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 const SizedBox(height: 6),
                 ref.watch(courseClosProvider(widget.courseId)).when(
                       loading: () => const LinearProgressIndicator(),
-                      error: (e, _) => Text('Error loading CLOs: $e',
+                      error: (e, _) => Text('Could not load learning outcomes (CLOs). ${ErrorParser.parse(e)}',
                           style: const TextStyle(
                               color: AppColors.dangerRose, fontSize: 12)),
                       data: (clos) {
@@ -2149,6 +2161,7 @@ class _QuestionPart {
   }
 
   Map<String, dynamic> toJson(String label) => {
+        'part': label,
         'part_label': label,
         'question': questionCtrl.text.trim(),
         'marks': double.tryParse(marksCtrl.text.trim()) ?? 0.0,

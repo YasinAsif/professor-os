@@ -76,7 +76,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         context.go('/auth/login');
       }
     } catch (e) {
-      setState(() => _error = ErrorParser.parse(e));
+      if (mounted) setState(() => _error = ErrorParser.parse(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

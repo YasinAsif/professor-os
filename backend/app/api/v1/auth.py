@@ -56,9 +56,11 @@ async def register(body: RegisterRequest, db: Annotated[AsyncSession, Depends(ge
             if needs_approval
             else "Registration successful. Check your email to verify your account."
         )
+        settings = get_settings()
+        exposed_token = None if settings.ENVIRONMENT.lower() in {"production", "prod"} else token
         return RegisterResponse(
             message=message,
-            verification_token=token,
+            verification_token=exposed_token,
             approval_required=needs_approval,
         )
     except ValueError as e:
@@ -74,7 +76,12 @@ async def login(
     from app.services.cache_service import allow_login_attempt, clear_login_attempts
 
     email = body.email.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
+    forwarded_for = request.headers.get("x-forwarded-for")
+    client_ip = (
+        forwarded_for.split(",")[0].strip()
+        if forwarded_for
+        else (request.client.host if request.client else "unknown")
+    )
     if not await allow_login_attempt(f"ip:{client_ip}") or not await allow_login_attempt(f"email:{email}"):
         raise HTTPException(
             status_code=429,

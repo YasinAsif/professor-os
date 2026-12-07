@@ -12,6 +12,9 @@ from app.db.base import Base
 
 import secrets
 
+# Single source for the at-risk cut-off (course average %, below = at risk).
+DEFAULT_AT_RISK_THRESHOLD = 40.0
+
 
 def generate_join_code() -> str:
     return secrets.token_hex(3).upper()
@@ -51,7 +54,7 @@ class Course(Base):
     join_code: Mapped[str] = mapped_column(String(10), nullable=True, unique=True, index=True, default=generate_join_code)
     semester: Mapped[str] = mapped_column(String(50), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    at_risk_threshold: Mapped[float] = mapped_column(Float, default=40.0)
+    at_risk_threshold: Mapped[float] = mapped_column(Float, default=DEFAULT_AT_RISK_THRESHOLD)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # ── HEC Assessment Weightage ──────────────────────

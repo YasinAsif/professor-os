@@ -83,7 +83,13 @@ async def _verify_student_assignment(course_id: int, aid: int, user: User, db: A
     return assignment
 
 
-def _to_response(sub, requesting_user: Optional[User] = None, assignment: Optional[Assignment] = None) -> SubmissionResponse:
+def _to_response(
+    sub,
+    requesting_user: Optional[User] = None,
+    assignment: Optional[Assignment] = None,
+    *,
+    retake_granted: bool = False,
+) -> SubmissionResponse:
     metadata = {}
     if sub.evaluation_metadata:
         try:
@@ -97,7 +103,12 @@ def _to_response(sub, requesting_user: Optional[User] = None, assignment: Option
     score = sub.score
     feedback = sub.feedback
     eval_meta = sub.evaluation_metadata
-    if requesting_user and requesting_user.role == "student":
+    caller_role = (
+        getattr(requesting_user.role, "value", requesting_user.role)
+        if requesting_user is not None
+        else None
+    )
+    if caller_role == "student":
         assign = assignment or getattr(sub, "assignment", None)
         if assign and not getattr(assign, "show_results_after", True):
             score = None
@@ -125,6 +136,8 @@ def _to_response(sub, requesting_user: Optional[User] = None, assignment: Option
         needs_review=bool(metadata.get("needs_review", False)),
         triage_reasons=triage_reasons,
         injection_detected=bool(metadata.get("injection_detected", False)),
+        can_retake=retake_granted,
+        retake_granted=retake_granted,
     )
 
 
@@ -151,7 +164,7 @@ async def submit_assignment(
             allow_expired=False,
         )
         sub = await svc.submit(aid, user.id, body, auto_submitted=False)
-        return _to_response(sub)
+        return _to_response(sub, requesting_user=user, assignment=assignment)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -179,7 +192,7 @@ async def submit_file(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # 3.7: Block dangerous file extensions and sniffed executable/script markup
     file_name = file.filename or "upload"
-    file_ext = os.path.splitext(file_name)[1].lower()
+    file_ext = Path(file_name).suffix.lower()
     allowed_exts = {
         ".pdf", ".docx", ".doc", ".txt", ".zip", ".tar", ".gz",
         ".py", ".java", ".c", ".cpp", ".cs", ".ts", ".png", ".jpg", ".jpeg"
@@ -220,7 +233,7 @@ async def submit_file(
                 })
             await db.commit()
             await db.refresh(sub)
-        return _to_response(sub)
+        return _to_response(sub, requesting_user=user, assignment=assignment)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -237,12 +250,22 @@ async def get_my_submission(
     user: Annotated[User, Depends(require_roles("student"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    await _verify_student_assignment(course_id, aid, user, db)
+    assignment = await _verify_student_assignment(course_id, aid, user, db)
     svc = SubmissionService(db)
     sub = await svc.get_my_submission(aid, user.id)
     if not sub:
         raise HTTPException(status_code=404, detail="No submission found.")
-    return _to_response(sub)
+    latest_attempt = await _get_timed_attempt(aid, user.id, db)
+    retake_granted = bool(
+        latest_attempt is not None
+        and getattr(latest_attempt, "review_status", None) == "retake_granted"
+    )
+    return _to_response(
+        sub,
+        requesting_user=user,
+        assignment=assignment,
+        retake_granted=retake_granted,
+    )
 
 
 # ── Prof/TA: list all submissions ─────────────────────
@@ -438,7 +461,6 @@ async def trigger_ai_grading(
                 "needs_review": evaluation.needs_review,
                 "review_reasons": evaluation.review_reasons,
                 "student_feedback": evaluation.student_feedback,
-                "highlights": evaluation.highlights,
                 "evaluator_model": eval_model,
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
             })
@@ -452,6 +474,7 @@ async def trigger_ai_grading(
                 "mode": "synchronous",
                 "submission_id": sid,
                 "score": submission.score,
+                "graded_at": submission.graded_at.isoformat() if submission.graded_at else None,
                 "max_marks": evaluation.max_marks,
                 "percentage": evaluation.percentage,
                 "feedback": evaluation.student_feedback,
@@ -835,8 +858,17 @@ async def download_submission_file(
         raise HTTPException(status_code=404, detail="File not found.")
     
     # Students can only download their own files; profs/TAs can download any
-    if user.role == "student" and sub.student_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied.")
+    caller_role = getattr(user.role, "value", user.role)
+    if caller_role == "student":
+        if sub.student_id != user.id:
+            raise HTTPException(status_code=403, detail="Access denied.")
+    else:
+        try:
+            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
     
     if user.role in ("professor", "ta"):
         from app.models.assignment import Assignment
@@ -904,6 +936,12 @@ async def submit_grade_appeal(
         raise HTTPException(status_code=403, detail="You can only appeal your own submission.")
     if sub.status != "graded":
         raise HTTPException(status_code=400, detail="Only graded submissions can be appealed.")
+    assignment = await db.get(Assignment, sub.assignment_id)
+    if assignment and not getattr(assignment, "show_results_after", True):
+        raise HTTPException(
+            status_code=403,
+            detail="Grades have not been released yet and cannot be appealed.",
+        )
 
     existing = await db.execute(
         select(GradeAppeal).where(
@@ -947,8 +985,17 @@ async def get_grade_appeal(
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found.")
     
-    if user.role == "student" and sub.student_id != user.id:
-        raise HTTPException(status_code=403, detail="Access denied.")
+    caller_role = getattr(user.role, "value", user.role)
+    if caller_role == "student":
+        if sub.student_id != user.id:
+            raise HTTPException(status_code=403, detail="Access denied.")
+    else:
+        try:
+            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     res = await db.execute(
         select(GradeAppeal)
@@ -984,7 +1031,12 @@ async def list_assignment_appeals(
     assignment = await db.get(Assignment, assignment_id)
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
-    await AssignmentService(db).verify_assignment_access(assignment_id, user)
+    try:
+        await AssignmentService(db).verify_assignment_access(assignment_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     res = await db.execute(
         select(GradeAppeal)
@@ -1027,7 +1079,12 @@ async def resolve_grade_appeal(
     if not appeal:
         raise HTTPException(status_code=404, detail="Appeal not found.")
     
-    await AssignmentService(db).verify_assignment_access(appeal.assignment_id, user)
+    try:
+        await AssignmentService(db).verify_assignment_access(appeal.assignment_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     if payload.status == "accepted":
         if payload.adjusted_score is None:
@@ -1061,6 +1118,11 @@ async def resolve_grade_appeal(
 
     await db.commit()
     await db.refresh(appeal)
+    if payload.status == "accepted":
+        try:
+            await SubmissionService(db)._recompute_analytics(appeal.assignment_id)
+        except Exception as analytics_err:
+            logger.warning("Analytics recompute after appeal failed: %s", analytics_err)
     return {
         "id": appeal.id,
         "status": appeal.status,

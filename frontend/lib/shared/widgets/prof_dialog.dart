@@ -79,13 +79,13 @@ class ProfDialog extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: (iconColor ?? const Color(0xFF10B981)).withOpacity(0.12),
+                        color: (iconColor ?? const Color(0xFF2648C8)).withOpacity(0.12),
                         borderRadius: BorderRadius.circular(AppRadius.r6),
                       ),
                       child: Icon(
                         icon,
                         size: 20,
-                        color: iconColor ?? const Color(0xFF10B981),
+                        color: iconColor ?? const Color(0xFF2648C8),
                       ),
                     ),
                     const SizedBox(width: 14),

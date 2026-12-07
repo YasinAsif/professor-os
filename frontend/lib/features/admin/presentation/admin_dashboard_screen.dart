@@ -50,6 +50,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
         ),
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: MediaQuery.sizeOf(context).width < 680,
+          tabAlignment: MediaQuery.sizeOf(context).width < 680
+              ? TabAlignment.start
+              : TabAlignment.fill,
           indicatorColor: context.t.accent,
           labelColor: context.t.accentInk,
           unselectedLabelColor: inkSecondary,
@@ -67,18 +71,16 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(30, 25, 30, 18),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('SYSTEM / CONTROL ROOM', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: context.t.accentInk)),
-                  const SizedBox(height: 8),
-                  Text('Keep the campus in rhythm.', style: GoogleFonts.ibmPlexSans(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1, color: context.t.ink)),
                   const SizedBox(height: 4),
-                  Text('People, terms, and academic policy from one desk.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
+                  Text('Keep the campus in rhythm.', style: GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: context.t.ink)),
                 ])),
-                Icon(Icons.tune_rounded, color: context.t.accentInk, size: 22),
+                Icon(Icons.tune_rounded, color: context.t.accentInk, size: 20),
               ],
             ),
           ),

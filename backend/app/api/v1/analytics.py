@@ -1,13 +1,14 @@
 """ProfessorOS – Analytics endpoints (M-07)."""
 
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
+from app.models.course import DEFAULT_AT_RISK_THRESHOLD
 from app.models.user import User
 from app.schemas.analytics import (
     AnalyticsDashboardResponse, AtRiskStudentResponse,
@@ -75,7 +76,9 @@ async def get_analytics(
         from sqlalchemy import text
         trend_result = await db.execute(
             text(
-                "SELECT a.id, a.title, AVG(s.score), MAX(s.graded_at) "
+                "SELECT a.id, a.title, "
+                "AVG(CASE WHEN a.max_marks > 0 THEN (s.score / a.max_marks) * 100.0 ELSE s.score END), "
+                "MAX(s.graded_at) "
                 "FROM submissions s "
                 "JOIN assignments a ON a.id = s.assignment_id "
                 "WHERE a.course_id = :cid AND s.status = 'graded' AND s.score IS NOT NULL "
@@ -140,6 +143,7 @@ async def get_analytics(
         overall_score=overall,
         cohort_trend=cohort_trend,
         at_risk_students=at_risk,
+        at_risk_threshold=float(getattr(course, "at_risk_threshold", None) or DEFAULT_AT_RISK_THRESHOLD),
         quiz_weight=course.quiz_weight,
         assignment_weight=course.assignment_weight,
         midterm_weight=course.midterm_weight,
@@ -161,18 +165,25 @@ async def refresh_analytics(
     course_id: int,
     user: Annotated[User, Depends(require_roles("professor", "admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
+    threshold: Optional[float] = None,
 ):
     """Force recompute analytics for a course from real submission data."""
     course_svc = CourseService(db)
     try:
-        await course_svc.verify_course_management_access(course_id, user)
+        course = await course_svc.verify_course_management_access(course_id, user)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if threshold is not None:
+        if threshold < 0 or threshold > 100:
+            raise HTTPException(status_code=422, detail="Threshold must be between 0 and 100.")
+        course.at_risk_threshold = float(threshold)
+        await db.flush()
     from app.services.cache_service import cache_delete
     await cache_delete(f"analytics:{course_id}")
     await cache_delete(f"course:{course_id}")
     analytics_svc = AnalyticsService(db)
     await analytics_svc.compute_analytics_from_db(course_id)
+    await db.commit()
     return {"message": "Analytics refreshed from live submission data."}
 
 
@@ -234,7 +245,7 @@ async def export_analytics_pdf(
 <html>
 <head>
     <meta charset="utf-8">
-    <title>HEC Cohort Analytics Report – {course.title}</title>
+    <title>HEC Cohort Analytics Report – {c_title}</title>
     <style>
         @page {{
             size: A4;
@@ -410,7 +421,7 @@ async def export_analytics_pdf(
         for c_name, c_score in criteria.items():
             html_content += f"""
                 <tr>
-                    <td>{c_name}</td>
+                    <td>{html_lib.escape(str(c_name))}</td>
                     <td>{c_score}%</td>
                 </tr>"""
     html_content += f"""
@@ -437,8 +448,8 @@ async def export_analytics_pdf(
             </tr>"""
     else:
         for r in at_risk_records:
-            s_name = html_lib.escape(r.student.full_name if r.student else "Student #2")
-            s_email = html_lib.escape(r.student.email if r.student else "student2@univ.edu.pk")
+            s_name = html_lib.escape(r.student.full_name if r.student else f"Student #{r.student_id}")
+            s_email = html_lib.escape(r.student.email if r.student else "")
             r_reason = html_lib.escape(r.reason or "")
             html_content += f"""
                 <tr>
@@ -454,17 +465,18 @@ async def export_analytics_pdf(
 </body>
 </html>"""
 
+    clean_code = "".join(c if c.isalnum() or c in "-_" else "_" for c in (course.code or "course"))
     try:
         from weasyprint import HTML
         pdf_bytes = HTML(string=html_content).write_pdf()
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": f"attachment; filename=HEC_Report_{course.code}.pdf"},
+            headers={"Content-Disposition": f"attachment; filename=HEC_Report_{clean_code}.pdf"},
         )
     except Exception:
         return Response(
             content=html_content.encode("utf-8"),
             media_type="text/html",
-            headers={"Content-Disposition": f"attachment; filename=HEC_Report_{course.code}.html"},
+            headers={"Content-Disposition": f"attachment; filename=HEC_Report_{clean_code}.html"},
         )

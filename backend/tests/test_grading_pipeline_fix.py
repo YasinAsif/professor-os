@@ -108,5 +108,6 @@ def test_fallback_rubric_evaluation_produces_valid_grading():
     assert len(eval_res.criteria_evaluations) == 3
     assert eval_res.student_feedback
     assert eval_res.diagnostic_reasoning
-    assert eval_res.needs_review is False
+    assert eval_res.needs_review is True
+    assert "llm_fallback_used" in eval_res.review_reasons
 

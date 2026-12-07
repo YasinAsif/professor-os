@@ -164,12 +164,16 @@ async def get_my_course_grades(
 
     internal_score = min(round(internal_score, 1), 30.0)
     total_score = round(midterm_score + final_score + internal_score, 1)
+    from app.services.analytics_service import compute_hec_grade
+    hec_letter, _ = compute_hec_grade(total_score)
     return StudentCourseGradeSummary(
         course_id=course_id,
         midterm_score=midterm_score,
         final_score=final_score,
         internal_score=internal_score,
         total_score=total_score,
+        letter_grade=hec_letter,
+        is_passing=total_score >= 50.0,
     )
 
 
@@ -185,7 +189,16 @@ async def get_course(
         resp = CourseResponse.model_validate(course)
         resp.professor_name = course.professor.full_name if course.professor else None
         resp.enrollment_count = len(course.enrollments) if course.enrollments else 0
-        resp.assignment_count = len(course.assignments) if course.assignments else 0
+        caller_role = getattr(user.role, "value", user.role)
+        if course.assignments:
+            if caller_role == "student":
+                resp.assignment_count = sum(
+                    1 for a in course.assignments if getattr(a, "status", None) != "draft"
+                )
+            else:
+                resp.assignment_count = len(course.assignments)
+        else:
+            resp.assignment_count = 0
         return resp
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -417,7 +430,17 @@ async def delegate_ta(
     try:
         # Verify access - only course professor or admin can delegate TA role
         await svc.verify_course_management_access(course_id, user)
-        enrollment = await svc.enroll_user(course_id, body.user_id, role="ta")
+        target_user_id = body.user_id
+        if target_user_id is None and body.email:
+            from sqlalchemy import select
+            res = await db.execute(select(User).where(User.email == body.email.strip().lower()))
+            found = res.scalar_one_or_none()
+            if not found:
+                raise ValueError("No user found with that email address.")
+            target_user_id = found.id
+        if target_user_id is None:
+            raise ValueError("Provide either user_id or email to delegate a TA.")
+        enrollment = await svc.enroll_user(course_id, target_user_id, role="ta")
         resp = EnrollmentResponse.model_validate(enrollment)
         resp.user_name = enrollment.user.full_name if enrollment.user else None
         resp.user_email = enrollment.user.email if enrollment.user else None
@@ -566,16 +589,24 @@ async def export_course_gradebook_csv(
     from app.models.assignment import Assignment
     from app.models.submission import Submission
     from app.services.analytics_service import compute_hec_grade
+    from app.utils.csv_safety import escape_csv_cell
     import csv
     import io
 
     course_svc = CourseService(db)
-    course = await course_svc.verify_course_management_access(course_id, user)
+    try:
+        course = await course_svc.verify_course_management_access(course_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     enrollments = await course_svc.list_enrollments(course_id)
     students = [e for e in enrollments if (getattr(e, "role", "student") == "student")]
 
     assign_res = await db.execute(
-        select(Assignment).where(Assignment.course_id == course_id).order_by(Assignment.id.asc())
+        select(Assignment)
+        .where(Assignment.course_id == course_id, Assignment.status != "draft")
+        .order_by(Assignment.id.asc())
     )
     assignments = assign_res.scalars().all()
 
@@ -588,7 +619,7 @@ async def export_course_gradebook_csv(
     writer = csv.writer(output)
     header = ["Student ID", "Student Name", "Email"]
     for a in assignments:
-        header.append(f"{a.title} (Max {a.max_marks})")
+        header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks})"))
     header.extend(["Total Earned", "Total Possible", "Overall Percentage", "HEC Letter Grade"])
     writer.writerow(header)
 
@@ -596,7 +627,7 @@ async def export_course_gradebook_csv(
         s_user = e.user
         s_name = s_user.full_name if s_user else f"Student #{e.user_id}"
         s_email = s_user.email if s_user else ""
-        row = [e.user_id, s_name, s_email]
+        row = [e.user_id, escape_csv_cell(s_name), escape_csv_cell(s_email)]
         total_earned = 0.0
         total_possible = 0.0
         for a in assignments:

@@ -92,11 +92,12 @@ class CourseService:
         )
         enr_counts = dict(enr_res.all())
 
-        assign_res = await self.db.execute(
-            select(Assignment.course_id, func.count(Assignment.id))
-            .where(Assignment.course_id.in_(cids))
-            .group_by(Assignment.course_id)
+        assign_query = select(Assignment.course_id, func.count(Assignment.id)).where(
+            Assignment.course_id.in_(cids)
         )
+        if getattr(user.role, "value", user.role) == "student":
+            assign_query = assign_query.where(Assignment.status != "draft")
+        assign_res = await self.db.execute(assign_query.group_by(Assignment.course_id))
         assign_counts = dict(assign_res.all())
 
         return courses, enr_counts, assign_counts

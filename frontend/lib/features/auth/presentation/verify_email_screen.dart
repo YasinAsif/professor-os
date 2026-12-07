@@ -42,8 +42,10 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     });
     try {
       await AuthRepository().verifyEmail(widget.token!);
+      if (!mounted) return;
       setState(() => _verified = true);
     } catch (e) {
+      if (!mounted) return;
       final msg = _extractError(e);
       if (msg.toLowerCase().contains('already verified')) {
         setState(() => _verified = true);
@@ -51,7 +53,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
         setState(() => _error = msg);
       }
     } finally {
-      setState(() => _verifying = false);
+      if (mounted) setState(() => _verifying = false);
     }
   }
 
