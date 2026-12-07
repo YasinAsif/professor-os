@@ -33,4 +33,15 @@ void main() {
       'http://localhost:8000/api/v1',
     );
   });
+
+  test('local web previews call the local API on port 8000', () {
+    expect(
+      ApiConstants.resolveBaseUrl(
+        configured: '',
+        isWeb: true,
+        webOrigin: 'http://localhost:8787',
+      ),
+      'http://localhost:8000/api/v1',
+    );
+  });
 }

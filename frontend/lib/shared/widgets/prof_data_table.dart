@@ -74,7 +74,7 @@ class ProfDataTable extends StatelessWidget {
                   alignment: col.alignment,
                   child: Text(
                     col.label.toUpperCase(),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
@@ -104,7 +104,7 @@ class ProfDataTable extends StatelessWidget {
                   child: Center(
                     child: Text(
                       'No records found.',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         color: isDark ? AppColors.inkGhost : AppColorsLight.inkGhost,
                       ),
@@ -153,7 +153,7 @@ class ProfDataTable extends StatelessWidget {
                     totalItems != null
                         ? 'Total: $totalItems item${totalItems == 1 ? '' : 's'}'
                         : 'Page $currentPage of $totalPages',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 12,
                       color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary,
                     ),
@@ -172,7 +172,7 @@ class ProfDataTable extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '$currentPage / $totalPages',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary,
@@ -199,3 +199,4 @@ class ProfDataTable extends StatelessWidget {
     );
   }
 }
+

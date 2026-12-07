@@ -136,7 +136,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
         const SizedBox(height: 20),
         Text(
           'Instructions Dispatched',
-          style: GoogleFonts.outfit(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 24,
             fontWeight: FontWeight.w700,
             color: inkPrimary,
@@ -146,7 +146,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
         const SizedBox(height: 10),
         Text(
           'If an active academic account exists for that email,\nyou will receive a password reset link shortly.',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: inkSecondary,
             height: 1.5,
@@ -192,7 +192,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                     const SizedBox(width: 4),
                     Text(
                       'Back to sign in',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                         color: inkSecondary,
@@ -230,7 +230,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
           // Title
           Text(
             'Reset Password',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 26,
               fontWeight: FontWeight.w700,
               color: inkPrimary,
@@ -241,7 +241,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
           const SizedBox(height: 6),
           Text(
             'Enter your registered institutional email to receive a secure recovery link.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               color: inkSecondary,
               height: 1.4,
@@ -272,7 +272,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
                   Expanded(
                     child: Text(
                       _error!,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.feedbackRed,
@@ -288,7 +288,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
           // Email field
           Text(
             'Institutional Email',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: inkPrimary,
@@ -303,10 +303,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
             onFieldSubmitted: (_) {
               if (!_loading) _submit();
             },
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
             decoration: InputDecoration(
               hintText: 'name@university.edu.pk',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.6)),
+              hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: inkSecondary.withOpacity(0.6)),
               prefixIcon: Icon(Icons.alternate_email_rounded, size: 18, color: inkSecondary),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               filled: true,
@@ -346,3 +346,4 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen>
     );
   }
 }
+

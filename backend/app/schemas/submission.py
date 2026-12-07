@@ -14,8 +14,9 @@ class SubmissionCreate(BaseModel):
 
 
 class SubmissionGrade(BaseModel):
-    score: float = Field(..., ge=0)
+    score: float = Field(..., ge=0, allow_inf_nan=False)
     feedback: Optional[str] = None
+    expected_graded_at: Optional[datetime] = None
 
 
 class SubmissionResponse(BaseModel):

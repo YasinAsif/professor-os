@@ -1,5 +1,5 @@
 # Stage 1: Build Flutter Web frontend
-FROM ghcr.io/cirruslabs/flutter:3.24.3 AS flutter-builder
+FROM ghcr.io/cirruslabs/flutter:3.47.9 AS flutter-builder
 WORKDIR /app/frontend
 COPY frontend/pubspec.* ./
 RUN flutter pub get

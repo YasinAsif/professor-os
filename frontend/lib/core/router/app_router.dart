@@ -25,9 +25,7 @@ import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/admin/presentation/admin_dashboard_screen.dart';
 
 import '../theme/app_theme.dart';
-import '../theme/theme_provider.dart';
 import '../../shared/journal_ui/journal_scaffold.dart';
-import 'responsive_navigation.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -91,34 +89,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         builder: (context, state, child) {
-          final themeState = ref.watch(themeStateProvider);
-          if (themeState.designSystem == DesignSystem.journal) {
-            return JournalScaffold(
-              currentPath: state.uri.path,
-              workspace: child,
-            );
-          }
-
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final isMobile = shouldUseMobileNavigation(constraints.maxWidth);
-              if (isMobile) {
-                return MobileNavigationShell(
-                  currentPath: state.uri.path,
-                  child: child,
-                );
-              }
-
-              return Scaffold(
-                backgroundColor: AppColorsMarginalia.bgPage,
-                body: Row(
-                  children: [
-                    _buildLedgerRail(context, state.uri.path, ref),
-                    Expanded(child: child),
-                  ],
-                ),
-              );
-            },
+          return JournalScaffold(
+            currentPath: state.uri.path,
+            workspace: child,
           );
         },
         routes: [
@@ -152,12 +125,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                       path: 'assignments/new',
                       builder: (context, state) => AssignmentCreationWizard(
-                          key: ValueKey('assignment_new_${state.pathParameters['id']}'),
+                          key: ValueKey(
+                              'assignment_new_${state.pathParameters['id']}'),
                           courseId: int.parse(state.pathParameters['id']!))),
                   GoRoute(
                     path: 'assignments/:aid',
                     builder: (context, state) => AssignmentDetailScreen(
-                      key: ValueKey('assignment_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
+                      key: ValueKey(
+                          'assignment_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
                       courseId: int.parse(state.pathParameters['id']!),
                       assignmentId: int.parse(state.pathParameters['aid']!),
                     ),
@@ -180,19 +155,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
           return ExamScreen(
-            key: ValueKey('exam_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
+            key: ValueKey(
+                'exam_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
             courseId: int.parse(state.pathParameters['id']!),
             assignmentId: int.parse(state.pathParameters['aid']!),
             assignmentTitle: extra?['title'] ?? 'Exam',
             assignmentType: extra?['type'] ?? 'text',
             description: extra?['description'],
-            maxMarks:
-                (extra?['max_marks'] as num?)?.toDouble() ?? 100.0,
+            maxMarks: (extra?['max_marks'] as num?)?.toDouble() ?? 100.0,
             timeLimitMinutes: extra?['time_limit_minutes'] as int?,
-            randomizeQuestions:
-                extra?['randomize_questions'] as bool? ?? false,
-            showResultsAfter:
-                extra?['show_results_after'] as bool? ?? true,
+            randomizeQuestions: extra?['randomize_questions'] as bool? ?? false,
+            showResultsAfter: extra?['show_results_after'] as bool? ?? true,
           );
         },
       ),
@@ -201,7 +174,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>?;
           return QuizAttemptScreen(
-            key: ValueKey('quiz_${state.pathParameters['id']}_${state.pathParameters['qid']}'),
+            key: ValueKey(
+                'quiz_${state.pathParameters['id']}_${state.pathParameters['qid']}'),
             quizId: state.pathParameters['qid']!,
             quizTitle: extra?['title'] ?? 'AI Assessment Quiz',
             proctorSessionId: extra?['proctor_session_id'],

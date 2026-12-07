@@ -78,7 +78,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
           const SizedBox(width: 10),
           Text(
             'Add New User',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 20,
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
@@ -97,7 +97,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
               children: [
                 Text(
                   'Full Name',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -117,7 +117,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
                 const SizedBox(height: 16),
                 Text(
                   'Email Address',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -142,7 +142,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
                 const SizedBox(height: 16),
                 Text(
                   'Account Role',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -167,7 +167,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
                 const SizedBox(height: 16),
                 Text(
                   'Initial Password',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -206,7 +206,7 @@ class _AddUserDialogState extends State<AddUserDialog> {
           onPressed:
               _isSubmitting ? null : () => Navigator.of(context).pop(false),
           child: Text('Cancel',
-              style: GoogleFonts.inter(color: AppColors.textSecondary)),
+              style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
         ),
         ElevatedButton(
           onPressed: _isSubmitting ? null : _submit,
@@ -223,9 +223,10 @@ class _AddUserDialogState extends State<AddUserDialog> {
                       strokeWidth: 2, color: Colors.white),
                 )
               : Text('Create User',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
         ),
       ],
     );
   }
 }
+

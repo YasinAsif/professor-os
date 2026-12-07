@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/prof_weight_slider.dart';
@@ -270,13 +269,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final inkPrimary = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final inkSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final ruleColor = isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
+    final inkPrimary = isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
+    final inkSecondary = isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
 
     final role = ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
     final isAdmin = role == 'admin';
@@ -291,7 +289,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           ),
           title: Text(
             'Access Restricted',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 18),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700, fontSize: 18),
           ),
         ),
         body: Center(
@@ -302,12 +300,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               const SizedBox(height: 16),
               Text(
                 'Admin Permission Required',
-                style: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w700, color: inkPrimary),
+                style: GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w700, color: inkPrimary),
               ),
               const SizedBox(height: 8),
               Text(
                 'Only administrators can create new courses and assign faculty.',
-                style: GoogleFonts.inter(fontSize: 14, color: inkSecondary),
+                style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkSecondary),
               ),
               const SizedBox(height: 24),
               ElevatedButton(
@@ -333,7 +331,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
         title: Text(
           isEdit ? 'Edit Course Offering' : 'Create Course Offering',
-          style: GoogleFonts.outfit(
+          style: GoogleFonts.ibmPlexSans(
             fontWeight: FontWeight.w700,
             fontSize: 18,
             color: inkPrimary,
@@ -345,7 +343,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF4F46E5)))
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFF10B981)))
           : Form(
               key: _formKey,
               child: ListView(
@@ -432,7 +430,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                                 }
                               },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF4F46E5),
+                          backgroundColor: const Color(0xFF10B981),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -448,7 +446,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                                 _currentStep == 0
                                     ? 'Next: Assessment Weightage →'
                                     : (isEdit ? 'Save Changes' : 'Create Course Offering'),
-                                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600),
                               ),
                       ),
                     ],
@@ -466,9 +464,9 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     required bool isComplete,
     required bool isDark,
   }) {
-    final activeBg = const Color(0xFF4F46E5).withOpacity(0.1);
-    const activeBorder = Color(0xFF4F46E5);
-    final inactiveBorder = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+    final activeBg = const Color(0xFF10B981).withOpacity(0.1);
+    const activeBorder = Color(0xFF10B981);
+    final inactiveBorder = isDark ? const Color(0xFF232935) : const Color(0xFFD5DAE4);
 
     return InkWell(
       onTap: () {
@@ -500,7 +498,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 height: 18,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isActive ? const Color(0xFF4F46E5) : Colors.grey.withOpacity(0.3),
+                  color: isActive ? const Color(0xFF10B981) : Colors.grey.withOpacity(0.3),
                 ),
                 alignment: Alignment.center,
                 child: Text(
@@ -511,10 +509,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             const SizedBox(width: 8),
             Text(
               title,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 13,
                 fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                color: isActive ? const Color(0xFF4F46E5) : (isDark ? Colors.white70 : Colors.black87),
+                color: isActive ? const Color(0xFF10B981) : (isDark ? Colors.white70 : Colors.black87),
               ),
             ),
           ],
@@ -543,7 +541,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           title: Text(
             'Add Curriculum Master Course',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700, color: inkPrimary),
           ),
           content: SizedBox(
             width: 440,
@@ -555,14 +553,14 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 children: [
                   Text(
                     'Define a canonical university course. Multiple professors and sections can then be created from this curriculum course.',
-                    style: GoogleFonts.inter(fontSize: 12.5, color: inkSecondary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: codeCtrl,
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Course code is required' : null,
                     textCapitalization: TextCapitalization.characters,
-                    style: GoogleFonts.jetBrainsMono(fontSize: 14, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexMono(fontSize: 14, color: inkPrimary),
                     decoration: InputDecoration(
                       labelText: 'Course Code *',
                       hintText: 'e.g. CS3052 or SECC4010',
@@ -573,7 +571,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                   TextFormField(
                     controller: titleCtrl,
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Course title is required' : null,
-                    style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
                     decoration: InputDecoration(
                       labelText: 'Course Title *',
                       hintText: 'e.g. Distributed Computing Systems',
@@ -583,7 +581,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                   const SizedBox(height: 14),
                   TextFormField(
                     controller: deptCtrl,
-                    style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
                     decoration: InputDecoration(
                       labelText: 'Department',
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
@@ -634,7 +632,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       }
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
+                backgroundColor: const Color(0xFF10B981),
                 foregroundColor: Colors.white,
               ),
               child: saving
@@ -733,10 +731,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF4F46E5).withOpacity(0.1),
+                color: const Color(0xFF10B981).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.menu_book_rounded, color: Color(0xFF4F46E5), size: 22),
+              child: const Icon(Icons.menu_book_rounded, color: Color(0xFF10B981), size: 22),
             ),
             const SizedBox(width: 12),
             Column(
@@ -744,7 +742,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               children: [
                 Text(
                   'Step 1: Course Offering & Faculty Assignment',
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: inkPrimary,
@@ -752,7 +750,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 ),
                 Text(
                   'Select master curriculum course, assign section and faculty instructor.',
-                  style: GoogleFonts.inter(fontSize: 12.5, color: inkSecondary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
                 ),
               ],
             ),
@@ -766,7 +764,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              color: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: ruleColor),
             ),
@@ -775,12 +773,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               children: [
                 Text(
                   'Assigned Professor / Faculty',
-                  style: GoogleFonts.inter(fontSize: 12, color: inkSecondary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12, color: inkSecondary),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   _existing?['professor_name'] ?? 'Faculty Instructor',
-                  style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
                 ),
               ],
             ),
@@ -790,7 +788,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             builder: (context, ref, child) {
               final profsAsync = ref.watch(professorsListProvider);
               return profsAsync.when(
-                loading: () => const LinearProgressIndicator(color: Color(0xFF4F46E5)),
+                loading: () => const LinearProgressIndicator(color: Color(0xFF10B981)),
                 error: (e, _) => Text('Error loading faculty list: $e',
                     style: const TextStyle(color: AppColors.feedbackRed)),
                 data: (profs) {
@@ -799,17 +797,17 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     validator: (v) => v == null ? 'Select an assigned professor' : null,
                     decoration: InputDecoration(
                       labelText: 'Assigned Professor / Faculty *',
-                      labelStyle: GoogleFonts.inter(color: inkSecondary),
+                      labelStyle: GoogleFonts.ibmPlexSans(color: inkSecondary),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       filled: true,
-                      fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide(color: ruleColor),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+                        borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
                       ),
                     ),
                     items: profs.map<DropdownMenuItem<int>>((p) {
@@ -830,19 +828,19 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF4F46E5).withOpacity(0.06),
+            color: const Color(0xFF10B981).withOpacity(0.06),
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.2)),
+            border: Border.all(color: const Color(0xFF10B981).withOpacity(0.2)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.hub_outlined, size: 18, color: Color(0xFF4F46E5)),
+              const Icon(Icons.hub_outlined, size: 18, color: Color(0xFF10B981)),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Multi-Section Isolation: Multiple professors can teach the same curriculum course by creating distinct sections (e.g. Dr. Waseem in Section A, Engr. Rayyan in Section B). Each professor receives a 100% isolated gradebook, student roster, and SpeedGrader workflow.',
-                  style: GoogleFonts.inter(fontSize: 12, height: 1.4, color: inkPrimary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12, height: 1.4, color: inkPrimary),
                 ),
               ),
             ],
@@ -856,14 +854,14 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           children: [
             Text(
               'Master Course Curriculum *',
-              style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+              style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
             ),
             TextButton.icon(
               onPressed: () => _openNewMasterCourseDialog(context, isDark, inkPrimary, inkSecondary, ruleColor),
-              icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF4F46E5)),
+              icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF10B981)),
               label: Text(
                 '+ New Curriculum Course',
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF4F46E5)),
+                style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF10B981)),
               ),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -875,7 +873,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
         const SizedBox(height: 6),
         if (_loadingMasterCourses)
-          const LinearProgressIndicator(color: Color(0xFF4F46E5))
+          const LinearProgressIndicator(color: Color(0xFF10B981))
         else if (_masterCourses.isNotEmpty)
           DropdownButtonFormField<int>(
             value: _selectedMasterCourseId,
@@ -883,17 +881,17 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             validator: (v) => v == null ? 'Please select a course from the curriculum list' : null,
             decoration: InputDecoration(
               hintText: 'Select master course (e.g. Design & Analysis of Algorithms)',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+              hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: ruleColor),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+                borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
               ),
             ),
             items: _masterCourses.map<DropdownMenuItem<int>>((c) {
@@ -905,7 +903,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 child: Text(
                   '$title ($code)',
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.inter(fontSize: 13.5),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 13.5),
                 ),
               );
             }).toList(),
@@ -924,12 +922,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           TextFormField(
             controller: _titleCtrl,
             validator: Validators.required,
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
             decoration: InputDecoration(
               hintText: 'e.g. Design & Analysis of Algorithms',
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: ruleColor),
@@ -948,7 +946,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 children: [
                   Text(
                     'Course Code (Locked)',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
                   ),
                   const SizedBox(height: 6),
                   TextFormField(
@@ -956,12 +954,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     readOnly: true,
                     validator: Validators.required,
                     textCapitalization: TextCapitalization.characters,
-                    style: GoogleFonts.jetBrainsMono(fontSize: 14, color: inkPrimary, fontWeight: FontWeight.w600),
+                    style: GoogleFonts.ibmPlexMono(fontSize: 14, color: inkPrimary, fontWeight: FontWeight.w600),
                     decoration: InputDecoration(
                       hintText: 'Auto-fills code',
-                      hintStyle: GoogleFonts.jetBrainsMono(fontSize: 12, color: inkSecondary.withOpacity(0.5)),
+                      hintStyle: GoogleFonts.ibmPlexMono(fontSize: 12, color: inkSecondary.withOpacity(0.5)),
                       helperText: 'Auto-synced with master course',
-                      helperStyle: GoogleFonts.inter(fontSize: 11, color: inkSecondary),
+                      helperStyle: GoogleFonts.ibmPlexSans(fontSize: 11, color: inkSecondary),
                       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       filled: true,
                       fillColor: isDark ? const Color(0xFF0F172A).withOpacity(0.6) : const Color(0xFFF1F5F9),
@@ -986,7 +984,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 children: [
                   Text(
                     'Section Offering *',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
                   ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
@@ -997,16 +995,16 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       ..._availableSections.map((sec) => DropdownMenuItem(
                             value: sec,
                             child: Text(sec,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 14, color: inkPrimary)),
                           )),
                       DropdownMenuItem(
                         value: '__custom__',
                         child: Text('+ Custom Section...',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: const Color(0xFF4F46E5))),
+                                color: const Color(0xFF10B981))),
                       ),
                     ],
                     onChanged: (val) {
@@ -1018,14 +1016,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     },
                     decoration: InputDecoration(
                       helperText: 'Enables multi-teacher offerings',
-                      helperStyle: GoogleFonts.inter(
+                      helperStyle: GoogleFonts.ibmPlexSans(
                           fontSize: 11, color: inkSecondary),
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 12),
                       filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF0F172A)
-                          : const Color(0xFFF8FAFC),
+                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide(color: ruleColor),
@@ -1033,7 +1029,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(
-                            color: Color(0xFF4F46E5), width: 1.5),
+                            color: Color(0xFF10B981), width: 1.5),
                       ),
                     ),
                   ),
@@ -1048,7 +1044,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 children: [
                   Text(
                     'Semester *',
-                    style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
                   ),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
@@ -1059,7 +1055,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       ..._availableSemesters.map((sem) => DropdownMenuItem(
                             value: sem,
                             child: Text(sem,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 14, color: inkPrimary)),
                           )),
                     ],
@@ -1070,14 +1066,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     },
                     decoration: InputDecoration(
                       helperText: 'Active academic period',
-                      helperStyle: GoogleFonts.inter(
+                      helperStyle: GoogleFonts.ibmPlexSans(
                           fontSize: 11, color: inkSecondary),
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 12),
                       filled: true,
-                      fillColor: isDark
-                          ? const Color(0xFF0F172A)
-                          : const Color(0xFFF8FAFC),
+                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide(color: ruleColor),
@@ -1085,7 +1079,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
                         borderSide: const BorderSide(
-                            color: Color(0xFF4F46E5), width: 1.5),
+                            color: Color(0xFF10B981), width: 1.5),
                       ),
                     ),
                   ),
@@ -1099,26 +1093,26 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         // Description
         Text(
           'Course Description & Syllabus Objectives (Optional)',
-          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+          style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
         ),
         const SizedBox(height: 6),
         TextFormField(
           controller: _descCtrl,
           maxLines: 3,
-          style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+          style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
           decoration: InputDecoration(
             hintText: 'Summary of course learning outcomes, syllabus objectives, and cohort scope…',
-            hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+            hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
             contentPadding: const EdgeInsets.all(14),
             filled: true,
-            fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+            fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide(color: ruleColor),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+              borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
             ),
           ),
         ),
@@ -1133,7 +1127,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           children: [
             Text(
               'At-Risk Performance Threshold',
-              style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600, color: inkPrimary),
+              style: GoogleFonts.ibmPlexSans(fontSize: 13.5, fontWeight: FontWeight.w600, color: inkPrimary),
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1143,7 +1137,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               ),
               child: Text(
                 '${_atRisk.toInt()}% Cumulative',
-                style: GoogleFonts.jetBrainsMono(
+                style: GoogleFonts.ibmPlexMono(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.feedbackRed,
@@ -1155,7 +1149,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         const SizedBox(height: 4),
         Text(
           'Students with cumulative scores below this threshold are automatically flagged on the Cohort Intelligence matrix.',
-          style: GoogleFonts.inter(fontSize: 12, color: inkSecondary, height: 1.4),
+          style: GoogleFonts.ibmPlexSans(fontSize: 12, color: inkSecondary, height: 1.4),
         ),
         const SizedBox(height: 12),
         ProfWeightSlider(value: _atRisk, onChanged: (v) => setState(() => _atRisk = v)),
@@ -1197,10 +1191,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF0D9488).withOpacity(0.1),
+                color: const Color(0xFF10B981).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.balance_rounded, color: Color(0xFF0D9488), size: 22),
+              child: const Icon(Icons.balance_rounded, color: Color(0xFF10B981), size: 22),
             ),
             const SizedBox(width: 12),
             Column(
@@ -1208,7 +1202,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               children: [
                 Text(
                   'Step 2: OBE Assessment Weightage Rules',
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: inkPrimary,
@@ -1216,7 +1210,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 ),
                 Text(
                   'Midterm = 20, Final = 50 (fixed). Internal assessments combined <= 30 marks.',
-                  style: GoogleFonts.inter(fontSize: 12.5, color: inkSecondary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
                 ),
               ],
             ),
@@ -1256,7 +1250,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                           : (!isInternalValid
                               ? 'Internal assessment weightage cannot exceed 30 marks (currently ${internalTotal.toInt()}).'
                               : 'Total Weightage must sum to 100% (currently ${total.toInt()}%).'),
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: isValid ? const Color(0xFF10B981) : AppColors.feedbackRed,
@@ -1270,7 +1264,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 padding: const EdgeInsets.only(left: 32),
                 child: Text(
                   'Midterm: 20 marks | Final: 50 marks | Internal (Quizzes + Assignments): max 30 marks',
-                  style: GoogleFonts.inter(fontSize: 11.5, color: inkSecondary),
+                  style: GoogleFonts.ibmPlexSans(fontSize: 11.5, color: inkSecondary),
                 ),
               ),
             ],
@@ -1295,7 +1289,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                       padding: const EdgeInsets.only(right: 8),
                       child: TextFormField(
                         controller: cat.nameCtrl,
-                        style: GoogleFonts.inter(fontSize: 13),
+                        style: GoogleFonts.ibmPlexSans(fontSize: 13),
                         decoration: const InputDecoration(
                           isDense: true,
                           contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1327,3 +1321,4 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     );
   }
 }
+

@@ -12,26 +12,35 @@ class _ProfessorAuthNotifier extends AuthNotifier {
   Future<Map<String, dynamic>?> build() async => {'role': 'professor'};
 }
 
+class _StudentAuthNotifier extends AuthNotifier {
+  @override
+  Future<Map<String, dynamic>?> build() async => {'role': 'student'};
+}
+
 void main() {
-  testWidgets('course list renders its mobile content at phone width',
-      (tester) async {
+  testWidgets('course list renders its mobile content at phone width', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          courseListProvider.overrideWith((ref) async => {
-                'courses': [
-                  {
-                    'id': 1,
-                    'title': 'Software Construction and Development',
-                    'code': 'SE2112',
-                    'semester': 'Spring 2024',
-                    'enrollment_count': 42,
-                  },
-                ],
-              }),
+          authProvider.overrideWith(_StudentAuthNotifier.new),
+          courseListProvider.overrideWith(
+            (ref) async => {
+              'courses': [
+                {
+                  'id': 1,
+                  'title': 'Software Construction and Development',
+                  'code': 'SE2112',
+                  'semester': 'Spring 2024',
+                  'enrollment_count': 42,
+                },
+              ],
+            },
+          ),
         ],
         child: const MaterialApp(home: CourseListScreen()),
       ),
@@ -39,13 +48,14 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('My Enrollments'), findsOneWidget);
+    expect(find.text('My courses'), findsOneWidget);
     expect(find.text('Software Construction and Development'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('professor course actions stay accessible on a phone',
-      (tester) async {
+  testWidgets('professor course actions stay accessible on a phone', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -53,19 +63,18 @@ void main() {
       ProviderScope(
         overrides: [
           authProvider.overrideWith(_ProfessorAuthNotifier.new),
-          courseDetailProvider(1).overrideWith((ref) async => {
-                'id': 1,
-                'title': 'Mobile QA Course',
-                'code': 'MOB101',
-              }),
-          assignmentListProvider(1).overrideWith((ref) async => {
-                'assignments': <dynamic>[],
-                'total': 0,
-              }),
+          courseDetailProvider(1).overrideWith(
+            (ref) async => {
+              'id': 1,
+              'title': 'Mobile QA Course',
+              'code': 'MOB101',
+            },
+          ),
+          assignmentListProvider(1).overrideWith(
+            (ref) async => {'assignments': <dynamic>[], 'total': 0},
+          ),
         ],
-        child: const MaterialApp(
-          home: CourseDetailScreen(courseId: 1),
-        ),
+        child: const MaterialApp(home: CourseDetailScreen(courseId: 1)),
       ),
     );
     await tester.pumpAndSettle();

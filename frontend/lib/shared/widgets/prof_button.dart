@@ -1,21 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/professor_tokens.dart';
+import '../../core/motion.dart';
 
-enum ProfButtonVariant {
-  primary,
-  cta,
-  secondary,
-  outline,
-  danger,
-  ghost,
-}
+enum ProfButtonVariant { primary, cta, secondary, outline, danger, ghost }
 
-enum ProfButtonSize {
-  sm,
-  md,
-  lg,
-}
+enum ProfButtonSize { sm, md, lg }
 
 class ProfButton extends StatefulWidget {
   final String? label;
@@ -49,6 +41,7 @@ class ProfButton extends StatefulWidget {
 
 class _ProfButtonState extends State<ProfButton> {
   bool _isHovered = false;
+  bool _isPressed = false;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +68,6 @@ class _ProfButtonState extends State<ProfButton> {
         padding = const EdgeInsets.symmetric(horizontal: 20.0);
         break;
       case ProfButtonSize.md:
-      default:
         height = 40.0;
         fontSize = 13.0;
         iconSize = 16.0;
@@ -96,7 +88,9 @@ class _ProfButtonState extends State<ProfButton> {
       case ProfButtonVariant.secondary:
         bgColor = isDark
             ? (_isHovered ? AppColors.surfaceHigh : AppColors.surfaceMid)
-            : (_isHovered ? AppColorsLight.surfaceHigh : AppColorsLight.surfaceMid);
+            : (_isHovered
+                  ? AppColorsLight.surfaceHigh
+                  : AppColorsLight.surfaceMid);
         fgColor = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
         border = Border.all(
           color: isDark ? AppColors.rule : AppColorsLight.rule,
@@ -105,7 +99,9 @@ class _ProfButtonState extends State<ProfButton> {
         break;
       case ProfButtonVariant.outline:
         bgColor = _isHovered
-            ? (isDark ? AppColors.surfaceMid.withOpacity(0.5) : AppColorsLight.surfaceMid)
+            ? (isDark
+                  ? AppColors.surfaceMid.withOpacity(0.5)
+                  : AppColorsLight.surfaceMid)
             : Colors.transparent;
         fgColor = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
         border = Border.all(
@@ -114,29 +110,36 @@ class _ProfButtonState extends State<ProfButton> {
         );
         break;
       case ProfButtonVariant.danger:
-        bgColor = _isHovered ? const Color(0xFFB91C1C) : const Color(0xFFDC2626);
+        bgColor = _isHovered
+            ? const Color(0xFFB91C1C)
+            : const Color(0xFFDC2626);
         fgColor = Colors.white;
         break;
       case ProfButtonVariant.ghost:
         bgColor = _isHovered
-            ? (isDark ? AppColors.surfaceMid.withOpacity(0.4) : AppColorsLight.surfaceMid)
+            ? (isDark
+                  ? AppColors.surfaceMid.withOpacity(0.4)
+                  : AppColorsLight.surfaceMid)
             : Colors.transparent;
         fgColor = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
         break;
       case ProfButtonVariant.primary:
-      default:
-        bgColor = _isHovered ? const Color(0xFF4338CA) : const Color(0xFF4F46E5);
+        bgColor = _isHovered
+            ? const Color(0xFF047857)
+            : const Color(0xFF10B981);
         fgColor = Colors.white;
         break;
     }
 
     if (!isEnabled) {
-      bgColor = isDark ? AppColors.surfaceMid.withOpacity(0.4) : const Color(0xFFE2E8F0);
+      bgColor = isDark
+          ? AppColors.surfaceMid.withOpacity(0.4)
+          : const Color(0xFFE2E8F0);
       fgColor = isDark ? AppColors.inkGhost : const Color(0xFF94A3B8);
       border = null;
     }
 
-    final radius = widget.borderRadius ?? BorderRadius.circular(AppRadius.r4);
+    final radius = widget.borderRadius ?? BorderRadius.circular(Radii.md);
 
     Widget content = Row(
       mainAxisSize: widget.isExpanded ? MainAxisSize.max : MainAxisSize.min,
@@ -159,7 +162,7 @@ class _ProfButtonState extends State<ProfButton> {
         if (widget.label != null)
           Text(
             widget.label!,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: fontSize,
               fontWeight: FontWeight.w600,
               color: fgColor,
@@ -183,18 +186,28 @@ class _ProfButtonState extends State<ProfButton> {
       },
       child: GestureDetector(
         onTap: isEnabled ? widget.onPressed : null,
+        onTapDown: isEnabled ? (_) => setState(() => _isPressed = true) : null,
+        onTapUp: isEnabled ? (_) => setState(() => _isPressed = false) : null,
+        onTapCancel: isEnabled
+            ? () => setState(() => _isPressed = false)
+            : null,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: height,
-          padding: padding,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: radius,
-            border: border,
+        child: AnimatedScale(
+          duration: context.motion(Dur.micro),
+          curve: AppCurves.spring,
+          scale: _isPressed && !context.reduceMotion ? .975 : 1,
+          child: AnimatedContainer(
+            duration: context.motion(Dur.micro),
+            height: height,
+            padding: padding,
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: radius,
+              border: border,
+            ),
+            alignment: Alignment.center,
+            child: content,
           ),
-          alignment: Alignment.center,
-          child: content,
         ),
       ),
     );

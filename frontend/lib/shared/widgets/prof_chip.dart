@@ -23,7 +23,7 @@ class ProfChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = activeColor ?? const Color(0xFF4F46E5);
+    final primary = activeColor ?? const Color(0xFF10B981);
 
     final bgColor = isSelected
         ? primary.withOpacity(isDark ? 0.2 : 0.12)
@@ -55,7 +55,7 @@ class ProfChip extends StatelessWidget {
             ],
             Text(
               label,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 12,
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                 color: textColor,
@@ -73,7 +73,7 @@ class ProfChip extends StatelessWidget {
                 ),
                 child: Text(
                   count!,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     color: textColor,
@@ -87,3 +87,4 @@ class ProfChip extends StatelessWidget {
     );
   }
 }
+

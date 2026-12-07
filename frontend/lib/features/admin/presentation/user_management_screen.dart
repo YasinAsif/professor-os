@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/avatar_helper.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_badge.dart';
@@ -127,10 +126,8 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     );
     final usersAsync = ref.watch(adminUsersProvider(query));
     final statsAsync = ref.watch(adminUserStatsProvider);
-
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    const primaryIndigo = Color(0xFF4F46E5);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const primaryIndigo = Color(0xFF10B981);
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
@@ -190,7 +187,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                           icon: Icon(Icons.upload_file,
                               color: textPrimary, size: 18),
                           label: Text('Import CSV',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   color: textPrimary, fontWeight: FontWeight.w500)),
                           onPressed: _importCsv,
                           style: OutlinedButton.styleFrom(
@@ -206,7 +203,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                           icon: Icon(Icons.download,
                               color: textPrimary, size: 18),
                           label: Text('Export',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   color: textPrimary, fontWeight: FontWeight.w500)),
                           onPressed: _exportCsv,
                           style: OutlinedButton.styleFrom(
@@ -285,7 +282,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                         _page = 1;
                       }),
                       selectedColor: primaryIndigo,
-                      labelStyle: GoogleFonts.inter(
+                      labelStyle: GoogleFonts.ibmPlexSans(
                         color: _filter == f
                             ? Colors.white
                             : textSecondary,
@@ -315,7 +312,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                       const SizedBox(height: 12),
                       Text(
                         'Admin Access Required or Session Error',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textPrimary),
@@ -324,7 +321,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                       Text(
                         e.toString(),
                         textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             color: AppColors.dangerRose, fontSize: 13),
                       ),
                     ],
@@ -340,7 +337,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                   return Center(
                     child: Text('No users found.',
                         style:
-                            GoogleFonts.inter(color: AppColors.textSecondary)),
+                            GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
                   );
                 }
 
@@ -367,7 +364,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                       children: [
                         Text(
                           'Showing ${users.length} of $total users',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
                             color: AppColors.textSecondary,
                           ),
@@ -382,7 +379,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                             ),
                             Text(
                               'Page $_page of ${totalPages < 1 ? 1 : totalPages}',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -415,7 +412,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
 
     final cards = [
       _buildStatCard('Total Users', '$total', Icons.people_alt_outlined,
-          const Color(0xFF4F46E5)),
+          const Color(0xFF10B981)),
       _buildStatCard('Active', '$active', Icons.check_circle_outline,
           AppColors.successGreen),
       _buildStatCard('Inactive', '$inactive', Icons.pause_circle_outline,
@@ -454,8 +451,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
 
   Widget _buildStatCard(
       String label, String count, IconData icon, Color color) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
 
@@ -470,7 +466,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
             children: [
               Text(
                 count,
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                   color: textPrimary,
@@ -480,7 +476,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                 label,
                 overflow: TextOverflow.ellipsis,
                 textAlign: compact ? TextAlign.center : TextAlign.start,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 11,
                   color: textSecondary,
                 ),
@@ -514,8 +510,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     required Map<String, dynamic> userMap,
     required AdminUserQuery query,
   }) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
 
@@ -535,7 +530,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
               backgroundColor: AvatarHelper.colorFor(name),
               child: Text(
                 AvatarHelper.initialsFor(name),
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: Colors.white),
@@ -548,11 +543,11 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                 children: [
                   Text(name,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 15, fontWeight: FontWeight.w600, color: textPrimary)),
                   Text(email,
                       overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13, color: textSecondary)),
                 ],
               ),
@@ -725,7 +720,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                             : AppColors.textSecondary)),
                 const SizedBox(width: 8),
                 Text(isActive ? 'Active' : 'Inactive',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 12, color: AppColors.textSecondary)),
               ],
             ),
@@ -752,3 +747,4 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     );
   }
 }
+

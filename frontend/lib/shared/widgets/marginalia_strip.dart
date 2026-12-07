@@ -84,7 +84,7 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
               const SizedBox(width: 6),
               Text(
                 widget.statusLabel,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.inkSecondary,
@@ -98,7 +98,7 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
             // Mono Score
             Text(
               widget.score!,
-              style: GoogleFonts.jetBrainsMono(
+              style: GoogleFonts.ibmPlexMono(
                 fontSize: 16,
                 fontWeight: FontWeight.w500,
                 // If it has a score, we use feedbackRed if it's graded by system/prof, or just keep it semantic
@@ -114,7 +114,7 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
             // Grader Attribution
             Text(
               widget.grader!,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 11,
                 color: AppColors.feedbackRed,
               ),
@@ -140,3 +140,4 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
     return _buildContent();
   }
 }
+

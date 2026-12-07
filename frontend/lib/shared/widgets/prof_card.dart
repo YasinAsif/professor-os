@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../core/theme/app_theme.dart';
+
+import '../../core/theme/professor_tokens.dart';
+import '../../core/motion.dart';
 
 class ProfCard extends StatefulWidget {
   final Widget child;
@@ -25,35 +27,39 @@ class _ProfCardState extends State<ProfCard> {
   @override
   Widget build(BuildContext context) {
     final bool isClickable = widget.onTap != null;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final defaultBg = isDark ? AppColors.surface : AppColorsLight.surface;
-    final hoverBg = isDark ? AppColors.surfaceMid : AppColorsLight.surfaceMid;
-    final defaultBorder = isDark ? AppColors.rule : AppColorsLight.rule;
-    final hoverBorder = isDark ? AppColors.ruleStrong : AppColorsLight.ruleStrong;
+    final tokens = context.t;
+    final defaultBg = tokens.surface;
+    final hoverBg = tokens.surface2;
+    final defaultBorder = tokens.border;
+    final hoverBorder = tokens.border2;
 
     final bgColor = _isHovered && isClickable ? hoverBg : defaultBg;
     final borderColor = _isHovered && isClickable ? hoverBorder : defaultBorder;
 
     Widget card = AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
+      duration: context.motion(Dur.component),
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(AppRadius.r8),
+        borderRadius: BorderRadius.circular(Radii.lg),
         border: Border(
           top: BorderSide(color: borderColor, width: 1),
           right: BorderSide(color: borderColor, width: 1),
           bottom: BorderSide(color: borderColor, width: 1),
           left: BorderSide(
-            color: widget.leadingStripe ? const Color(0xFF4F46E5) : borderColor,
+            color: widget.leadingStripe ? const Color(0xFF10B981) : borderColor,
             width: widget.leadingStripe ? 4 : 1,
           ),
         ),
-        boxShadow: AppShadows.card,
+        boxShadow: _isHovered && isClickable ? tokens.shadowMd : const [],
       ),
-      child: Padding(
-        padding: widget.padding,
-        child: widget.child,
+      child: Material(
+        // Cards can contain interactive ListTiles. Give their ink reactions
+        // a Material surface inside the animated background decoration.
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(Radii.lg),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: widget.padding, child: widget.child),
       ),
     );
 

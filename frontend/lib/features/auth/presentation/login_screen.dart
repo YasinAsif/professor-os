@@ -2,12 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:local_auth/local_auth.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/network/api_constants.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../data/auth_repository.dart';
@@ -75,7 +76,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           if (mounted) {
             setState(() => _loading = false);
             _emailCtrl.text = creds['email'] ?? '';
-            _showSnack('Biometric session expired. Please enter your password to sign in.');
+            _showSnack(
+                'Biometric session expired. Please enter your password to sign in.');
           }
         }
       }
@@ -89,14 +91,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _emailCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
-  }
-
-  void _quickFill(String email, String password) {
-    setState(() {
-      _emailCtrl.text = email;
-      _passCtrl.text = password;
-      _error = null;
-    });
   }
 
   Future<void> _submit() async {
@@ -114,7 +108,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     final authState = ref.read(authProvider);
     if (authState.hasError) {
-      final msg = ErrorParser.parse(authState.error!);
+      final cause = authState.error!;
+      final loginEndpointMissing = cause is DioException &&
+          cause.requestOptions.path.endsWith(ApiConstants.login) &&
+          cause.response?.statusCode == 404;
+      final msg = loginEndpointMissing
+          ? 'The login endpoint was not found. Check that the backend is running and API_BASE_URL points to it.'
+          : ErrorParser.parse(cause);
       setState(() {
         _error = msg;
         _isUnverified = msg.toLowerCase().contains('verify');
@@ -158,341 +158,285 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final inkPrimary = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final inkSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final ruleColor =
+        isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
+    final inkPrimary =
+        isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
+    final inkSecondary =
+        isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
 
     return Scaffold(
       backgroundColor: bgPage,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 920;
+      body: ScrollConfiguration(
+        // Flutter's desktop scrollbar was being painted independently for
+        // the hero and form scrollers. Keep wheel/trackpad/touch scrolling,
+        // but let the login composition stay visually quiet.
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 920;
+            final compactHeight = constraints.maxHeight < 700;
 
-          if (isWide) {
-            return Row(
-              children: [
-                // Left Showcase Panel (Hero & Institutional Identity)
-                Expanded(
-                  flex: 5,
-                  child: _buildShowcasePanel(isDark),
-                ),
-                // Right Authentication Form
-                Expanded(
-                  flex: 6,
-                  child: Container(
-                    color: surfaceColor,
-                    height: double.infinity,
-                    child: Stack(
-                      children: [
-                        // Theme toggle at top right
-                        Positioned(
-                          top: 24,
-                          right: 24,
-                          child: _buildThemeToggle(isDark),
-                        ),
-                        // Scrollable form container
-                        Center(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 440),
-                              child: _buildForm(isDark, inkPrimary, inkSecondary, ruleColor),
+            if (isWide) {
+              return Row(
+                children: [
+                  // Left Showcase Panel (Hero & Institutional Identity)
+                  Expanded(
+                    flex: 5,
+                    child: _buildShowcasePanel(isDark),
+                  ),
+                  // Right Authentication Form
+                  Expanded(
+                    flex: 6,
+                    child: Container(
+                      color: surfaceColor,
+                      height: double.infinity,
+                      child: Stack(
+                        children: [
+                          // Scrollable form container
+                          Center(
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: compactHeight ? 28 : 48,
+                                  vertical: compactHeight ? 6 : 32),
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 440),
+                                child: _buildForm(isDark, inkPrimary,
+                                    inkSecondary, ruleColor),
+                              ),
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            // Mobile / Narrow layout
+            return Stack(
+              children: [
+                Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 20, vertical: compactHeight ? 10 : 36),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: surfaceColor,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: ruleColor),
+                          boxShadow: [
+                            BoxShadow(
+                              color:
+                                  Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                              blurRadius: 20,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
-                      ],
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 28, vertical: 32),
+                        child: _buildForm(
+                            isDark, inkPrimary, inkSecondary, ruleColor),
+                      ),
                     ),
                   ),
                 ),
               ],
             );
-          }
-
-          // Mobile / Narrow layout
-          return Stack(
-            children: [
-              Positioned(
-                top: 16,
-                right: 16,
-                child: _buildThemeToggle(isDark),
-              ),
-              Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: surfaceColor,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: ruleColor),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
-                            blurRadius: 20,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
-                      child: _buildForm(isDark, inkPrimary, inkSecondary, ruleColor),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildThemeToggle(bool isDark) {
-    return InkWell(
-      onTap: () => ref.read(themeStateProvider.notifier).toggleThemeMode(),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              size: 15,
-              color: isDark ? const Color(0xFFFBBF24) : const Color(0xFF4F46E5),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              isDark ? 'Light Mode' : 'Dark Mode',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : const Color(0xFF334155),
-              ),
-            ),
-          ],
+          },
         ),
       ),
     );
   }
 
   Widget _buildShowcasePanel(bool isDark) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF090D16),
-            Color(0xFF0F172A),
-            Color(0xFF1E1B4B),
-          ],
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 48),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Institutional Logo & Brand
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    Widget step(String index, String title, String detail, bool isLast) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 22),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 36,
+              child: Column(
                 children: [
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF4F46E5), Color(0xFF0D9488)],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF4F46E5).withOpacity(0.4),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
+                      color: AppColors.surface,
+                      border: Border.all(color: AppColors.ruleStrong),
+                      borderRadius: BorderRadius.circular(7),
                     ),
-                    child: const Icon(Icons.school_rounded, color: Colors.white, size: 24),
-                  ),
-                  const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'ProfessorOS',
-                        style: GoogleFonts.outfit(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          letterSpacing: -0.3,
-                        ),
+                    child: Text(
+                      index,
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 11,
+                        color: AppColors.inkAccent,
                       ),
-                      Text(
-                        'Assessment & Examination Intelligence',
-                        style: GoogleFonts.inter(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
+                  if (!isLast)
+                    Container(
+                        width: 1, height: 28, color: AppColors.ruleStrong),
                 ],
               ),
-            ],
-          ),
-
-          // Main Hero Showcase
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D9488).withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF0D9488).withOpacity(0.4)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.verified_rounded, size: 13, color: Color(0xFF2DD4BF)),
-                    const SizedBox(width: 6),
                     Text(
-                      'AI ASSESSMENT & PROCTORING SUITE',
-                      style: GoogleFonts.inter(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: const Color(0xFF2DD4BF),
+                      title,
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      detail,
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: AppColors.inkSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
-              Text(
-                'Objective Grading &\nProctored Examination Security.',
-                style: GoogleFonts.outfit(
-                  fontSize: 34,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  height: 1.15,
-                  letterSpacing: -0.5,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'A unified assessment platform engineered for modern higher education institutions, aligning Bloom\'s taxonomy, automated rubric grading, and real-time proctoring.',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  color: const Color(0xFF94A3B8),
-                  height: 1.6,
-                ),
-              ),
-              const SizedBox(height: 36),
+            ),
+          ],
+        ),
+      );
+    }
 
-              // 3 Value Pillars
-              _buildFeatureRow(
-                icon: Icons.psychology_rounded,
-                title: 'AI-Assisted SpeedGrader',
-                subtitle: 'Automated criterion evaluation with strict professor approval gating.',
-              ),
-              const SizedBox(height: 16),
-              _buildFeatureRow(
-                icon: Icons.security_rounded,
-                title: 'Zero-Trust Proctoring',
-                subtitle: 'Biometric verification, tab-switch forensic logs & strike adjudication.',
-              ),
-              const SizedBox(height: 16),
-              _buildFeatureRow(
-                icon: Icons.assessment_rounded,
-                title: 'Comprehensive Course Analytics',
-                subtitle: 'Real-time performance metrics, grade distributions, and student progress tracking.',
-              ),
-            ],
+    return Container(
+      color: AppColors.canvas,
+      child: Stack(
+        children: [
+          Positioned(
+            top: 28,
+            left: 32,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.cta,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.school_rounded,
+                      size: 19, color: Colors.white),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'ProfessorOS',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+              ],
+            ),
           ),
-
-          // Footer Accreditation
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Divider(color: Color(0xFF1E293B)),
-              const SizedBox(height: 12),
-              Text(
-                'Shifa Tameer-e-Millat University (STMU) • Department of Computing',
-                style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF64748B),
+          Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(44, 88, 44, 36),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 500),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WORKFLOW PREVIEW',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'The record\nis the product.',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 42,
+                        height: 1.05,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -1.5,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'See what is due, what the system has received, and what still needs a decision.',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 15,
+                        height: 1.55,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 34),
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(18, 22, 18, 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        border: Border.all(color: AppColors.rule),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: [
+                          step(
+                              '01',
+                              'Due date',
+                              'People with course access see the same deadline and timezone.',
+                              false),
+                          step(
+                              '02',
+                              'Submission',
+                              'A receipt appears after the system confirms the work was saved.',
+                              false),
+                          step(
+                              '03',
+                              'Review',
+                              'Feedback becomes visible when the grader publishes it.',
+                              true),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Status comes from the course workflow, not a demo counter.',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 12,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildFeatureRow({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: const Color(0xFF1E293B),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF334155)),
-          ),
-          child: Icon(icon, size: 18, color: const Color(0xFF818CF8)),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.inter(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  color: const Color(0xFF94A3B8),
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 
@@ -505,390 +449,311 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return AutofillGroup(
       child: Form(
         key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header
-          Text(
-            'Sign In',
-            style: GoogleFonts.outfit(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              color: inkPrimary,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Enter your university credentials to access the academic workspace.',
-            style: GoogleFonts.inter(
-              fontSize: 13.5,
-              color: inkSecondary,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          // Error banner
-          if (_error != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.feedbackRed.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: AppColors.feedbackRed.withOpacity(0.35),
-                ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Header
+            Text(
+              'Sign In',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: inkPrimary,
+                letterSpacing: -0.5,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        size: 16,
-                        color: AppColors.feedbackRed,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Know what’s due. Know what’s submitted. Know what needs your decision.',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 13.5,
+                color: inkSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            // Error banner
+            if (_error != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.feedbackRed.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppColors.feedbackRed.withOpacity(0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: AppColors.feedbackRed,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _error!,
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.feedbackRed,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_isUnverified) ...[
+                      const SizedBox(height: 8),
+                      GestureDetector(
+                        onTap: _resendVerification,
                         child: Text(
-                          _error!,
-                          style: GoogleFonts.inter(
+                          'Resend verification email →',
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.feedbackRed,
+                            color: AppColors.cta,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                     ],
-                  ),
-                  if (_isUnverified) ...[
-                    const SizedBox(height: 8),
-                    GestureDetector(
-                      onTap: _resendVerification,
-                      child: Text(
-                        'Resend verification email →',
-                        style: GoogleFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF4F46E5),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
                   ],
-                ],
+                ),
+              ),
+              const SizedBox(height: 18),
+            ],
+
+            // Email Field
+            Text(
+              'Email Address',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _emailCtrl,
+              validator: Validators.email,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.email,
+                AutofillHints.username
+              ],
+              style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
+              decoration: InputDecoration(
+                hintText: 'name@university.edu.pk',
+                hintStyle: GoogleFonts.ibmPlexSans(
+                    fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+                prefixIcon: Icon(Icons.alternate_email_rounded,
+                    size: 18, color: inkSecondary),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                filled: true,
+                fillColor:
+                    isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: ruleColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide:
+                      const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppColors.feedbackRed),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(
+                      color: AppColors.feedbackRed, width: 1.5),
+                ),
               ),
             ),
             const SizedBox(height: 18),
-          ],
 
-          // Email Field
-          Text(
-            'Email Address',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: inkPrimary,
+            // Password Field
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Password',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: inkPrimary,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => context.go('/auth/forgot-password'),
+                  child: Text(
+                    'Forgot password?',
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.cta,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _emailCtrl,
-            validator: Validators.email,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.email, AutofillHints.username],
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
-            decoration: InputDecoration(
-              hintText: 'name@university.edu.pk',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              prefixIcon: Icon(Icons.alternate_email_rounded, size: 18, color: inkSecondary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: ruleColor),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.feedbackRed),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.feedbackRed, width: 1.5),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Password Field
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Password',
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: inkPrimary,
+            const SizedBox(height: 6),
+            TextFormField(
+              controller: _passCtrl,
+              validator: Validators.password,
+              obscureText: _obscure,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onFieldSubmitted: (_) {
+                if (!_loading) _submit();
+              },
+              style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
+              decoration: InputDecoration(
+                hintText: '••••••••',
+                hintStyle: GoogleFonts.ibmPlexSans(
+                    fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+                prefixIcon: Icon(Icons.lock_outline_rounded,
+                    size: 18, color: inkSecondary),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                    color: inkSecondary,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                filled: true,
+                fillColor:
+                    isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: ruleColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide:
+                      const BorderSide(color: Color(0xFF10B981), width: 1.5),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: AppColors.feedbackRed),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(
+                      color: AppColors.feedbackRed, width: 1.5),
                 ),
               ),
-              GestureDetector(
-                onTap: () => context.go('/auth/forgot-password'),
-                child: Text(
-                  'Forgot password?',
-                  style: GoogleFonts.inter(
-                    fontSize: 12.5,
+            ),
+            const SizedBox(height: 24),
+
+            // Keep this route compatible with both MaterialApp tests and the
+            // shadcn Material bridge used by the production router.
+            SizedBox(
+              height: 48,
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _loading ? null : _submit,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.cta,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.cta.withValues(alpha: 0.55),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Sign In',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.arrow_forward_rounded, size: 16),
+                        ],
+                      ),
+              ),
+            ),
+
+            if (_canUseBiometrics) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _authenticateBiometrics,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                  side: BorderSide(color: ruleColor),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                icon: const Icon(Icons.fingerprint_rounded, size: 20),
+                label: Text(
+                  'Sign in with Biometrics',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 14,
                     fontWeight: FontWeight.w500,
-                    color: const Color(0xFF4F46E5),
+                    color: inkPrimary,
                   ),
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _passCtrl,
-            validator: Validators.password,
-            obscureText: _obscure,
-            textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            onFieldSubmitted: (_) {
-              if (!_loading) _submit();
-            },
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
-            decoration: InputDecoration(
-              hintText: '••••••••',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: inkSecondary),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  size: 18,
-                  color: inkSecondary,
-                ),
-                onPressed: () => setState(() => _obscure = !_obscure),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: ruleColor),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.feedbackRed),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.feedbackRed, width: 1.5),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
+            const SizedBox(height: 28),
 
-          // Primary Sign In Button
-          SizedBox(
-            height: 48,
-            child: ElevatedButton(
-              onPressed: _loading ? null : _submit,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Sign In',
-                          style: GoogleFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(Icons.arrow_forward_rounded, size: 16),
-                      ],
+            // Sign up link
+            Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    "Don't have an account? ",
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 13.5,
+                      color: inkSecondary,
                     ),
-            ),
-          ),
-
-          if (_canUseBiometrics) ...[
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _loading ? null : _authenticateBiometrics,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 48),
-                side: BorderSide(color: ruleColor),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              icon: const Icon(Icons.fingerprint_rounded, size: 20),
-              label: Text(
-                'Sign in with Biometrics',
-                style: GoogleFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: inkPrimary,
-                ),
+                  ),
+                  GestureDetector(
+                    onTap: () => context.go('/auth/register'),
+                    child: Text(
+                      'Register',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.cta,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
-          const SizedBox(height: 28),
-
-          // Demo Accounts quick-fill bar
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: ruleColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.bolt_rounded, size: 14, color: const Color(0xFF4F46E5)),
-                    const SizedBox(width: 4),
-                    Text(
-                      'TEST / DEMO ACCOUNTS',
-                      style: GoogleFonts.inter(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        color: inkSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _QuickFillButton(
-                        label: 'Professor',
-                        isDark: isDark,
-                        onTap: () => _quickFill('prof@example.com', 'password123'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _QuickFillButton(
-                        label: 'Student',
-                        isDark: isDark,
-                        onTap: () => _quickFill('student@example.com', 'password123'),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _QuickFillButton(
-                        label: 'Admin',
-                        isDark: isDark,
-                        onTap: () => _quickFill('admin@professoros.edu.pk', 'password123'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Sign up link
-          Center(
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  "Don't have an account? ",
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    color: inkSecondary,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => context.go('/auth/register'),
-                  child: Text(
-                    'Register',
-                    style: GoogleFonts.inter(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF4F46E5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-}
-
-class _QuickFillButton extends StatelessWidget {
-  final String label;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _QuickFillButton({
-    required this.label,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B),
-          ),
         ),
       ),
     );

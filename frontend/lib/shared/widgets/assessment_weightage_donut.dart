@@ -60,7 +60,7 @@ class AssessmentWeightageDonut extends StatelessWidget {
       title: '${value.toInt()}%',
       color: color,
       radius: 32,
-      titleStyle: GoogleFonts.outfit(
+      titleStyle: GoogleFonts.ibmPlexSans(
         fontSize: 13,
         fontWeight: FontWeight.w600,
         color: Colors.white,
@@ -81,9 +81,10 @@ class AssessmentWeightageDonut extends StatelessWidget {
         Text(
           text,
           style:
-              GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary),
+              GoogleFonts.ibmPlexSans(fontSize: 12, color: AppColors.textSecondary),
         ),
       ],
     );
   }
 }
+

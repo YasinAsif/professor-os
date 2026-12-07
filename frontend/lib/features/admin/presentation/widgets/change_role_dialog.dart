@@ -89,7 +89,7 @@ class _ChangeRoleDialogState extends State<ChangeRoleDialog> {
           Expanded(
             child: Text(
               'Change User Role',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
@@ -106,7 +106,7 @@ class _ChangeRoleDialogState extends State<ChangeRoleDialog> {
           children: [
             Text(
               'Select new role for ${widget.userName}:',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 14, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 16),
@@ -133,7 +133,7 @@ class _ChangeRoleDialogState extends State<ChangeRoleDialog> {
                   groupValue: _selectedRole,
                   title: Text(
                     label,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontWeight:
                           isSelected ? FontWeight.w600 : FontWeight.w400,
                       color: isSelected
@@ -155,7 +155,7 @@ class _ChangeRoleDialogState extends State<ChangeRoleDialog> {
           onPressed:
               _isSubmitting ? null : () => Navigator.of(context).pop(false),
           child: Text('Cancel',
-              style: GoogleFonts.inter(color: AppColors.textSecondary)),
+              style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
         ),
         ElevatedButton(
           onPressed: _isSubmitting ? null : _submit,
@@ -172,9 +172,10 @@ class _ChangeRoleDialogState extends State<ChangeRoleDialog> {
                       strokeWidth: 2, color: Colors.white),
                 )
               : Text('Save Role',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
         ),
       ],
     );
   }
 }
+

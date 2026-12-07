@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:professor_os/features/auth/providers/auth_provider.dart';
 import 'package:professor_os/features/courses/presentation/course_list_screen.dart';
 import 'package:professor_os/features/courses/providers/course_providers.dart';
+
+class _ProfessorAuthNotifier extends AuthNotifier {
+  @override
+  Future<Map<String, dynamic>?> build() async => {'role': 'professor'};
+}
 
 Widget _courseList(List<Map<String, dynamic>> courses) {
   return ProviderScope(
     overrides: [
+      authProvider.overrideWith(_ProfessorAuthNotifier.new),
       courseListProvider.overrideWith((ref) async => {'courses': courses}),
     ],
     child: const MaterialApp(home: CourseListScreen()),
@@ -47,8 +54,9 @@ void main() {
     expect(find.text('Legacy Databases'), findsOneWidget);
   });
 
-  testWidgets('no-match search shows an actionable empty state',
-      (tester) async {
+  testWidgets('no-match search shows an actionable empty state', (
+    tester,
+  ) async {
     await tester.pumpWidget(_courseList(courses));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'does-not-exist');

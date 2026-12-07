@@ -89,7 +89,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                 widget.isLoading
                     ? (widget.loadingLabel ?? '${widget.label}…')
                     : widget.label,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: widget.isLoading ? AppColorsLight.inkGhost : textColor,
@@ -505,7 +505,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     textAlign: TextAlign.right,
-                    style: GoogleFonts.jetBrainsMono(
+                    style: GoogleFonts.ibmPlexMono(
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                       color: AppColors.inkPrimary,
@@ -518,7 +518,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                       focusedBorder: InputBorder.none,
                       hintText: '—',
                       hintStyle:
-                          GoogleFonts.jetBrainsMono(color: AppColors.inkGhost),
+                          GoogleFonts.ibmPlexMono(color: AppColors.inkGhost),
                     ),
                     onChanged: (val) {
                       if (_isAccepted) {
@@ -532,7 +532,7 @@ class _JournalScoreInputState extends State<JournalScoreInput> {
                 const SizedBox(width: 4),
                 Text(
                   '/${widget.maxMarks.toStringAsFixed(0)}',
-                  style: GoogleFonts.jetBrainsMono(
+                  style: GoogleFonts.ibmPlexMono(
                     fontSize: 12,
                     fontWeight: FontWeight.w400,
                     color: AppColors.inkSecondary,
@@ -716,3 +716,4 @@ class _ToastWidgetState extends State<_ToastWidget>
     );
   }
 }
+

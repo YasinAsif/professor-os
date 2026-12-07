@@ -439,6 +439,7 @@ async def test_cors_is_allowlist_only_and_security_headers_are_present():
     """Unknown hosted origins must not receive credentialed CORS access."""
     from httpx import ASGITransport, AsyncClient
     from app.main import app
+    from app.core.config import get_settings
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -450,9 +451,20 @@ async def test_cors_is_allowlist_only_and_security_headers_are_present():
             "/health",
             headers={"Origin": "https://professoros-dpcpf7bac9cxaygg.uaenorth-01.azurewebsites.net"},
         )
+        local_preview = await client.options(
+            "/api/v1/auth/login",
+            headers={
+                "Origin": "http://127.0.0.1:8792",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
 
     assert "access-control-allow-origin" not in blocked.headers
     assert allowed.headers.get("access-control-allow-origin") == "https://professoros-dpcpf7bac9cxaygg.uaenorth-01.azurewebsites.net"
+    if get_settings().ENVIRONMENT.lower() not in {"production", "prod"}:
+        assert local_preview.status_code == 200
+        assert local_preview.headers.get("access-control-allow-origin") == "http://127.0.0.1:8792"
     assert allowed.headers.get("x-content-type-options") == "nosniff"
     assert allowed.headers.get("x-frame-options") == "DENY"
 

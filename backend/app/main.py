@@ -40,49 +40,35 @@ async def lifespan(app: FastAPI):
                 await asyncio.sleep(5)
 
     async def _ensure_seed_admin():
-        try:
-            from app.db.base import async_session
-            from app.models.user import User, UserRole
-            from app.core.security import hash_password
-            from sqlalchemy import select
+        from app.db.base import async_session
+        from app.core.config import get_settings
+        from app.services.admin_bootstrap import ensure_initial_admin
 
+        configured = get_settings()
+        if not configured.INITIAL_ADMIN_EMAIL or not configured.INITIAL_ADMIN_PASSWORD:
+            return
+        try:
             async with async_session() as session:
-                for admin_email in ('admin@professoros.edu.pk', 'admin@example.com'):
-                    res = await session.execute(select(User).where(User.email == admin_email))
-                    admin_user = res.scalar_one_or_none()
-                    if not admin_user:
-                        admin_user = User(
-                            email=admin_email,
-                            full_name='System Administrator',
-                            hashed_password=hash_password('password123'),
-                            role=UserRole.ADMIN.value,
-                            is_active=True,
-                            is_verified=True,
-                            is_approved=True,
-                        )
-                        session.add(admin_user)
-                    else:
-                        admin_user.role = UserRole.ADMIN.value
-                        admin_user.is_active = True
-                        admin_user.is_verified = True
-                        admin_user.is_approved = True
-                        admin_user.failed_attempts = 0
-                        admin_user.locked_until = None
-                        admin_user.hashed_password = hash_password('password123')
-                await session.commit()
+                created = await ensure_initial_admin(
+                    session,
+                    configured.INITIAL_ADMIN_EMAIL,
+                    configured.INITIAL_ADMIN_PASSWORD,
+                    configured.ENVIRONMENT,
+                )
+                if created:
+                    import logging
+                    logging.getLogger("professor_os.seed").info(
+                        "Created the explicitly configured initial admin account."
+                    )
         except Exception as e:
             import logging
-            logging.getLogger('professor_os.seed').warning('Admin bootstrap check failed: %s', e)
+            logging.getLogger("professor_os.seed").warning(
+                "Admin bootstrap check failed: %s", e
+            )
 
     if not is_testing:
         app.state.exam_monitor_task = asyncio.create_task(_supervise_monitor())
         await _ensure_seed_admin()
-        try:
-            from scripts.cleanup_demo_db import run_demo_cleanup
-            await run_demo_cleanup()
-        except Exception as e:
-            import logging
-            logging.getLogger("professor_os.cleanup").warning("Demo cleanup notice: %s", e)
     yield
     if app.state.exam_monitor_task:
         app.state.exam_monitor_task.cancel()
@@ -104,9 +90,18 @@ app = FastAPI(
 _settings = get_settings()
 # ALLOWED_ORIGINS is validated to not be "*" in production
 _origins = [o.strip() for o in _settings.ALLOWED_ORIGINS.split(",")]
+# Local preview servers often choose an ephemeral port. Allow loopback origins
+# in development only so those previews can call the API without weakening
+# the hosted-origin allowlist or production CORS policy.
+_local_dev_origin_regex = (
+    r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+    if _settings.ENVIRONMENT.lower() not in {"production", "prod"}
+    else None
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
+    allow_origin_regex=_local_dev_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

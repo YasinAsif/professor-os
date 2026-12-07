@@ -6,12 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_shimmer.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../../shared/widgets/prof_empty_state.dart';
-import '../../auth/providers/auth_provider.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 
@@ -112,13 +111,11 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = context.t.canvas;
+    final surfaceColor = context.t.surface;
 
     final coursesAsync = ref.watch(courseListProvider);
-    final user = ref.watch(authProvider).valueOrNull;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -138,14 +135,6 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
             color: isDark ? AppColorsDark.rule : const Color(0xFFE2E8F0),
           ),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded,
-                color: AppColors.inkSecondary),
-            tooltip: 'Refresh Workload',
-            onPressed: _loadWorkload,
-          ),
-        ],
       ),
       body: coursesAsync.when(
         loading: () => ListView(
@@ -167,14 +156,14 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                     size: 48, color: AppColors.feedbackRed),
                 const SizedBox(height: 12),
                 Text('Failed to load workload',
-                    style: GoogleFonts.outfit(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                         color: AppColors.inkPrimary)),
                 const SizedBox(height: 6),
                 Text(ErrorParser.parse(err),
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13, color: AppColors.feedbackRed)),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -188,66 +177,26 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
         ),
         data: (data) {
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(28, 28, 28, 32),
             children: [
-              // Welcome header
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.marginRule),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Welcome back,',
-                              style: GoogleFonts.inter(
-                                  fontSize: 14, color: AppColors.inkSecondary)),
-                          const SizedBox(height: 4),
-                          Text(user?['full_name'] ?? 'Assistant',
-                              style: GoogleFonts.outfit(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkPrimary)),
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: AppColors.pending.withOpacity(0.1),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'TEACHING ASSISTANT',
-                              style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.pending,
-                                  letterSpacing: 0.5),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        color: AppColors.bgMargin,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.marginRule),
-                      ),
-                      child: const Icon(Icons.grading_rounded,
-                          color: AppColors.signal, size: 36),
-                    ),
-                  ],
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('GRADING DESK', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: context.t.accentInk)),
+                    const SizedBox(height: 10),
+                    Text('The queue.', style: GoogleFonts.ibmPlexSans(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.6, color: context.t.ink)),
+                    const SizedBox(height: 6),
+                    Text('Open work across your assigned courses.', style: GoogleFonts.ibmPlexSans(fontSize: 14, color: context.t.ink2)),
+                  ])),
+                  IconButton.filledTonal(
+                    tooltip: 'Refresh workload',
+                    onPressed: _loadWorkload,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 24),
 
               Wrap(
                 spacing: 8,
@@ -281,35 +230,25 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
               ),
               const SizedBox(height: 24),
 
-              // Live KPI Metrics
-              Text('Your Workload',
-                  style: GoogleFonts.outfit(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkPrimary)),
-              const SizedBox(height: 16),
+              // Workload appears as a single reading line rather than a row of tiles.
               _loadingWorkload
-                  ? ProfShimmer.card(height: 80)
-                  : Row(
-                      children: [
-                        _kpiMetric('Pending', _totalPending.toString(),
-                            Icons.inbox_rounded, AppColors.pending),
-                        const SizedBox(width: 12),
-                        _kpiMetric('Graded', _totalGraded.toString(),
-                            Icons.task_alt_rounded, AppColors.verified),
-                        const SizedBox(width: 12),
-                        _kpiMetric(
-                            'Assessments',
-                            _gradingTasks.length.toString(),
-                            Icons.assignment_rounded,
-                            AppColors.signal),
-                      ],
-                    ),
-              const SizedBox(height: 32),
+                  ? ProfShimmer.lines(count: 1)
+                  : Row(children: [
+                      Text('$_totalPending', style: GoogleFonts.ibmPlexMono(fontSize: 28, fontWeight: FontWeight.w700, color: context.t.accentInk)),
+                      const SizedBox(width: 8),
+                      Text('to review', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
+                      const SizedBox(width: 18),
+                      Container(width: 1, height: 22, color: context.t.border),
+                      const SizedBox(width: 18),
+                      Text('$_totalGraded graded', style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: context.t.ink)),
+                      const SizedBox(width: 8),
+                      Text('across ${_gradingTasks.length} assignments', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
+                    ]),
+              const SizedBox(height: 26),
 
               // Needs Grading Queue
               Text('Needs Grading',
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
                       color: AppColors.inkPrimary)),
@@ -367,35 +306,6 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
     }).toList();
   }
 
-  Widget _kpiMetric(String label, String value, IconData icon, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.bgCard,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.marginRule),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: color, size: 20),
-            const SizedBox(height: 12),
-            Text(value,
-                style: GoogleFonts.inter(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.inkPrimary)),
-            const SizedBox(height: 2),
-            Text(label,
-                style: GoogleFonts.inter(
-                    fontSize: 12, color: AppColors.inkSecondary)),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildGradingTask({
     required BuildContext context,
     required int courseId,
@@ -408,13 +318,13 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => context.go('/courses/$courseId/assignments/$assignmentId'),
-        borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.marginRule),
+            color: context.t.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.t.border),
           ),
           child: Row(
             children: [
@@ -422,16 +332,16 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: AppColors.pending.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
+                    color: context.t.accentSoft,
+                    borderRadius: BorderRadius.circular(12),
                 ),
                 child: Center(
                   child: Text(
                     pendingCount.toString(),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.pending),
+                        color: context.t.accentInk),
                   ),
                 ),
               ),
@@ -441,14 +351,14 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(assignmentName,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.inkPrimary)),
+                            color: context.t.ink)),
                     const SizedBox(height: 4),
                     Text(courseName,
-                        style: GoogleFonts.inter(
-                            fontSize: 13, color: AppColors.inkSecondary)),
+                        style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13, color: context.t.ink2)),
                   ],
                 ),
               ),
@@ -457,14 +367,14 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text('SpeedGrader →',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.signal)),
+                          color: context.t.accentInk)),
                   const SizedBox(height: 4),
                   Text('$pendingCount pending',
-                      style: GoogleFonts.inter(
-                          fontSize: 11, color: AppColors.pending)),
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 11, color: context.t.accentInk)),
                 ],
               ),
             ],
@@ -474,3 +384,4 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
     );
   }
 }
+

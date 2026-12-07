@@ -10,11 +10,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/api_constants.dart';
 import '../../../core/utils/error_parser.dart';
+import '../utils/mark_validation.dart';
 import '../../../shared/journal_ui/journal_components.dart';
 import '../../../shared/widgets/prof_badge.dart';
 import '../../../shared/widgets/prof_card.dart';
@@ -58,8 +58,7 @@ class AssignmentDetailScreen extends ConsumerStatefulWidget {
       _AssignmentDetailScreenState();
 }
 
-class _AssignmentDetailScreenState
-    extends ConsumerState<AssignmentDetailScreen>
+class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     with WidgetsBindingObserver {
   Map<String, dynamic>? _assignment;
   bool _loading = true;
@@ -81,7 +80,8 @@ class _AssignmentDetailScreenState
   String _submissionFilter = 'all';
   final Set<int> _gradingSubmissionIds = {};
   List<Map<String, dynamic>> _examAttempts = [];
-  String _examAttemptFilter = 'all'; // 'all', 'flagged', 'auto_submitted', 'has_violations', 'active', 'offline'
+  String _examAttemptFilter =
+      'all'; // 'all', 'flagged', 'auto_submitted', 'has_violations', 'active', 'offline'
   final TextEditingController _examAttemptSearchCtrl = TextEditingController();
   int _examAttemptPage = 1;
   static const int _examAttemptPageSize = 25;
@@ -293,8 +293,10 @@ class _AssignmentDetailScreenState
           final updated = Map<String, dynamic>.from(_submissions[idx]);
           if (score != null) updated['score'] = score;
           if (result['status'] != null) updated['status'] = result['status'];
-          if (result['feedback'] != null) updated['feedback'] = result['feedback'];
-          if (result['needs_review'] != null) updated['needs_review'] = result['needs_review'];
+          if (result['feedback'] != null)
+            updated['feedback'] = result['feedback'];
+          if (result['needs_review'] != null)
+            updated['needs_review'] = result['needs_review'];
           _submissions[idx] = updated;
           if (updated['status'] == 'graded') {
             _gradedCount++;
@@ -305,7 +307,8 @@ class _AssignmentDetailScreenState
       if (result['grading_failed'] == true) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(result['message'] ?? 'AI grading service temporarily unavailable; routed for manual review.'),
+            content: Text(result['message'] ??
+                'AI grading service temporarily unavailable; routed for manual review.'),
             backgroundColor: AppColors.accentAmber,
           ),
         );
@@ -350,7 +353,8 @@ class _AssignmentDetailScreenState
             children: [
               Expanded(
                 child: Text('Grade: ${sub['student_name'] ?? 'Student'}',
-                    style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+                    style:
+                        GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
               ),
               ProfBadge(
                 label: sub['status'] == 'graded'
@@ -378,7 +382,7 @@ class _AssignmentDetailScreenState
                     SubmissionTriageBadges(submission: sub),
                     if (sub['needs_review'] == true) const SizedBox(height: 10),
                     Text('Submitted Work:',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
                             color: AppColors.textMuted)),
@@ -394,7 +398,7 @@ class _AssignmentDetailScreenState
                       child: sub['submission_type'] == 'programming'
                           ? Text(
                               sub['content'] ?? '',
-                              style: GoogleFonts.jetBrainsMono(
+                              style: GoogleFonts.ibmPlexMono(
                                   fontSize: 12, color: AppColors.inkPrimary),
                             )
                           : sub['submission_type'] == 'file'
@@ -408,7 +412,7 @@ class _AssignmentDetailScreenState
                                           sub['file_name'] ??
                                               sub['content'] ??
                                               'Uploaded file',
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                               fontSize: 13,
                                               fontWeight: FontWeight.w600)),
                                     ),
@@ -416,7 +420,7 @@ class _AssignmentDetailScreenState
                                 )
                               : Text(
                                   sub['content'] ?? '',
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontSize: 13,
                                       color: AppColors.textSecondary,
                                       height: 1.4),
@@ -442,7 +446,7 @@ class _AssignmentDetailScreenState
                                   color: AppColors.signal, size: 18),
                               const SizedBox(width: 8),
                               Text('AI Rubric Evaluation',
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 13,
                                       color: AppColors.inkPrimary)),
@@ -499,27 +503,35 @@ class _AssignmentDetailScreenState
                                               sub['status'] = res['status'];
                                             }
                                             if (res['needs_review'] != null) {
-                                              sub['needs_review'] = res['needs_review'];
+                                              sub['needs_review'] =
+                                                  res['needs_review'];
                                             }
                                             aiEvaluation = res;
                                             aiGrading = false;
-                                            if (res['status'] == 'graded' && score != null) {
+                                            if (res['status'] == 'graded' &&
+                                                score != null) {
                                               aiStatusMessage =
                                                   '✓ AI evaluated: ${res['percentage']?.toStringAsFixed(1) ?? score.toStringAsFixed(1)}% score awarded.';
-                                            } else if (res['status'] == 'queued') {
+                                            } else if (res['status'] ==
+                                                'queued') {
                                               aiStatusMessage =
                                                   '⏳ AI grading task queued in background. Please refresh in a moment.';
                                             } else {
-                                              final msg = res['message']?.toString() ??
+                                              final msg = res['message']
+                                                      ?.toString() ??
                                                   'Submission requires human educator review before grade can be awarded.';
                                               aiStatusMessage = '⚠ $msg';
                                             }
                                           });
                                           if (mounted) {
                                             setState(() {
-                                              final idx = _submissions.indexWhere((s) => s['id'] == sub['id']);
+                                              final idx =
+                                                  _submissions.indexWhere((s) =>
+                                                      s['id'] == sub['id']);
                                               if (idx != -1) {
-                                                _submissions[idx] = Map<String, dynamic>.from(sub);
+                                                _submissions[idx] =
+                                                    Map<String, dynamic>.from(
+                                                        sub);
                                               }
                                             });
                                           }
@@ -538,7 +550,7 @@ class _AssignmentDetailScreenState
                             const SizedBox(height: 6),
                             Text(
                               aiStatusMessage!,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12,
                                 color: aiStatusMessage!.startsWith('✓')
                                     ? AppColors.successGreen
@@ -556,7 +568,7 @@ class _AssignmentDetailScreenState
                             const Divider(height: 1),
                             const SizedBox(height: 8),
                             Text('Rubric Criteria Breakdown:',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 12, fontWeight: FontWeight.w700)),
                             const SizedBox(height: 6),
                             ...((aiEvaluation!['criteria_evaluations'] as List)
@@ -573,7 +585,7 @@ class _AssignmentDetailScreenState
                                           Expanded(
                                             child: Text(
                                               '${crit['criterion_name']}: ${crit['score_awarded']}/${crit['max_score']} pts - ${crit['rationale'] ?? ''}',
-                                              style: GoogleFonts.inter(
+                                              style: GoogleFonts.ibmPlexSans(
                                                   fontSize: 11,
                                                   color:
                                                       AppColors.textSecondary),
@@ -606,7 +618,7 @@ class _AssignmentDetailScreenState
                                 Expanded(
                                   child: Text(
                                     'Score: ${aiEvaluation!['percentage']?.toStringAsFixed(1) ?? 'N/A'}%',
-                                    style: GoogleFonts.jetBrainsMono(
+                                    style: GoogleFonts.ibmPlexMono(
                                         fontSize: 18,
                                         fontWeight: FontWeight.w500,
                                         color: AppColors.inkPrimary),
@@ -626,7 +638,7 @@ class _AssignmentDetailScreenState
                                     ),
                                     child: Text(
                                       '📌 Needs Review',
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.accentAmber),
@@ -639,7 +651,7 @@ class _AssignmentDetailScreenState
                             // Student-friendly rationale summary
                             Text(
                               _buildRationaleSummary(aiEvaluation!),
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   height: 1.4,
                                   color: AppColors.inkPrimary),
@@ -654,7 +666,7 @@ class _AssignmentDetailScreenState
                                 Expanded(
                                   child: Text(
                                     'Evaluated by: ${aiEvaluation!['evaluator_model'] ?? 'AI Model'}',
-                                    style: GoogleFonts.inter(
+                                    style: GoogleFonts.ibmPlexSans(
                                         fontSize: 11,
                                         color: AppColors.inkSecondary),
                                   ),
@@ -721,8 +733,14 @@ class _AssignmentDetailScreenState
                         final feedback = feedbackCtrl.text.trim().isEmpty
                             ? null
                             : feedbackCtrl.text.trim();
-                        await CourseRepository()
-                            .gradeSubmission(sid, score, feedback);
+                        await CourseRepository().gradeSubmission(
+                          sid,
+                          score,
+                          feedback,
+                          expectedGradedAt: DateTime.tryParse(
+                            sub['graded_at']?.toString() ?? '',
+                          ),
+                        );
                         if (mounted) {
                           Navigator.pop(ctx);
                           await _loadSubmissions();
@@ -786,10 +804,8 @@ class _AssignmentDetailScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    final effectiveAssignment =
-        kReleaseMode ? null : widget.initialAssignment;
-    final effectiveAttempts =
-        kReleaseMode ? null : widget.initialExamAttempts;
+    final effectiveAssignment = kReleaseMode ? null : widget.initialAssignment;
+    final effectiveAttempts = kReleaseMode ? null : widget.initialExamAttempts;
     if (effectiveAssignment != null) {
       _assignment = effectiveAssignment;
       _examAttempts = effectiveAttempts ?? [];
@@ -840,7 +856,8 @@ class _AssignmentDetailScreenState
           });
         }
         try {
-          _assignmentAppeals = await CourseRepository().getAssignmentAppeals(widget.assignmentId);
+          _assignmentAppeals = await CourseRepository()
+              .getAssignmentAppeals(widget.assignmentId);
         } catch (_) {}
         final res = await CourseRepository()
             .listSubmissions(widget.courseId, widget.assignmentId);
@@ -871,7 +888,8 @@ class _AssignmentDetailScreenState
         Map<String, dynamic>? appeal;
         if (mySub != null && mySub['id'] != null) {
           try {
-            appeal = await CourseRepository().getSubmissionAppeal(mySub['id'] as int);
+            appeal = await CourseRepository()
+                .getSubmissionAppeal(mySub['id'] as int);
           } catch (_) {}
         }
         if (mounted) {
@@ -981,7 +999,8 @@ class _AssignmentDetailScreenState
           builder: (ctx) => AlertDialog(
             title: const Row(
               children: [
-                Icon(Icons.table_chart_outlined, color: AppColors.primaryIndigo),
+                Icon(Icons.table_chart_outlined,
+                    color: AppColors.primaryIndigo),
                 SizedBox(width: 8),
                 Text('Exam Proctoring Audit CSV'),
               ],
@@ -991,7 +1010,7 @@ class _AssignmentDetailScreenState
               height: 350,
               child: SelectableText(
                 csvData,
-                style: GoogleFonts.jetBrainsMono(fontSize: 12),
+                style: GoogleFonts.ibmPlexMono(fontSize: 12),
               ),
             ),
             actions: [
@@ -1082,12 +1101,13 @@ class _AssignmentDetailScreenState
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.lock_rounded, size: 20, color: Colors.amber.shade900),
+                          Icon(Icons.lock_rounded,
+                              size: 20, color: Colors.amber.shade900),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Settings Locked: Student exam attempts have already started. Proctoring parameters cannot be altered mid-exam to ensure test integrity.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.amber.shade900,
@@ -1124,7 +1144,8 @@ class _AssignmentDetailScreenState
                     enabled: !hasAttempts,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Strikes Threshold to Auto-Submit (default: 5)',
+                      labelText:
+                          'Strikes Threshold to Auto-Submit (default: 5)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -1153,7 +1174,8 @@ class _AssignmentDetailScreenState
                     items: const [
                       DropdownMenuItem(
                         value: 'warn_allow',
-                        child: Text('Warn and Allow (Allow access with warning)'),
+                        child:
+                            Text('Warn and Allow (Allow access with warning)'),
                       ),
                       DropdownMenuItem(
                         value: 'block',
@@ -1163,7 +1185,8 @@ class _AssignmentDetailScreenState
                     onChanged: hasAttempts
                         ? null
                         : (v) {
-                            if (v != null) setDialogState(() => unsupportedPolicy = v);
+                            if (v != null)
+                              setDialogState(() => unsupportedPolicy = v);
                           },
                   ),
                 ],
@@ -1197,12 +1220,15 @@ class _AssignmentDetailScreenState
                           },
                         );
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                            content: Text('Exam proctoring settings saved successfully.'),
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(
+                            content: Text(
+                                'Exam proctoring settings saved successfully.'),
                             backgroundColor: AppColors.successGreen,
                           ));
                           final updated = await CourseRepository()
-                              .getAssignment(widget.courseId, widget.assignmentId);
+                              .getAssignment(
+                                  widget.courseId, widget.assignmentId);
                           if (mounted) setState(() => _assignment = updated);
                         }
                       } catch (e) {
@@ -1239,7 +1265,8 @@ class _AssignmentDetailScreenState
             children: [
               Text(
                 'Please provide a mandatory instructor rationale for "$actionTitle":',
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.inkSecondary),
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 13, color: AppColors.inkSecondary),
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -1252,7 +1279,8 @@ class _AssignmentDetailScreenState
                   return null;
                 },
                 decoration: const InputDecoration(
-                  hintText: 'e.g. Technical glitch verified / Disqualification confirmed / Retake authorized due to outage...',
+                  hintText:
+                      'e.g. Technical glitch verified / Disqualification confirmed / Retake authorized due to outage...',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -1288,7 +1316,8 @@ class _AssignmentDetailScreenState
                 );
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Decision "$actionTitle" recorded successfully.'),
+                    content:
+                        Text('Decision "$actionTitle" recorded successfully.'),
                     backgroundColor: AppColors.successGreen,
                   ));
                   _loadSubmissions();
@@ -1311,16 +1340,20 @@ class _AssignmentDetailScreenState
 
   Future<void> _manageExamAttemptDialog(
       Map<String, dynamic> sub, Map<String, dynamic> attempt) async {
-    final studentName = sub['student_name'] ?? attempt['student_name'] ?? 'Student';
+    final studentName =
+        sub['student_name'] ?? attempt['student_name'] ?? 'Student';
     final studentEmail = sub['student_email'] ?? attempt['student_email'] ?? '';
     final isFlagged = attempt['is_flagged'] == true;
-    final switchCount = attempt['strike_count'] ?? attempt['tab_switch_count'] ?? 0;
+    final switchCount =
+        attempt['strike_count'] ?? attempt['tab_switch_count'] ?? 0;
     final attemptId = attempt['id'] as int;
     final attemptNumber = attempt['attempt_number'] ?? 1;
     final autoSubmitted = attempt['auto_submitted'] == true;
-    final currentRole = ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
+    final currentRole =
+        ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
     final canAdjudicate = currentRole == 'professor' || currentRole == 'admin';
-    final status = attempt['status'] ?? (attempt['submitted_at'] != null ? 'submitted' : 'active');
+    final status = attempt['status'] ??
+        (attempt['submitted_at'] != null ? 'submitted' : 'active');
     final isLive = attempt['is_live'] == true;
     final secondsSinceHb = attempt['seconds_since_heartbeat'];
     final violations = (attempt['violations'] as List<dynamic>? ?? [])
@@ -1357,7 +1390,7 @@ class _AssignmentDetailScreenState
             Expanded(
               child: Text(
                 'Proctor Audit: $studentName (Attempt #$attemptNumber)',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 18, fontWeight: FontWeight.w600),
               ),
             ),
@@ -1375,20 +1408,22 @@ class _AssignmentDetailScreenState
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
                       'Student Email: $studentEmail',
-                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.inkSecondary),
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 12, color: AppColors.inkSecondary),
                     ),
                   ),
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: statusColor.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         statusLabel,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: statusColor,
@@ -1397,7 +1432,8 @@ class _AssignmentDetailScreenState
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
                         color: isFlagged
                             ? AppColors.dangerRose.withOpacity(0.12)
@@ -1406,7 +1442,7 @@ class _AssignmentDetailScreenState
                       ),
                       child: Text(
                         '$switchCount Strikes recorded',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: isFlagged
@@ -1442,7 +1478,7 @@ class _AssignmentDetailScreenState
                       children: [
                         Text(
                           'Recorded Decision: ${decision.toUpperCase()}',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: decision == 'accept'
@@ -1452,18 +1488,21 @@ class _AssignmentDetailScreenState
                                     : Colors.orange.shade900),
                           ),
                         ),
-                        if (decisionReason != null && decisionReason.isNotEmpty) ...[
+                        if (decisionReason != null &&
+                            decisionReason.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(
                             'Reason: $decisionReason',
-                            style: GoogleFonts.inter(fontSize: 12, color: AppColors.inkPrimary),
+                            style: GoogleFonts.ibmPlexSans(
+                                fontSize: 12, color: AppColors.inkPrimary),
                           ),
                         ],
                         if (reviewerName != null) ...[
                           const SizedBox(height: 2),
                           Text(
                             'Reviewed by: $reviewerName (${reviewedAt ?? ''})',
-                            style: GoogleFonts.inter(fontSize: 11, color: AppColors.inkSecondary),
+                            style: GoogleFonts.ibmPlexSans(
+                                fontSize: 11, color: AppColors.inkSecondary),
                           ),
                         ],
                       ],
@@ -1488,7 +1527,7 @@ class _AssignmentDetailScreenState
                         isFlagged
                             ? "FLAGGED: ${attempt['flag_reason'] ?? 'Exceeded strike threshold'}"
                             : "Clean / In Good Standing",
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: isFlagged
@@ -1503,7 +1542,7 @@ class _AssignmentDetailScreenState
                 const SizedBox(height: 8),
                 Text(
                   'Violation Event Timeline (${violations.length})',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
@@ -1512,7 +1551,7 @@ class _AssignmentDetailScreenState
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       'No violations recorded during this attempt. Fully clean session.',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12, color: AppColors.inkGhost),
                     ),
                   )
@@ -1553,7 +1592,7 @@ class _AssignmentDetailScreenState
                                       children: [
                                         Text(
                                           _violationLabel(vType),
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
                                             color: AppColors.inkPrimary,
@@ -1561,7 +1600,7 @@ class _AssignmentDetailScreenState
                                         ),
                                         Text(
                                           timeStr,
-                                          style: GoogleFonts.jetBrainsMono(
+                                          style: GoogleFonts.ibmPlexMono(
                                             fontSize: 10,
                                             color: AppColors.textMuted,
                                           ),
@@ -1571,7 +1610,7 @@ class _AssignmentDetailScreenState
                                     if (details.isNotEmpty)
                                       Text(
                                         details,
-                                        style: GoogleFonts.inter(
+                                        style: GoogleFonts.ibmPlexSans(
                                           fontSize: 11,
                                           color: AppColors.textSecondary,
                                         ),
@@ -1598,7 +1637,7 @@ class _AssignmentDetailScreenState
                   '• Invalidate: Disqualifies attempt due to confirmed academic violations.\n'
                   '• Allow Retake: Grants an authorized fresh retake attempt (Attempt #2).\n'
                   '• Clear Flags: Clears strikes counter while preserving complete audit logs.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 12, color: AppColors.inkSecondary),
                 ),
               ],
@@ -1625,7 +1664,8 @@ class _AssignmentDetailScreenState
               ),
               onPressed: () {
                 Navigator.pop(ctx);
-                _recordAttemptDecisionDialog(attemptId, 'allow_retake', 'Allow Retake (Attempt 2)');
+                _recordAttemptDecisionDialog(
+                    attemptId, 'allow_retake', 'Allow Retake (Attempt 2)');
               },
               child: const Text('Allow Retake'),
             ),
@@ -1636,7 +1676,8 @@ class _AssignmentDetailScreenState
               ),
               onPressed: () {
                 Navigator.pop(ctx);
-                _recordAttemptDecisionDialog(attemptId, 'invalidate', 'Invalidate Attempt');
+                _recordAttemptDecisionDialog(
+                    attemptId, 'invalidate', 'Invalidate Attempt');
               },
               child: const Text('Invalidate Attempt'),
             ),
@@ -1647,7 +1688,8 @@ class _AssignmentDetailScreenState
               ),
               onPressed: () {
                 Navigator.pop(ctx);
-                _recordAttemptDecisionDialog(attemptId, 'accept', 'Accept Attempt');
+                _recordAttemptDecisionDialog(
+                    attemptId, 'accept', 'Accept Attempt');
               },
               child: const Text('Accept Attempt'),
             ),
@@ -1656,7 +1698,7 @@ class _AssignmentDetailScreenState
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
                 'View-only (Instructor Adjudication Required)',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 12,
                   fontStyle: FontStyle.italic,
                   color: AppColors.inkSecondary,
@@ -1668,7 +1710,6 @@ class _AssignmentDetailScreenState
       ),
     );
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -1683,10 +1724,8 @@ class _AssignmentDetailScreenState
         ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
     final isProf = role == 'professor' || role == 'admin' || role == 'ta';
     final canManageAssignment = role == 'professor' || role == 'admin';
-
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
 
     return Scaffold(
@@ -1756,7 +1795,7 @@ class _AssignmentDetailScreenState
                         ? AppColors.successGreen
                         : AppColors.accentAmber),
                 Text('Max Marks: ${a['max_marks']}',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 14, color: AppColors.textSecondary)),
                 if (a['time_limit_minutes'] != null &&
                     (a['time_limit_minutes'] as num) > 0) ...[
@@ -1882,7 +1921,7 @@ class _AssignmentDetailScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Rubric Summary',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 20,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkPrimary)),
@@ -1907,12 +1946,13 @@ class _AssignmentDetailScreenState
                     child: ExpansionTile(
                       iconColor: AppColors.inkPrimary,
                       collapsedIconColor: AppColors.inkSecondary,
-                      tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      tilePadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
                       title: Row(
                         children: [
                           Expanded(
                               child: Text(c['name'],
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.inkPrimary))),
@@ -1922,31 +1962,31 @@ class _AssignmentDetailScreenState
                         ],
                       ),
                       childrenPadding: const EdgeInsets.all(16),
-                    children: [
-                      ...((c['levels'] as List<dynamic>).map((l) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SizedBox(
-                                    width: 115,
-                                    child: Text(
-                                        l['level'].toString().toUpperCase(),
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        style: GoogleFonts.inter(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.inkPrimary))),
-                                Expanded(
-                                    child: Text(l['description'] ?? '',
-                                        style: GoogleFonts.inter(
-                                            fontSize: 13,
-                                            color: AppColors.textSecondary))),
-                              ],
-                            ),
-                          ))),
-                    ],
+                      children: [
+                        ...((c['levels'] as List<dynamic>).map((l) => Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                      width: 115,
+                                      child: Text(
+                                          l['level'].toString().toUpperCase(),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: GoogleFonts.ibmPlexSans(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.inkPrimary))),
+                                  Expanded(
+                                      child: Text(l['description'] ?? '',
+                                          style: GoogleFonts.ibmPlexSans(
+                                              fontSize: 13,
+                                              color: AppColors.textSecondary))),
+                                ],
+                              ),
+                            ))),
+                      ],
                     ),
                   );
                 },
@@ -1963,12 +2003,14 @@ class _AssignmentDetailScreenState
         _submissions.where((s) => s['status'] == 'pending').length;
     final filteredSubmissions = _submissions.where((submission) {
       final isGraded = submission['status'] == 'graded';
-      final needsReview = !isGraded && (submission['needs_review'] == true ||
-          _triageReasons(submission).isNotEmpty);
+      final needsReview = !isGraded &&
+          (submission['needs_review'] == true ||
+              _triageReasons(submission).isNotEmpty);
       switch (_submissionFilter) {
         case 'flagged_anticheat':
           final att = _attemptForStudent(submission['student_id']);
-          return att?['is_flagged'] == true || (att?['tab_switch_count'] ?? 0) > 0;
+          return att?['is_flagged'] == true ||
+              (att?['tab_switch_count'] ?? 0) > 0;
         case 'needs_review':
           return needsReview;
         case 'prompt_injection':
@@ -1999,7 +2041,7 @@ class _AssignmentDetailScreenState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('Submissions (${_submissions.length})',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
@@ -2046,7 +2088,7 @@ class _AssignmentDetailScreenState
                     icon: const Icon(Icons.gavel_rounded, size: 16),
                     label: Text(
                       'Appeals (${_assignmentAppeals.length})',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     onPressed: _openAppealsManagementDialog,
@@ -2061,7 +2103,7 @@ class _AssignmentDetailScreenState
                     icon: const Icon(Icons.download_rounded, size: 16),
                     label: Text(
                       'Export CSV',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     onPressed: _exportGradesCsv,
@@ -2069,7 +2111,7 @@ class _AssignmentDetailScreenState
                   if (pendingCount > 0)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(
@@ -2089,7 +2131,7 @@ class _AssignmentDetailScreenState
                         _batchGrading
                             ? 'AI Batch Grading...'
                             : 'Batch AI Grade ($pendingCount Pending)',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: Colors.white),
@@ -2109,7 +2151,7 @@ class _AssignmentDetailScreenState
                   _submissions.isEmpty
                       ? 'No submissions yet for this assignment.'
                       : 'No submissions match this filter.',
-                  style: GoogleFonts.inter(color: AppColors.textMuted),
+                  style: GoogleFonts.ibmPlexSans(color: AppColors.textMuted),
                 ),
               ),
             )
@@ -2134,13 +2176,18 @@ class _AssignmentDetailScreenState
                           submissions: _submissions,
                           initialIndex: originalIndex,
                           assignmentId: widget.assignmentId,
-                          assignmentDescription: _assignment?['description'] as String?,
-                          maxMarks: (_assignment?['max_marks'] as num?)?.toDouble() ?? 100.0,
+                          assignmentDescription:
+                              _assignment?['description'] as String?,
+                          maxMarks:
+                              (_assignment?['max_marks'] as num?)?.toDouble() ??
+                                  100.0,
                           onSave: (idx, updatedSub) {
                             setState(() {
-                              final wasGraded = _submissions[idx]['status'] == 'graded';
+                              final wasGraded =
+                                  _submissions[idx]['status'] == 'graded';
                               _submissions[idx] = updatedSub;
-                              if (!wasGraded && updatedSub['status'] == 'graded') {
+                              if (!wasGraded &&
+                                  updatedSub['status'] == 'graded') {
                                 _gradedCount++;
                                 if (_pendingCount > 0) _pendingCount--;
                               }
@@ -2214,7 +2261,8 @@ class _AssignmentDetailScreenState
                                                   fontSize: 12,
                                                   color:
                                                       AppColors.inkSecondary)),
-                                          if (sub['needs_review'] == true && !isGraded) ...[
+                                          if (sub['needs_review'] == true &&
+                                              !isGraded) ...[
                                             const SizedBox(height: 5),
                                             SubmissionTriageBadges(
                                                 submission: sub),
@@ -2231,46 +2279,67 @@ class _AssignmentDetailScreenState
                                               final switches =
                                                   att?['tab_switch_count'] ?? 0;
                                               return InkWell(
-                                                borderRadius: BorderRadius.circular(4),
-                                                onTap: () => _manageExamAttemptDialog(sub, att!),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                onTap: () =>
+                                                    _manageExamAttemptDialog(
+                                                        sub, att!),
                                                 child: Tooltip(
-                                                  message: 'Click to audit or manage attempt',
+                                                  message:
+                                                      'Click to audit or manage attempt',
                                                   child: Container(
-                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
                                                     decoration: BoxDecoration(
                                                       color: isFlagged
-                                                          ? AppColorsLight.statusCriticalBg
-                                                          : AppColorsLight.statusPassBg,
-                                                      borderRadius: BorderRadius.circular(4),
+                                                          ? AppColorsLight
+                                                              .statusCriticalBg
+                                                          : AppColorsLight
+                                                              .statusPassBg,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              4),
                                                       border: Border.all(
                                                         color: isFlagged
-                                                            ? AppColorsLight.statusCriticalBorder
-                                                            : AppColorsLight.statusPassBorder,
+                                                            ? AppColorsLight
+                                                                .statusCriticalBorder
+                                                            : AppColorsLight
+                                                                .statusPassBorder,
                                                         width: 1,
                                                       ),
                                                     ),
                                                     child: Row(
-                                                      mainAxisSize: MainAxisSize.min,
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
                                                       children: [
                                                         Text(
                                                           isFlagged
                                                               ? 'Flagged: $switches switches'
                                                               : 'Clean ($switches switches)',
-                                                          style: GoogleFonts.dmSans(
+                                                          style: GoogleFonts
+                                                              .dmSans(
                                                             fontSize: 11,
-                                                            fontWeight: FontWeight.w600,
+                                                            fontWeight:
+                                                                FontWeight.w600,
                                                             color: isFlagged
-                                                                ? AppColors.dangerRose
-                                                                : AppColors.successGreen,
+                                                                ? AppColors
+                                                                    .dangerRose
+                                                                : AppColors
+                                                                    .successGreen,
                                                           ),
                                                         ),
-                                                        const SizedBox(width: 4),
+                                                        const SizedBox(
+                                                            width: 4),
                                                         Icon(
                                                           Icons.tune_rounded,
                                                           size: 11,
                                                           color: isFlagged
-                                                              ? AppColors.dangerRose
-                                                              : AppColors.successGreen,
+                                                              ? AppColors
+                                                                  .dangerRose
+                                                              : AppColors
+                                                                  .successGreen,
                                                         ),
                                                       ],
                                                     ),
@@ -2339,8 +2408,7 @@ class _AssignmentDetailScreenState
                                     ),
                                     const SizedBox(width: 6),
                                     IconButton(
-                                      tooltip:
-                                          'Auto-grade with AI',
+                                      tooltip: 'Auto-grade with AI',
                                       icon: isAiGrading
                                           ? const SizedBox(
                                               width: 16,
@@ -2391,27 +2459,40 @@ class _AssignmentDetailScreenState
   bool get _isTimedExam {
     final type = _assignment?['type']?.toString().toLowerCase() ?? '';
     final limit = _assignment?['time_limit_minutes'] as int?;
-    return (limit != null && limit > 0) || type == 'quiz' || type == 'exam' || type == 'mcq';
+    return (limit != null && limit > 0) ||
+        type == 'quiz' ||
+        type == 'exam' ||
+        type == 'mcq';
   }
 
   Widget _buildLiveProctorConsole() {
-    final currentRole = ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
-    final canManageSettings = currentRole == 'professor' || currentRole == 'admin';
+    final currentRole =
+        ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
+    final canManageSettings =
+        currentRole == 'professor' || currentRole == 'admin';
 
     final hasAttempts = _examAttempts.isNotEmpty;
     final totalCount = _examAttempts.length;
-    final activeCount = _examAttempts.where((a) => a['status'] == 'active').length;
-    final offlineCount = _examAttempts.where((a) => a['status'] == 'offline').length;
-    final submittedCount = _examAttempts.where((a) => a['status'] == 'submitted').length;
-    final autoSubmittedCount = _examAttempts.where((a) => a['auto_submitted'] == true || a['status'] == 'auto_submitted').length;
-    final flaggedCount = _examAttempts.where((a) => a['is_flagged'] == true).length;
+    final activeCount =
+        _examAttempts.where((a) => a['status'] == 'active').length;
+    final offlineCount =
+        _examAttempts.where((a) => a['status'] == 'offline').length;
+    final submittedCount =
+        _examAttempts.where((a) => a['status'] == 'submitted').length;
+    final autoSubmittedCount = _examAttempts
+        .where((a) =>
+            a['auto_submitted'] == true || a['status'] == 'auto_submitted')
+        .length;
+    final flaggedCount =
+        _examAttempts.where((a) => a['is_flagged'] == true).length;
 
     final filteredAttempts = _examAttempts.where((att) {
       switch (_examAttemptFilter) {
         case 'flagged':
           return att['is_flagged'] == true;
         case 'auto_submitted':
-          return att['auto_submitted'] == true || att['status'] == 'auto_submitted';
+          return att['auto_submitted'] == true ||
+              att['status'] == 'auto_submitted';
         case 'has_violations':
           final strikes = att['strike_count'] ?? att['tab_switch_count'] ?? 0;
           return strikes > 0;
@@ -2436,8 +2517,9 @@ class _AssignmentDetailScreenState
           sid.contains(searchQuery);
     }).toList();
 
-    final totalPages =
-        (searchFilteredAttempts.length / _examAttemptPageSize).ceil().clamp(1, 99999);
+    final totalPages = (searchFilteredAttempts.length / _examAttemptPageSize)
+        .ceil()
+        .clamp(1, 99999);
     final currentPage = _examAttemptPage.clamp(1, totalPages);
     final paginatedAttempts = searchFilteredAttempts
         .skip((currentPage - 1) * _examAttemptPageSize)
@@ -2466,7 +2548,7 @@ class _AssignmentDetailScreenState
                     const SizedBox(width: 10),
                     Text(
                       'Live Proctoring Console',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.inkPrimary,
@@ -2480,20 +2562,24 @@ class _AssignmentDetailScreenState
                     if (canManageSettings) ...[
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
                         ),
                         icon: const Icon(Icons.tune_rounded, size: 14),
-                        label: const Text('Proctor Settings', style: TextStyle(fontSize: 12)),
+                        label: const Text('Proctor Settings',
+                            style: TextStyle(fontSize: 12)),
                         onPressed: _showExamSettingsDialog,
                       ),
                       const SizedBox(width: 8),
                     ],
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
                       ),
                       icon: const Icon(Icons.download_rounded, size: 14),
-                      label: const Text('Export CSV Audit', style: TextStyle(fontSize: 12)),
+                      label: const Text('Export CSV Audit',
+                          style: TextStyle(fontSize: 12)),
                       onPressed: _exportExamCsv,
                     ),
                     const SizedBox(width: 6),
@@ -2513,17 +2599,32 @@ class _AssignmentDetailScreenState
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _buildProctorMetricChip('Total Sessions', '$totalCount', AppColors.inkPrimary, AppColors.surface),
+                _buildProctorMetricChip('Total Sessions', '$totalCount',
+                    AppColors.inkPrimary, AppColors.surface),
                 const SizedBox(width: 8),
-                _buildProctorMetricChip('Active (Live)', '$activeCount', AppColors.successGreen, AppColors.successGreen.withOpacity(0.08)),
+                _buildProctorMetricChip(
+                    'Active (Live)',
+                    '$activeCount',
+                    AppColors.successGreen,
+                    AppColors.successGreen.withOpacity(0.08)),
                 const SizedBox(width: 8),
-                _buildProctorMetricChip('Offline', '$offlineCount', Colors.orange.shade800, Colors.orange.shade50),
+                _buildProctorMetricChip('Offline', '$offlineCount',
+                    Colors.orange.shade800, Colors.orange.shade50),
                 const SizedBox(width: 8),
-                _buildProctorMetricChip('Finished', '$submittedCount', AppColors.primaryIndigo, AppColors.primaryIndigo.withOpacity(0.08)),
+                _buildProctorMetricChip(
+                    'Finished',
+                    '$submittedCount',
+                    AppColors.primaryIndigo,
+                    AppColors.primaryIndigo.withOpacity(0.08)),
                 const SizedBox(width: 8),
-                _buildProctorMetricChip('Auto-Submitted', '$autoSubmittedCount', Colors.deepOrange, Colors.deepOrange.withOpacity(0.08)),
+                _buildProctorMetricChip('Auto-Submitted', '$autoSubmittedCount',
+                    Colors.deepOrange, Colors.deepOrange.withOpacity(0.08)),
                 const SizedBox(width: 8),
-                _buildProctorMetricChip('Flagged', '$flaggedCount', AppColors.dangerRose, AppColors.dangerRose.withOpacity(0.1)),
+                _buildProctorMetricChip(
+                    'Flagged',
+                    '$flaggedCount',
+                    AppColors.dangerRose,
+                    AppColors.dangerRose.withOpacity(0.1)),
               ],
             ),
           ),
@@ -2533,7 +2634,10 @@ class _AssignmentDetailScreenState
             children: [
               Text(
                 'Filter: ',
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSecondary),
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSecondary),
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -2543,15 +2647,18 @@ class _AssignmentDetailScreenState
                     children: [
                       _buildExamFilterChip('all', 'All ($totalCount)'),
                       const SizedBox(width: 6),
-                      _buildExamFilterChip('flagged', 'Flagged ($flaggedCount)'),
+                      _buildExamFilterChip(
+                          'flagged', 'Flagged ($flaggedCount)'),
                       const SizedBox(width: 6),
-                      _buildExamFilterChip('auto_submitted', 'Auto-Submitted ($autoSubmittedCount)'),
+                      _buildExamFilterChip('auto_submitted',
+                          'Auto-Submitted ($autoSubmittedCount)'),
                       const SizedBox(width: 6),
                       _buildExamFilterChip('has_violations', 'Has Violations'),
                       const SizedBox(width: 6),
                       _buildExamFilterChip('active', 'Active ($activeCount)'),
                       const SizedBox(width: 6),
-                      _buildExamFilterChip('offline', 'Offline ($offlineCount)'),
+                      _buildExamFilterChip(
+                          'offline', 'Offline ($offlineCount)'),
                     ],
                   ),
                 ),
@@ -2567,11 +2674,12 @@ class _AssignmentDetailScreenState
                   child: TextField(
                     controller: _examAttemptSearchCtrl,
                     onChanged: (_) => setState(() => _examAttemptPage = 1),
-                    style: GoogleFonts.inter(fontSize: 12),
+                    style: GoogleFonts.ibmPlexSans(fontSize: 12),
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: 'Search attempts by student name or ID...',
-                      hintStyle: GoogleFonts.inter(fontSize: 12, color: AppColors.inkGhost),
+                      hintStyle: GoogleFonts.ibmPlexSans(
+                          fontSize: 12, color: AppColors.inkGhost),
                       prefixIcon: const Icon(Icons.search_rounded, size: 16),
                       suffixIcon: _examAttemptSearchCtrl.text.isNotEmpty
                           ? IconButton(
@@ -2582,16 +2690,19 @@ class _AssignmentDetailScreenState
                               },
                             )
                           : null,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
                       fillColor: AppColors.canvas,
                       filled: true,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(6),
-                        borderSide: const BorderSide(color: AppColors.rule, width: 1),
+                        borderSide:
+                            const BorderSide(color: AppColors.rule, width: 1),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(6),
-                        borderSide: const BorderSide(color: AppColors.rule, width: 1),
+                        borderSide:
+                            const BorderSide(color: AppColors.rule, width: 1),
                       ),
                     ),
                   ),
@@ -2600,7 +2711,8 @@ class _AssignmentDetailScreenState
               const SizedBox(width: 12),
               Text(
                 'Showing ${paginatedAttempts.length} of ${searchFilteredAttempts.length}',
-                style: GoogleFonts.inter(fontSize: 11, color: AppColors.inkSecondary),
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 11, color: AppColors.inkSecondary),
               ),
             ],
           ),
@@ -2610,7 +2722,7 @@ class _AssignmentDetailScreenState
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 'Live tracking unavailable: $_proctorError',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 12, color: AppColors.dangerRose),
               ),
             ),
@@ -2619,12 +2731,14 @@ class _AssignmentDetailScreenState
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
                 children: [
-                  const Icon(Icons.hourglass_empty_rounded, size: 16, color: AppColors.inkGhost),
+                  const Icon(Icons.hourglass_empty_rounded,
+                      size: 16, color: AppColors.inkGhost),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'No student sessions initiated yet. As students start, their live focus status and tab switches appear here.',
-                      style: GoogleFonts.inter(fontSize: 13, color: AppColors.inkSecondary),
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13, color: AppColors.inkSecondary),
                     ),
                   ),
                 ],
@@ -2635,7 +2749,8 @@ class _AssignmentDetailScreenState
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Text(
                 'No exam attempts match the active filter or search query.',
-                style: GoogleFonts.inter(fontSize: 13, color: AppColors.inkSecondary),
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 13, color: AppColors.inkSecondary),
               ),
             )
           else
@@ -2644,17 +2759,21 @@ class _AssignmentDetailScreenState
               runSpacing: 10,
               children: paginatedAttempts.map((att) {
                 final isFlagged = att['is_flagged'] == true;
-                final strikes = att['strike_count'] ?? att['tab_switch_count'] ?? 0;
+                final strikes =
+                    att['strike_count'] ?? att['tab_switch_count'] ?? 0;
                 final baseline = att['reviewed_strike_baseline'] ?? 0;
-                final activeStrikes = strikes > baseline ? strikes - baseline : 0;
+                final activeStrikes =
+                    strikes > baseline ? strikes - baseline : 0;
                 final biometric = att['biometric_status'] as String?;
                 final flagReason = att['flag_reason'] as String? ?? '';
                 final isOfflineOnly = flagReason.contains('[OFFLINE]');
                 final autoSubmitted = att['auto_submitted'] == true;
-                final status = att['status'] ?? (att['submitted_at'] != null ? 'submitted' : 'active');
+                final status = att['status'] ??
+                    (att['submitted_at'] != null ? 'submitted' : 'active');
                 final isLive = att['is_live'] == true;
                 final secondsSinceHb = att['seconds_since_heartbeat'];
-                final sName = att['student_name'] ?? 'Student #${att['student_id']}';
+                final sName =
+                    att['student_name'] ?? 'Student #${att['student_id']}';
                 final attemptNumber = att['attempt_number'] ?? 1;
                 final decision = att['decision'] as String?;
 
@@ -2671,25 +2790,34 @@ class _AssignmentDetailScreenState
                   statusColor = AppColors.successGreen;
                   statusIcon = Icons.check_circle_outline_rounded;
                 } else if (isLive || status == 'active') {
-                  statusBadgeText = secondsSinceHb != null ? 'Live (${secondsSinceHb}s)' : 'Live';
+                  statusBadgeText = secondsSinceHb != null
+                      ? 'Live (${secondsSinceHb}s)'
+                      : 'Live';
                   statusColor = AppColors.successGreen;
                   statusIcon = Icons.play_circle_outline_rounded;
                 } else {
-                  statusBadgeText = secondsSinceHb != null ? 'Offline (${secondsSinceHb}s)' : 'Offline';
+                  statusBadgeText = secondsSinceHb != null
+                      ? 'Offline (${secondsSinceHb}s)'
+                      : 'Offline';
                   statusColor = Colors.orange;
                   statusIcon = Icons.wifi_off_rounded;
                 }
 
                 return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: isFlagged
-                        ? (isOfflineOnly ? Colors.orange.shade50 : AppColorsLight.statusCriticalBg)
+                        ? (isOfflineOnly
+                            ? Colors.orange.shade50
+                            : AppColorsLight.statusCriticalBg)
                         : AppColors.canvas,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: isFlagged
-                          ? (isOfflineOnly ? Colors.orange.shade300 : AppColorsLight.statusCriticalBorder)
+                          ? (isOfflineOnly
+                              ? Colors.orange.shade300
+                              : AppColorsLight.statusCriticalBorder)
                           : AppColors.rule,
                       width: 1,
                     ),
@@ -2699,40 +2827,51 @@ class _AssignmentDetailScreenState
                     children: [
                       Icon(
                         isFlagged
-                            ? (isOfflineOnly ? Icons.wifi_off_rounded : Icons.warning_amber_rounded)
+                            ? (isOfflineOnly
+                                ? Icons.wifi_off_rounded
+                                : Icons.warning_amber_rounded)
                             : statusIcon,
                         size: 16,
                         color: isFlagged
-                            ? (isOfflineOnly ? Colors.orange.shade800 : AppColors.dangerRose)
+                            ? (isOfflineOnly
+                                ? Colors.orange.shade800
+                                : AppColors.dangerRose)
                             : statusColor,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         '$sName (#$attemptNumber)',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: isFlagged
-                              ? (isOfflineOnly ? Colors.orange.shade900 : AppColors.dangerRose)
+                              ? (isOfflineOnly
+                                  ? Colors.orange.shade900
+                                  : AppColors.dangerRose)
                               : AppColors.inkPrimary,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
                           color: isFlagged
-                              ? (isOfflineOnly ? Colors.orange.withOpacity(0.12) : AppColors.dangerRose.withOpacity(0.12))
+                              ? (isOfflineOnly
+                                  ? Colors.orange.withOpacity(0.12)
+                                  : AppColors.dangerRose.withOpacity(0.12))
                               : statusColor.withOpacity(0.12),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           '$statusBadgeText • $activeStrikes strikes${baseline > 0 ? ' (+$baseline base)' : ''}',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                             color: isFlagged
-                                ? (isOfflineOnly ? Colors.orange.shade900 : AppColors.dangerRose)
+                                ? (isOfflineOnly
+                                    ? Colors.orange.shade900
+                                    : AppColors.dangerRose)
                                 : statusColor,
                           ),
                         ),
@@ -2740,7 +2879,8 @@ class _AssignmentDetailScreenState
                       if (biometric != null && biometric.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 2),
                           decoration: BoxDecoration(
                             color: biometric == 'passed'
                                 ? AppColors.successGreen.withOpacity(0.1)
@@ -2749,10 +2889,12 @@ class _AssignmentDetailScreenState
                           ),
                           child: Text(
                             'BIO: ${biometric.toUpperCase()}',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
-                              color: biometric == 'passed' ? AppColors.successGreen : AppColors.inkSecondary,
+                              color: biometric == 'passed'
+                                  ? AppColors.successGreen
+                                  : AppColors.inkSecondary,
                             ),
                           ),
                         ),
@@ -2760,15 +2902,18 @@ class _AssignmentDetailScreenState
                       if (decision != null) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 2),
                           decoration: BoxDecoration(
                             color: AppColors.primaryIndigo.withOpacity(0.1),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.primaryIndigo.withOpacity(0.3)),
+                            border: Border.all(
+                                color:
+                                    AppColors.primaryIndigo.withOpacity(0.3)),
                           ),
                           child: Text(
                             decision.toUpperCase(),
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primaryIndigo,
@@ -2792,20 +2937,23 @@ class _AssignmentDetailScreenState
                           _manageExamAttemptDialog(matchedSub, att);
                         },
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
                             color: AppColors.surface,
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: AppColors.rule, width: 0.8),
+                            border:
+                                Border.all(color: AppColors.rule, width: 0.8),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.history_rounded, size: 12, color: AppColors.inkPrimary),
+                              const Icon(Icons.history_rounded,
+                                  size: 12, color: AppColors.inkPrimary),
                               const SizedBox(width: 4),
                               Text(
                                 'Audit & Decision',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.inkPrimary,
@@ -2833,7 +2981,8 @@ class _AssignmentDetailScreenState
                 ),
                 Text(
                   'Page $currentPage of $totalPages',
-                  style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 IconButton(
                   icon: const Icon(Icons.chevron_right_rounded, size: 20),
@@ -2849,7 +2998,8 @@ class _AssignmentDetailScreenState
     );
   }
 
-  Widget _buildProctorMetricChip(String label, String value, Color color, Color bg) {
+  Widget _buildProctorMetricChip(
+      String label, String value, Color color, Color bg) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -2862,12 +3012,16 @@ class _AssignmentDetailScreenState
         children: [
           Text(
             label,
-            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.inkSecondary),
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: AppColors.inkSecondary),
           ),
           const SizedBox(width: 6),
           Text(
             value,
-            style: GoogleFonts.jetBrainsMono(fontSize: 12, fontWeight: FontWeight.w700, color: color),
+            style: GoogleFonts.ibmPlexMono(
+                fontSize: 12, fontWeight: FontWeight.w700, color: color),
           ),
         ],
       ),
@@ -2891,7 +3045,7 @@ class _AssignmentDetailScreenState
         ),
         child: Text(
           label,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 11,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
             color: isSelected ? Colors.white : AppColors.inkSecondary,
@@ -2900,7 +3054,6 @@ class _AssignmentDetailScreenState
       ),
     );
   }
-
 
   Widget _buildAssessmentOverviewCard(Map<String, dynamic> a) {
     final descRaw = a['description']?.toString();
@@ -2911,7 +3064,9 @@ class _AssignmentDetailScreenState
         !descRaw.trim().startsWith('{') &&
         !descRaw.trim().startsWith('[');
 
-    if (instructions.isEmpty && structuredQuestions.isEmpty && !isRawPlaintext) {
+    if (instructions.isEmpty &&
+        structuredQuestions.isEmpty &&
+        !isRawPlaintext) {
       return const SizedBox.shrink();
     }
 
@@ -2934,7 +3089,7 @@ class _AssignmentDetailScreenState
               const SizedBox(width: 8),
               Text(
                 'Assessment Overview & Questions',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
@@ -2946,7 +3101,7 @@ class _AssignmentDetailScreenState
             const SizedBox(height: 10),
             Text(
               instructions,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 color: AppColors.textSecondary,
                 height: 1.5,
@@ -2956,7 +3111,7 @@ class _AssignmentDetailScreenState
             const SizedBox(height: 10),
             Text(
               descRaw.trim(),
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 color: AppColors.textSecondary,
                 height: 1.5,
@@ -2969,7 +3124,7 @@ class _AssignmentDetailScreenState
             const SizedBox(height: 14),
             Text(
               'Questions (${structuredQuestions.length}):',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
@@ -2983,7 +3138,8 @@ class _AssignmentDetailScreenState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
                       margin: const EdgeInsets.only(top: 2, right: 10),
                       decoration: BoxDecoration(
                         color: AppColors.primaryIndigo.withOpacity(0.1),
@@ -2991,7 +3147,7 @@ class _AssignmentDetailScreenState
                       ),
                       child: Text(
                         'Q${i + 1}',
-                        style: GoogleFonts.jetBrainsMono(
+                        style: GoogleFonts.ibmPlexMono(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: AppColors.primaryIndigo,
@@ -3007,7 +3163,7 @@ class _AssignmentDetailScreenState
                                     structuredQuestions[i]['text'] ??
                                     '')
                                 .toString(),
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary,
@@ -3019,7 +3175,7 @@ class _AssignmentDetailScreenState
                               padding: const EdgeInsets.only(top: 2),
                               child: Text(
                                 '[${structuredQuestions[i]['marks']} Marks]',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textMuted,
@@ -3083,7 +3239,7 @@ class _AssignmentDetailScreenState
               const SizedBox(height: 12),
               Text(
                 'Submissions Closed',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     color: AppColors.inkPrimary),
@@ -3094,7 +3250,7 @@ class _AssignmentDetailScreenState
                     ? 'This assignment has been closed for submissions by the instructor.'
                     : 'The submission deadline (${_formatSubmissionDate(deadlineRaw)}) has passed, and late submissions are not permitted.',
                 textAlign: TextAlign.center,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 14, color: AppColors.inkSecondary, height: 1.4),
               ),
             ],
@@ -3127,7 +3283,7 @@ class _AssignmentDetailScreenState
                     Expanded(
                       child: Text(
                         'Notice: Late submission policy is active (${_assignment?['late_penalty_per_day'] ?? 0}% penalty/day).',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: AppColors.inkPrimary),
@@ -3161,21 +3317,26 @@ class _AssignmentDetailScreenState
                 final targetType = (hasMcqQuestions || assignmentType == 'mcq')
                     ? 'mcq'
                     : (_assignment!['type'] ?? 'text');
-                context.push(
-                  examRoutePath(widget.courseId, widget.assignmentId),
-                  extra: examRouteExtra(
-                    title: _assignment!['title'] ?? 'Assessment',
-                    type: targetType,
-                    description: _assignment!['description'] as String?,
-                    maxMarks:
-                        (_assignment!['max_marks'] as num?)?.toDouble() ?? 100.0,
-                    timeLimitMinutes: timeLimitMinutes ?? (isQuiz ? 30 : 60),
-                    randomizeQuestions:
-                        _assignment!['randomize_questions'] as bool? ?? false,
-                    showResultsAfter:
-                        _assignment!['show_results_after'] as bool? ?? true,
-                  ),
-                ).then((_) => _loadSubmissions());
+                context
+                    .push(
+                      examRoutePath(widget.courseId, widget.assignmentId),
+                      extra: examRouteExtra(
+                        title: _assignment!['title'] ?? 'Assessment',
+                        type: targetType,
+                        description: _assignment!['description'] as String?,
+                        maxMarks:
+                            (_assignment!['max_marks'] as num?)?.toDouble() ??
+                                100.0,
+                        timeLimitMinutes:
+                            timeLimitMinutes ?? (isQuiz ? 30 : 60),
+                        randomizeQuestions:
+                            _assignment!['randomize_questions'] as bool? ??
+                                false,
+                        showResultsAfter:
+                            _assignment!['show_results_after'] as bool? ?? true,
+                      ),
+                    )
+                    .then((_) => _loadSubmissions());
               },
             ),
           ],
@@ -3188,7 +3349,7 @@ class _AssignmentDetailScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('My Submission',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 20,
                   fontWeight: FontWeight.w600,
                   color: AppColors.textPrimary)),
@@ -3216,7 +3377,8 @@ class _AssignmentDetailScreenState
                                 ? AppColors.successGreen
                                 : AppColors.accentAmber,
                           ),
-                          if (sub['retake_granted'] == true || sub['can_retake'] == true)
+                          if (sub['retake_granted'] == true ||
+                              sub['can_retake'] == true)
                             const ProfBadge(
                               label: 'Retake available',
                               color: AppColors.successGreen,
@@ -3230,30 +3392,34 @@ class _AssignmentDetailScreenState
                       ),
                       Text(
                         'Submitted ${_formatSubmissionDate(sub['submitted_at'])}',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 12, color: AppColors.textMuted),
                       ),
                     ],
                   ),
-                  if (sub['retake_granted'] == true || sub['can_retake'] == true) ...[
+                  if (sub['retake_granted'] == true ||
+                      sub['can_retake'] == true) ...[
                     const SizedBox(height: 12),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: AppColors.successGreen.withOpacity(0.08),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.successGreen.withOpacity(0.3)),
+                        border: Border.all(
+                            color: AppColors.successGreen.withOpacity(0.3)),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.refresh_rounded, size: 16, color: AppColors.successGreen),
+                              const Icon(Icons.refresh_rounded,
+                                  size: 16, color: AppColors.successGreen),
                               const SizedBox(width: 8),
                               Text(
                                 'Retake available: Your instructor has authorized a retake attempt.',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.successGreen,
@@ -3265,26 +3431,44 @@ class _AssignmentDetailScreenState
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppColors.successGreen,
                               foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
                             ),
                             onPressed: () {
-                              final targetType = (assignmentType == 'mcq' || isQuizOrExam || hasMcqQuestions)
+                              final targetType = (assignmentType == 'mcq' ||
+                                      isQuizOrExam ||
+                                      hasMcqQuestions)
                                   ? 'mcq'
                                   : (_assignment!['type'] ?? 'text');
-                              context.push(
-                                examRoutePath(widget.courseId, widget.assignmentId),
-                                extra: examRouteExtra(
-                                  title: _assignment!['title'] ?? 'Assessment',
-                                  type: targetType,
-                                  description: _assignment!['description'] as String?,
-                                  maxMarks: (_assignment!['max_marks'] as num?)?.toDouble() ?? 100.0,
-                                  timeLimitMinutes: timeLimitMinutes ?? 60,
-                                  randomizeQuestions: _assignment!['randomize_questions'] as bool? ?? false,
-                                  showResultsAfter: _assignment!['show_results_after'] as bool? ?? true,
-                                ),
-                              ).then((_) => _loadSubmissions());
+                              context
+                                  .push(
+                                    examRoutePath(
+                                        widget.courseId, widget.assignmentId),
+                                    extra: examRouteExtra(
+                                      title:
+                                          _assignment!['title'] ?? 'Assessment',
+                                      type: targetType,
+                                      description: _assignment!['description']
+                                          as String?,
+                                      maxMarks:
+                                          (_assignment!['max_marks'] as num?)
+                                                  ?.toDouble() ??
+                                              100.0,
+                                      timeLimitMinutes: timeLimitMinutes ?? 60,
+                                      randomizeQuestions:
+                                          _assignment!['randomize_questions']
+                                                  as bool? ??
+                                              false,
+                                      showResultsAfter:
+                                          _assignment!['show_results_after']
+                                                  as bool? ??
+                                              true,
+                                    ),
+                                  )
+                                  .then((_) => _loadSubmissions());
                             },
-                            child: const Text('Start Retake Attempt', style: TextStyle(fontSize: 12)),
+                            child: const Text('Start Retake Attempt',
+                                style: TextStyle(fontSize: 12)),
                           ),
                         ],
                       ),
@@ -3292,7 +3476,7 @@ class _AssignmentDetailScreenState
                   ],
                   const SizedBox(height: 16),
                   Text('Submitted Content:',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontWeight: FontWeight.w700,
                           fontSize: 13,
                           color: AppColors.inkSecondary)),
@@ -3319,7 +3503,7 @@ class _AssignmentDetailScreenState
                                         sub['file_name'] ??
                                             sub['content'] ??
                                             '',
-                                        style: GoogleFonts.inter(
+                                        style: GoogleFonts.ibmPlexSans(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
                                             color: AppColors.textPrimary)),
@@ -3338,11 +3522,11 @@ class _AssignmentDetailScreenState
                                     size: 16),
                                 label: const Text('Download Submitted File'),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF4F46E5),
+                                  backgroundColor: const Color(0xFF10B981),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 14, vertical: 8),
-                                  textStyle: GoogleFonts.inter(
+                                  textStyle: GoogleFonts.ibmPlexSans(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600),
                                 ),
@@ -3359,7 +3543,7 @@ class _AssignmentDetailScreenState
                                 ),
                                 child: Text(
                                   sub['content'] ?? '',
-                                  style: GoogleFonts.jetBrainsMono(
+                                  style: GoogleFonts.ibmPlexMono(
                                       fontSize: 12,
                                       color: AppColors.inkPrimary),
                                 ),
@@ -3369,12 +3553,14 @@ class _AssignmentDetailScreenState
                                   final mcqChoices = parseSubmittedMcqChoices(
                                       sub['content']?.toString(),
                                       _assignment?['description'] as String?);
-                                  if (mcqChoices != null && mcqChoices.isNotEmpty) {
-                                    return buildMcqSubmissionView(mcqChoices, isDark: false);
+                                  if (mcqChoices != null &&
+                                      mcqChoices.isNotEmpty) {
+                                    return buildMcqSubmissionView(mcqChoices,
+                                        isDark: false);
                                   }
                                   return SelectableText(
                                     sub['content'] ?? '',
-                                    style: GoogleFonts.outfit(
+                                    style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       color: AppColors.inkPrimary,
                                       height: 1.5,
@@ -3391,7 +3577,7 @@ class _AssignmentDetailScreenState
                     const SizedBox(height: 12),
                     Text(
                       'Instructor Feedback',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary),
@@ -3406,7 +3592,7 @@ class _AssignmentDetailScreenState
                       ),
                       child: Text(
                         sub['feedback'],
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 14,
                             color: AppColors.textSecondary,
                             height: 1.5,
@@ -3454,7 +3640,7 @@ class _AssignmentDetailScreenState
                           Expanded(
                             child: Text(
                               'Grades have been finalized by your instructor. Submissions are closed.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   color: AppColors.textMuted,
                                   fontWeight: FontWeight.w500),
@@ -3463,11 +3649,10 @@ class _AssignmentDetailScreenState
                         ],
                       ),
                     ),
-                    if (isGraded) ...[
-                      const SizedBox(height: 14),
-                      _buildStudentAppealSection(sub),
-                    ]
-                  else if (isSubmissionClosed)
+                  if (isGraded) ...[
+                    const SizedBox(height: 14),
+                    _buildStudentAppealSection(sub),
+                  ] else if (isSubmissionClosed)
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 10),
@@ -3485,7 +3670,7 @@ class _AssignmentDetailScreenState
                           Expanded(
                             child: Text(
                               'The deadline for this assignment has passed and submissions are closed.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   color: AppColors.dangerRose,
                                   fontWeight: FontWeight.w500),
@@ -3500,7 +3685,7 @@ class _AssignmentDetailScreenState
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Text(
                           'Late resubmission active: ${_assignment?['late_penalty_per_day'] ?? 0}% penalty per day applies.',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 12,
                               color: AppColors.accentAmber,
                               fontWeight: FontWeight.w600),
@@ -3557,7 +3742,7 @@ class _AssignmentDetailScreenState
                           Expanded(
                             child: Text(
                               'Notice: Late submission policy is active. Submissions after ${_formatSubmissionDate(deadlineRaw)} will incur a ${_assignment?['late_penalty_per_day'] ?? 0}% penalty per day up to ${_assignment?['max_penalty_cap'] ?? 100}%.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color: AppColors.inkPrimary),
@@ -3568,7 +3753,7 @@ class _AssignmentDetailScreenState
                     ),
                   if (assignmentType == 'file') ...[
                     Text('Upload PDF/ZIP Submission File',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textPrimary)),
@@ -3640,7 +3825,7 @@ class _AssignmentDetailScreenState
                             Text(
                               _selectedFileName ?? 'Click to choose file...',
                               textAlign: TextAlign.center,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: _selectedFileName != null
                                     ? FontWeight.w600
@@ -3696,7 +3881,7 @@ class _AssignmentDetailScreenState
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -3706,7 +3891,7 @@ class _AssignmentDetailScreenState
                     ),
                   ] else if (assignmentType == 'programming') ...[
                     Text('Paste Source Code Submission',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textPrimary)),
@@ -3761,7 +3946,7 @@ class _AssignmentDetailScreenState
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -3798,7 +3983,7 @@ class _AssignmentDetailScreenState
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text('Multiple Choice Assessment',
-                                  style: GoogleFonts.outfit(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.textPrimary)),
@@ -3814,7 +3999,7 @@ class _AssignmentDetailScreenState
                           const SizedBox(height: 8),
                           Text(
                             'Select your answers for all questions below. You can also switch to fullscreen exam mode for a distraction-free experience.',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 color: AppColors.textSecondary,
                                 height: 1.4),
@@ -3859,7 +4044,7 @@ class _AssignmentDetailScreenState
                                         ),
                                         child: Text(
                                           'Q${qIndex + 1}',
-                                          style: GoogleFonts.jetBrainsMono(
+                                          style: GoogleFonts.ibmPlexMono(
                                               fontWeight: FontWeight.w700,
                                               fontSize: 12,
                                               color: AppColors.primaryIndigo),
@@ -3870,7 +4055,7 @@ class _AssignmentDetailScreenState
                                         child: Text(
                                           question['question']?.toString() ??
                                               '',
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                               fontSize: 14,
                                               fontWeight: FontWeight.w600,
                                               color: AppColors.textPrimary),
@@ -3883,7 +4068,7 @@ class _AssignmentDetailScreenState
                                     options.length,
                                     (optIndex) => RadioListTile<int>(
                                       title: Text(options[optIndex],
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                               fontSize: 13,
                                               color: AppColors.textPrimary)),
                                       value: optIndex + 1,
@@ -3989,7 +4174,7 @@ class _AssignmentDetailScreenState
                                           }
                                         },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF4F46E5),
+                                    backgroundColor: const Color(0xFF10B981),
                                     foregroundColor: Colors.white,
                                     minimumSize:
                                         const Size(double.infinity, 48),
@@ -4062,7 +4247,7 @@ class _AssignmentDetailScreenState
                             children: [
                               Text(
                                 'Question & Answer Submission',
-                                style: GoogleFonts.outfit(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textPrimary,
@@ -4078,9 +4263,9 @@ class _AssignmentDetailScreenState
                                           title: _assignment!['title'] ??
                                               'Assessment',
                                           type: 'text',
-                                          description: _assignment![
-                                                  'description']
-                                              as String?,
+                                          description:
+                                              _assignment!['description']
+                                                  as String?,
                                           maxMarks: (_assignment!['max_marks']
                                                       as num?)
                                                   ?.toDouble() ??
@@ -4090,10 +4275,10 @@ class _AssignmentDetailScreenState
                                                       'randomize_questions']
                                                   as bool? ??
                                               false,
-                                          showResultsAfter: _assignment![
-                                                      'show_results_after']
-                                                  as bool? ??
-                                              true,
+                                          showResultsAfter:
+                                              _assignment!['show_results_after']
+                                                      as bool? ??
+                                                  true,
                                         ),
                                       )
                                       .then((_) => _loadSubmissions());
@@ -4112,7 +4297,7 @@ class _AssignmentDetailScreenState
                           const SizedBox(height: 6),
                           Text(
                             'Answer each question below, then click "Submit All Answers".',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13, color: AppColors.textSecondary),
                           ),
                           const SizedBox(height: 16),
@@ -4136,8 +4321,7 @@ class _AssignmentDetailScreenState
                                   border: Border.all(color: AppColors.border),
                                 ),
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
                                       mainAxisAlignment:
@@ -4145,7 +4329,7 @@ class _AssignmentDetailScreenState
                                       children: [
                                         Text(
                                           'Question ${i + 1} of ${structuredQuestions.length}',
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.primaryIndigo,
@@ -4154,7 +4338,7 @@ class _AssignmentDetailScreenState
                                         if (marks != null)
                                           Text(
                                             '$marks Marks',
-                                            style: GoogleFonts.inter(
+                                            style: GoogleFonts.ibmPlexSans(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
                                               color: AppColors.textMuted,
@@ -4165,7 +4349,7 @@ class _AssignmentDetailScreenState
                                     const SizedBox(height: 8),
                                     Text(
                                       qText,
-                                      style: GoogleFonts.outfit(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.textPrimary,
@@ -4200,13 +4384,12 @@ class _AssignmentDetailScreenState
                                               ['question'] ??
                                           structuredQuestions[i]['text'] ??
                                           'Question ${i + 1}';
-                                      final ans =
-                                          _getStructuredQuestionCtrl(i)
-                                              .text
-                                              .trim();
+                                      final ans = _getStructuredQuestionCtrl(i)
+                                          .text
+                                          .trim();
                                       if (ans.isNotEmpty) hasAnyAnswer = true;
-                                      buffer.writeln(
-                                          'Question ${i + 1}: $qText');
+                                      buffer
+                                          .writeln('Question ${i + 1}: $qText');
                                       buffer.writeln(ans);
                                       buffer.writeln();
                                     }
@@ -4219,8 +4402,7 @@ class _AssignmentDetailScreenState
                                       ));
                                       return;
                                     }
-                                    setState(
-                                        () => _submissionLoading = true);
+                                    setState(() => _submissionLoading = true);
                                     try {
                                       await CourseRepository().submitAssignment(
                                         widget.courseId,
@@ -4248,8 +4430,7 @@ class _AssignmentDetailScreenState
                                       if (mounted) {
                                         ScaffoldMessenger.of(context)
                                             .showSnackBar(SnackBar(
-                                          content:
-                                              Text(ErrorParser.parse(e)),
+                                          content: Text(ErrorParser.parse(e)),
                                           backgroundColor: Colors.red,
                                         ));
                                       }
@@ -4261,10 +4442,9 @@ class _AssignmentDetailScreenState
                                     }
                                   },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF4F46E5),
+                              backgroundColor: const Color(0xFF10B981),
                               foregroundColor: Colors.white,
-                              minimumSize:
-                                  const Size(double.infinity, 48),
+                              minimumSize: const Size(double.infinity, 48),
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(10)),
                             ),
@@ -4279,7 +4459,7 @@ class _AssignmentDetailScreenState
                     }),
                   ] else ...[
                     Text('Write Q&A Response Submission',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textPrimary)),
@@ -4329,7 +4509,7 @@ class _AssignmentDetailScreenState
                               }
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 48),
                         shape: RoundedRectangleBorder(
@@ -4445,7 +4625,7 @@ class _AssignmentDetailScreenState
               Expanded(
                 child: Text(
                   'AI Evaluation & Rubric Breakdown',
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AppColors.inkPrimary),
@@ -4474,7 +4654,7 @@ class _AssignmentDetailScreenState
                   Expanded(
                     child: Text(
                       'This automated assessment is flagged for instructor review: ${reviewReasons.join(", ")}',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           color: Colors.amber.shade900,
                           fontWeight: FontWeight.w500),
@@ -4486,7 +4666,7 @@ class _AssignmentDetailScreenState
           ],
           if (reasoning != null && reasoning.isNotEmpty) ...[
             Text('Pedagogical Rationale:',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                     color: AppColors.inkSecondary)),
@@ -4501,7 +4681,7 @@ class _AssignmentDetailScreenState
               ),
               child: Text(
                 reasoning,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 13, height: 1.45, color: AppColors.inkPrimary),
               ),
             ),
@@ -4509,7 +4689,7 @@ class _AssignmentDetailScreenState
           ],
           if (criteria.isNotEmpty) ...[
             Text('Rubric Criteria Performance:',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                     color: AppColors.inkSecondary)),
@@ -4560,7 +4740,7 @@ class _AssignmentDetailScreenState
                         Expanded(
                           child: Text(
                             cName,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.inkPrimary),
@@ -4574,7 +4754,7 @@ class _AssignmentDetailScreenState
                         const SizedBox(width: 8),
                         Text(
                           '${score.toStringAsFixed(1)} / ${max.toStringAsFixed(1)} pts',
-                          style: GoogleFonts.jetBrainsMono(
+                          style: GoogleFonts.ibmPlexMono(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.inkPrimary),
@@ -4595,7 +4775,7 @@ class _AssignmentDetailScreenState
                       const SizedBox(height: 8),
                       Text(
                         rationale,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             height: 1.4,
                             color: AppColors.inkSecondary),
@@ -4615,7 +4795,7 @@ class _AssignmentDetailScreenState
                         ),
                         child: Text(
                           '"$evidence"',
-                          style: GoogleFonts.jetBrainsMono(
+                          style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
                               fontStyle: FontStyle.italic,
                               color: AppColors.inkSecondary),
@@ -4645,12 +4825,14 @@ class _AssignmentDetailScreenState
         ),
         icon: const Icon(Icons.rate_review_outlined, size: 18),
         label: Text('Submit Grade Dispute / Appeal',
-            style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+            style: GoogleFonts.ibmPlexSans(
+                fontWeight: FontWeight.w600, fontSize: 13)),
         onPressed: () => _openSubmitAppealDialog(sub),
       );
     }
 
-    final status = _studentAppeal!['status']?.toString().toLowerCase() ?? 'pending';
+    final status =
+        _studentAppeal!['status']?.toString().toLowerCase() ?? 'pending';
     Color badgeColor;
     String statusTitle;
     IconData statusIcon;
@@ -4689,7 +4871,7 @@ class _AssignmentDetailScreenState
               Expanded(
                 child: Text(
                   statusTitle,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
                     color: badgeColor,
@@ -4705,16 +4887,24 @@ class _AssignmentDetailScreenState
           ),
           const SizedBox(height: 10),
           if (_studentAppeal!['challenged_criterion'] != null) ...[
-            Text('Challenged Criterion: ${_studentAppeal!['challenged_criterion']}',
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkPrimary)),
+            Text(
+                'Challenged Criterion: ${_studentAppeal!['challenged_criterion']}',
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkPrimary)),
             const SizedBox(height: 4),
           ],
           Text('Your Justification:',
-              style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSecondary)),
+              style: GoogleFonts.ibmPlexSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkSecondary)),
           const SizedBox(height: 2),
           Text(
             _studentAppeal!['justification'] ?? '',
-            style: GoogleFonts.inter(fontSize: 13, color: AppColors.inkPrimary, height: 1.4),
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 13, color: AppColors.inkPrimary, height: 1.4),
           ),
           if (_studentAppeal!['professor_feedback'] != null &&
               _studentAppeal!['professor_feedback'].toString().isNotEmpty) ...[
@@ -4722,11 +4912,18 @@ class _AssignmentDetailScreenState
             const Divider(),
             const SizedBox(height: 6),
             Text('Instructor Feedback:',
-                style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.inkSecondary)),
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSecondary)),
             const SizedBox(height: 2),
             Text(
               _studentAppeal!['professor_feedback'],
-              style: GoogleFonts.inter(fontSize: 13, fontStyle: FontStyle.italic, color: AppColors.inkPrimary, height: 1.4),
+              style: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                  color: AppColors.inkPrimary,
+                  height: 1.4),
             ),
           ],
         ],
@@ -4747,7 +4944,8 @@ class _AssignmentDetailScreenState
             children: [
               const Icon(Icons.gavel_rounded, color: AppColors.primaryIndigo),
               const SizedBox(width: 10),
-              Text('Submit Grade Dispute', style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+              Text('Submit Grade Dispute',
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
             ],
           ),
           content: ConstrainedBox(
@@ -4759,14 +4957,18 @@ class _AssignmentDetailScreenState
                 children: [
                   Text(
                     'If you believe the AI evaluation or assigned score was inconsistent with the rubric, submit your justification below for instructor review.',
-                    style: GoogleFonts.inter(fontSize: 13, color: AppColors.inkSecondary, height: 1.4),
+                    style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13,
+                        color: AppColors.inkSecondary,
+                        height: 1.4),
                   ),
                   const SizedBox(height: 16),
                   TextField(
                     controller: criterionCtrl,
                     decoration: const InputDecoration(
                       labelText: 'Challenged Criterion (Optional)',
-                      hintText: 'e.g. Critical Analysis, Efficiency & Complexity',
+                      hintText:
+                          'e.g. Critical Analysis, Efficiency & Complexity',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -4776,7 +4978,8 @@ class _AssignmentDetailScreenState
                     maxLines: 4,
                     decoration: const InputDecoration(
                       labelText: 'Student Justification *',
-                      hintText: 'Explain why your submission satisfies the rubric criteria...',
+                      hintText:
+                          'Explain why your submission satisfies the rubric criteria...',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -4791,7 +4994,11 @@ class _AssignmentDetailScreenState
             ),
             FilledButton.icon(
               icon: isSubmitting
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.send_rounded, size: 16),
               label: const Text('Submit Dispute'),
               onPressed: isSubmitting
@@ -4799,8 +5006,10 @@ class _AssignmentDetailScreenState
                   : () async {
                       final reason = justCtrl.text.trim();
                       if (reason.length < 5) {
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('Please enter at least 5 characters for your justification.'),
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(const SnackBar(
+                          content: Text(
+                              'Please enter at least 5 characters for your justification.'),
                           backgroundColor: Colors.red,
                         ));
                         return;
@@ -4809,20 +5018,26 @@ class _AssignmentDetailScreenState
                       try {
                         final res = await CourseRepository().submitGradeAppeal(
                           sub['id'] as int,
-                          challengedCriterion: criterionCtrl.text.trim().isNotEmpty ? criterionCtrl.text.trim() : null,
+                          challengedCriterion:
+                              criterionCtrl.text.trim().isNotEmpty
+                                  ? criterionCtrl.text.trim()
+                                  : null,
                           justification: reason,
                         );
                         if (!mounted) return;
                         Navigator.pop(ctx);
                         setState(() => _studentAppeal = res);
-                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                          content: Text('✓ Grade dispute submitted successfully for instructor review.'),
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(const SnackBar(
+                          content: Text(
+                              '✓ Grade dispute submitted successfully for instructor review.'),
                           backgroundColor: Color(0xFF10B981),
                         ));
                       } catch (e) {
                         setDlgState(() => isSubmitting = false);
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('Submission failed: ${ErrorParser.parse(e)}'),
+                          content: Text(
+                              'Submission failed: ${ErrorParser.parse(e)}'),
                           backgroundColor: Colors.red,
                         ));
                       }
@@ -4836,7 +5051,8 @@ class _AssignmentDetailScreenState
 
   void _openAppealsManagementDialog() async {
     try {
-      final list = await CourseRepository().getAssignmentAppeals(widget.assignmentId);
+      final list =
+          await CourseRepository().getAssignmentAppeals(widget.assignmentId);
       if (!mounted) return;
       setState(() => _assignmentAppeals = list);
     } catch (_) {}
@@ -4850,7 +5066,7 @@ class _AssignmentDetailScreenState
               const Icon(Icons.gavel_rounded, color: AppColors.primaryIndigo),
               const SizedBox(width: 10),
               Text('Grade Appeals Management (${_assignmentAppeals.length})',
-                  style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
             ],
           ),
           content: ConstrainedBox(
@@ -4862,12 +5078,17 @@ class _AssignmentDetailScreenState
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.check_circle_outline_rounded, size: 48, color: Color(0xFF10B981)),
+                          const Icon(Icons.check_circle_outline_rounded,
+                              size: 48, color: Color(0xFF10B981)),
                           const SizedBox(height: 12),
-                          Text('No Grade Appeals', style: GoogleFonts.outfit(fontSize: 18, fontWeight: FontWeight.w600)),
+                          Text('No Grade Appeals',
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 18, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 4),
-                          Text('No students have submitted disputes for this assignment.',
-                              style: GoogleFonts.inter(color: AppColors.inkSecondary)),
+                          Text(
+                              'No students have submitted disputes for this assignment.',
+                              style: GoogleFonts.ibmPlexSans(
+                                  color: AppColors.inkSecondary)),
                         ],
                       ),
                     ),
@@ -4878,7 +5099,8 @@ class _AssignmentDetailScreenState
                     separatorBuilder: (_, __) => const Divider(height: 24),
                     itemBuilder: (context, idx) {
                       final a = _assignmentAppeals[idx];
-                      final status = a['status']?.toString().toLowerCase() ?? 'pending';
+                      final status =
+                          a['status']?.toString().toLowerCase() ?? 'pending';
                       final isPending = status == 'pending';
 
                       return Container(
@@ -4886,7 +5108,10 @@ class _AssignmentDetailScreenState
                         decoration: BoxDecoration(
                           color: AppColors.bgSurface,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: isPending ? AppColors.accentAmber.withOpacity(0.4) : AppColors.border),
+                          border: Border.all(
+                              color: isPending
+                                  ? AppColors.accentAmber.withOpacity(0.4)
+                                  : AppColors.border),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -4898,55 +5123,91 @@ class _AssignmentDetailScreenState
                                   children: [
                                     CircleAvatar(
                                       radius: 16,
-                                      backgroundColor: AppColors.primaryIndigo.withOpacity(0.1),
+                                      backgroundColor: AppColors.primaryIndigo
+                                          .withOpacity(0.1),
                                       child: Text(
-                                        (a['student_name']?.toString() ?? 'S').substring(0, 1).toUpperCase(),
-                                        style: GoogleFonts.outfit(fontWeight: FontWeight.w700, color: AppColors.primaryIndigo),
+                                        (a['student_name']?.toString() ?? 'S')
+                                            .substring(0, 1)
+                                            .toUpperCase(),
+                                        style: GoogleFonts.ibmPlexSans(
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.primaryIndigo),
                                       ),
                                     ),
                                     const SizedBox(width: 10),
                                     Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(a['student_name'] ?? 'Student',
-                                            style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
+                                            style: GoogleFonts.ibmPlexSans(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14)),
                                         Text(a['student_email'] ?? '',
-                                            style: GoogleFonts.inter(fontSize: 11, color: AppColors.textMuted)),
+                                            style: GoogleFonts.ibmPlexSans(
+                                                fontSize: 11,
+                                                color: AppColors.textMuted)),
                                       ],
                                     ),
                                   ],
                                 ),
                                 ProfBadge(
                                   label: status.toUpperCase(),
-                                  color: isPending ? const Color(0xFFF59E0B) : (status == 'accepted' ? const Color(0xFF10B981) : const Color(0xFFEF4444)),
+                                  color: isPending
+                                      ? const Color(0xFFF59E0B)
+                                      : (status == 'accepted'
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFEF4444)),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 12),
                             if (a['challenged_criterion'] != null)
                               Text('Challenged: ${a['challenged_criterion']}',
-                                  style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 12, color: AppColors.primaryIndigo)),
+                                  style: GoogleFonts.ibmPlexSans(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12,
+                                      color: AppColors.primaryIndigo)),
                             const SizedBox(height: 4),
                             Text('Student Justification:',
-                                style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.inkSecondary)),
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkSecondary)),
                             Text('"${a['justification'] ?? ''}"',
-                                style: GoogleFonts.inter(fontSize: 13, fontStyle: FontStyle.italic, color: AppColors.inkPrimary)),
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 13,
+                                    fontStyle: FontStyle.italic,
+                                    color: AppColors.inkPrimary)),
                             const SizedBox(height: 8),
                             Row(
                               children: [
-                                Text('Current Score: ${a['current_score'] ?? 'None'} pts',
-                                    style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text(
+                                    'Current Score: ${a['current_score'] ?? 'None'} pts',
+                                    style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600)),
                                 if (a['adjusted_score'] != null) ...[
                                   const SizedBox(width: 12),
-                                  Text('→ Adjusted Score: ${a['adjusted_score']} pts',
-                                      style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w700, color: const Color(0xFF10B981))),
+                                  Text(
+                                      '→ Adjusted Score: ${a['adjusted_score']} pts',
+                                      style: GoogleFonts.ibmPlexSans(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF10B981))),
                                 ],
                               ],
                             ),
-                            if (a['professor_feedback'] != null && a['professor_feedback'].toString().isNotEmpty) ...[
+                            if (a['professor_feedback'] != null &&
+                                a['professor_feedback']
+                                    .toString()
+                                    .isNotEmpty) ...[
                               const SizedBox(height: 6),
-                              Text('Resolution Notes: ${a['professor_feedback']}',
-                                  style: GoogleFonts.inter(fontSize: 12, color: AppColors.inkSecondary)),
+                              Text(
+                                  'Resolution Notes: ${a['professor_feedback']}',
+                                  style: GoogleFonts.ibmPlexSans(
+                                      fontSize: 12,
+                                      color: AppColors.inkSecondary)),
                             ],
                             if (isPending) ...[
                               const SizedBox(height: 14),
@@ -4954,20 +5215,30 @@ class _AssignmentDetailScreenState
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
                                   TextButton.icon(
-                                    style: TextButton.styleFrom(foregroundColor: const Color(0xFFEF4444)),
-                                    icon: const Icon(Icons.close_rounded, size: 16),
+                                    style: TextButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFFEF4444)),
+                                    icon: const Icon(Icons.close_rounded,
+                                        size: 16),
                                     label: const Text('Reject Appeal'),
-                                    onPressed: () => _openResolveAppealDialog(a, accept: false, onDone: (updated) {
-                                      setModalState(() => _assignmentAppeals[idx] = updated);
+                                    onPressed: () => _openResolveAppealDialog(a,
+                                        accept: false, onDone: (updated) {
+                                      setModalState(() =>
+                                          _assignmentAppeals[idx] = updated);
                                     }),
                                   ),
                                   const SizedBox(width: 8),
                                   FilledButton.icon(
-                                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF10B981)),
-                                    icon: const Icon(Icons.check_rounded, size: 16),
+                                    style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            const Color(0xFF10B981)),
+                                    icon: const Icon(Icons.check_rounded,
+                                        size: 16),
                                     label: const Text('Adjust Grade'),
-                                    onPressed: () => _openResolveAppealDialog(a, accept: true, onDone: (updated) {
-                                      setModalState(() => _assignmentAppeals[idx] = updated);
+                                    onPressed: () => _openResolveAppealDialog(a,
+                                        accept: true, onDone: (updated) {
+                                      setModalState(() =>
+                                          _assignmentAppeals[idx] = updated);
                                       _loadSubmissions();
                                     }),
                                   ),
@@ -4991,17 +5262,21 @@ class _AssignmentDetailScreenState
     );
   }
 
-  void _openResolveAppealDialog(Map<String, dynamic> appeal, {required bool accept, required Function(Map<String, dynamic>) onDone}) {
-    final scoreCtrl = TextEditingController(text: appeal['current_score']?.toString() ?? '');
+  void _openResolveAppealDialog(Map<String, dynamic> appeal,
+      {required bool accept, required Function(Map<String, dynamic>) onDone}) {
+    final scoreCtrl =
+        TextEditingController(text: appeal['current_score']?.toString() ?? '');
     final notesCtrl = TextEditingController();
+    final maxMarks = (_assignment?['max_marks'] as num?)?.toDouble() ?? 100.0;
     bool isSaving = false;
+    String? scoreError;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
           title: Text(accept ? 'Accept & Adjust Grade' : 'Reject Grade Appeal',
-              style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: Column(
@@ -5011,10 +5286,16 @@ class _AssignmentDetailScreenState
                 if (accept) ...[
                   TextField(
                     controller: scoreCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setDlgState(
+                      () => scoreError = validateMark(scoreCtrl.text, maxMarks),
+                    ),
+                    decoration: InputDecoration(
                       labelText: 'New Final Score (Points)',
                       hintText: 'e.g. 85.0',
+                      helperText: 'Enter a mark from 0 to $maxMarks.',
+                      errorText: scoreError,
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -5024,8 +5305,12 @@ class _AssignmentDetailScreenState
                   controller: notesCtrl,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    labelText: accept ? 'Instructor Resolution Notes' : 'Rejection Reason *',
-                    hintText: accept ? 'e.g. Verified code memoization, awarded extra points.' : 'e.g. Solution does not address boundary conditions.',
+                    labelText: accept
+                        ? 'Instructor Resolution Notes'
+                        : 'Rejection Reason *',
+                    hintText: accept
+                        ? 'e.g. Verified code memoization, awarded extra points.'
+                        : 'e.g. Solution does not address boundary conditions.',
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -5039,35 +5324,53 @@ class _AssignmentDetailScreenState
             ),
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: accept ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                backgroundColor:
+                    accept ? const Color(0xFF10B981) : const Color(0xFFEF4444),
               ),
               onPressed: isSaving
                   ? null
                   : () async {
+                      if (accept) {
+                        final validationError =
+                            validateMark(scoreCtrl.text, maxMarks);
+                        if (validationError != null) {
+                          setDlgState(() => scoreError = validationError);
+                          return;
+                        }
+                      }
                       setDlgState(() => isSaving = true);
                       try {
-                        final double? newScore = accept ? double.tryParse(scoreCtrl.text.trim()) : null;
+                        final double? newScore = accept
+                            ? double.tryParse(scoreCtrl.text.trim())
+                            : null;
                         final res = await CourseRepository().resolveGradeAppeal(
                           appeal['id'] as int,
                           status: accept ? 'accepted' : 'rejected',
                           adjustedScore: newScore,
-                          professorFeedback: notesCtrl.text.trim().isNotEmpty ? notesCtrl.text.trim() : null,
+                          professorFeedback: notesCtrl.text.trim().isNotEmpty
+                              ? notesCtrl.text.trim()
+                              : null,
                         );
                         if (!mounted) return;
                         Navigator.pop(ctx);
                         final updated = Map<String, dynamic>.from(appeal);
                         updated['status'] = res['status'];
                         updated['adjusted_score'] = res['adjusted_score'];
-                        updated['professor_feedback'] = res['professor_feedback'];
+                        updated['professor_feedback'] =
+                            res['professor_feedback'];
                         onDone(updated);
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('✓ Appeal ${accept ? "accepted and grade updated" : "rejected"}.'),
-                          backgroundColor: accept ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                          content: Text(
+                              '✓ Appeal ${accept ? "accepted and grade updated" : "rejected"}.'),
+                          backgroundColor: accept
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFEF4444),
                         ));
                       } catch (e) {
                         setDlgState(() => isSaving = false);
                         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text('Action failed: ${ErrorParser.parse(e)}'),
+                          content:
+                              Text('Action failed: ${ErrorParser.parse(e)}'),
                           backgroundColor: Colors.red,
                         ));
                       }
@@ -5081,7 +5384,8 @@ class _AssignmentDetailScreenState
   }
 }
 
-Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices, {required bool isDark}) {
+Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices,
+    {required bool isDark}) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: choices.map((c) {
@@ -5092,10 +5396,10 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices, {required bool i
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
+          color: isDark ? const Color(0xFF12161E) : const Color(0xFFF7F8FB),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+            color: isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE),
           ),
         ),
         child: Column(
@@ -5104,17 +5408,18 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices, {required bool i
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4F46E5).withOpacity(0.12),
+                    color: const Color(0xFF10B981).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     'Question ${c.questionNumber}',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF4F46E5),
+                      color: const Color(0xFF10B981),
                     ),
                   ),
                 ),
@@ -5122,10 +5427,12 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices, {required bool i
                 Expanded(
                   child: Text(
                     c.questionPrompt,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A),
+                      color: isDark
+                          ? const Color(0xFFF1F4F9)
+                          : const Color(0xFF0A0C11),
                     ),
                   ),
                 ),
@@ -5137,14 +5444,17 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices, {required bool i
               decoration: BoxDecoration(
                 color: const Color(0xFF10B981).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFF10B981).withOpacity(0.3)),
+                border:
+                    Border.all(color: const Color(0xFF10B981).withOpacity(0.3)),
               ),
               child: Text(
                 optDisplay,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
+                  color: isDark
+                      ? const Color(0XFF34D399)
+                      : const Color(0XFF059669),
                 ),
               ),
             ),
@@ -5187,6 +5497,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
   String _manualScoreBeforeAi = '';
   String _initialScore = '';
   String _initialFeedback = '';
+  String? _scoreError;
   bool _savingCurrent = false;
 
   @override
@@ -5202,6 +5513,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     _feedbackCtrl.text = sub['feedback'] ?? '';
     _initialScore = _scoreCtrl.text;
     _initialFeedback = _feedbackCtrl.text;
+    _scoreError = null;
     _selectedLevels.clear();
     _aiSuggestedScore = null;
     _isAiAccepted = false;
@@ -5241,13 +5553,16 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
 
   Future<void> _onSaveCurrent() async {
     final score = double.tryParse(_scoreCtrl.text);
-    if (score == null && _scoreCtrl.text.trim().isNotEmpty) {
+    final validationError = validateMark(_scoreCtrl.text, widget.maxMarks);
+    if (validationError != null) {
+      setState(() => _scoreError = validationError);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Please enter a valid numeric score.'),
+        content: Text('Enter a valid mark within the assignment maximum.'),
         backgroundColor: AppColors.dangerRose,
       ));
       return;
     }
+    setState(() => _scoreError = null);
     final feedback = _feedbackCtrl.text.trim();
     final sub = widget.submissions[_currentIndex];
     final sid = sub['id'] as int;
@@ -5259,6 +5574,9 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
           sid,
           score,
           feedback.isEmpty ? null : feedback,
+          expectedGradedAt: DateTime.tryParse(
+            sub['graded_at']?.toString() ?? '',
+          ),
         );
       }
       final updated = Map<String, dynamic>.from(sub);
@@ -5357,12 +5675,9 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     }
   }
 
-
-
-
-
   Widget _buildStructuredSubmissionViewer(String content) {
-    final mcqChoices = parseSubmittedMcqChoices(content, widget.assignmentDescription);
+    final mcqChoices =
+        parseSubmittedMcqChoices(content, widget.assignmentDescription);
     if (mcqChoices != null && mcqChoices.isNotEmpty) {
       return buildMcqSubmissionView(mcqChoices, isDark: false);
     }
@@ -5377,7 +5692,8 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
         final qNum = m.group(1) ?? m.group(2) ?? '${i + 1}';
         final header = m.group(3)?.trim() ?? '';
         final start = m.end;
-        final end = (i + 1 < matches.length) ? matches[i + 1].start : content.length;
+        final end =
+            (i + 1 < matches.length) ? matches[i + 1].start : content.length;
         final body = content.substring(start, end).trim();
 
         cards.add(Container(
@@ -5394,22 +5710,23 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF4F46E5).withOpacity(0.1),
+                      color: const Color(0xFF10B981).withOpacity(0.1),
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text('Question $qNum',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFF4F46E5))),
+                            color: const Color(0xFF10B981))),
                   ),
                   if (header.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(header,
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColorsLight.inkPrimary)),
@@ -5421,7 +5738,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                 const SizedBox(height: 8),
                 SelectableText(
                   body,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 14,
                       color: AppColorsLight.inkPrimary,
                       height: 1.5),
@@ -5431,14 +5748,13 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
           ),
         ));
       }
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
+      return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
     }
     return SelectableText(
       content,
-      style: GoogleFonts.inter(
-          fontSize: 15,
-          color: AppColorsLight.inkPrimary,
-          height: 1.5),
+      style: GoogleFonts.ibmPlexSans(
+          fontSize: 15, color: AppColorsLight.inkPrimary, height: 1.5),
     );
   }
 
@@ -5470,7 +5786,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                   ),
                   child: Text(
                     '${i + 1}',
-                    style: GoogleFonts.jetBrainsMono(
+                    style: GoogleFonts.ibmPlexMono(
                         fontSize: 11, color: AppColors.textMuted),
                   ),
                 ),
@@ -5480,7 +5796,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Text(
                       lines[i],
-                      style: GoogleFonts.jetBrainsMono(
+                      style: GoogleFonts.ibmPlexMono(
                           fontSize: 12, color: AppColors.inkPrimary),
                     ),
                   ),
@@ -5589,7 +5905,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Submitted Work Preview',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
@@ -5607,10 +5923,10 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                             ? Column(
                                 children: [
                                   const Icon(Icons.insert_drive_file,
-                                      size: 56, color: Color(0xFF4F46E5)),
+                                      size: 56, color: Color(0xFF10B981)),
                                   const SizedBox(height: 12),
                                   Text(sub['content'] ?? '',
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w600,
                                           color: AppColorsLight.inkPrimary)),
@@ -5627,13 +5943,14 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                         const Text('Download Submission File'),
                                     style: ElevatedButton.styleFrom(
                                         backgroundColor:
-                                            const Color(0xFF4F46E5)),
+                                            const Color(0xFF10B981)),
                                   ),
                                 ],
                               )
                             : sub['submission_type'] == 'programming'
                                 ? _buildCodeViewer(sub['content'] ?? '')
-                                : _buildStructuredSubmissionViewer(sub['content'] ?? ''),
+                                : _buildStructuredSubmissionViewer(
+                                    sub['content'] ?? ''),
                       ),
                     ],
                   ),
@@ -5645,7 +5962,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Grade & Feedback Card',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
@@ -5661,7 +5978,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text('Rubric Grading Checklist',
-                                  style: GoogleFonts.outfit(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.textPrimary)),
@@ -5679,7 +5996,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text('$critName ($weight%)',
-                                            style: GoogleFonts.inter(
+                                            style: GoogleFonts.ibmPlexSans(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700)),
                                         const SizedBox(height: 8),
@@ -5722,10 +6039,14 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                                     calculatedTotal +=
                                                         matchWeight * factor;
                                                   });
-                                                  final scaledTotal = (calculatedTotal * (widget.maxMarks / 100.0)).clamp(0.0, widget.maxMarks);
-                                                  _scoreCtrl.text =
-                                                      scaledTotal
-                                                          .toStringAsFixed(1);
+                                                  final scaledTotal =
+                                                      (calculatedTotal *
+                                                              (widget.maxMarks /
+                                                                  100.0))
+                                                          .clamp(0.0,
+                                                              widget.maxMarks);
+                                                  _scoreCtrl.text = scaledTotal
+                                                      .toStringAsFixed(1);
                                                 });
                                               },
                                             );
@@ -5869,14 +6190,16 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
-                                  style: GoogleFonts.jetBrainsMono(
+                                  style: GoogleFonts.ibmPlexMono(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.inkPrimary,
                                   ),
                                   decoration: InputDecoration(
                                     hintText: '0.0',
-                                    hintStyle: GoogleFonts.jetBrainsMono(
+                                    helperText: 'Maximum: ${widget.maxMarks}',
+                                    errorText: _scoreError,
+                                    hintStyle: GoogleFonts.ibmPlexMono(
                                         color: AppColors.inkGhost),
                                     border: InputBorder.none,
                                     enabledBorder: InputBorder.none,
@@ -5885,11 +6208,17 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                     contentPadding: const EdgeInsets.symmetric(
                                         vertical: 10),
                                   ),
+                                  onChanged: (_) => setState(() {
+                                    _scoreError = validateMark(
+                                      _scoreCtrl.text,
+                                      widget.maxMarks,
+                                    );
+                                  }),
                                 ),
                               ),
                               Text(
-                                '/ 100',
-                                style: GoogleFonts.jetBrainsMono(
+                                '/ ${widget.maxMarks}',
+                                style: GoogleFonts.ibmPlexMono(
                                   fontSize: 13,
                                   color: AppColors.inkSecondary,
                                 ),

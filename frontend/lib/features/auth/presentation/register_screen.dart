@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../data/auth_repository.dart';
@@ -59,13 +58,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
     final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final inkPrimary = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
-    final inkSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final ruleColor =
+        isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
+    final inkPrimary =
+        isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
+    final inkSecondary =
+        isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -90,16 +91,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         Positioned(
                           top: 24,
                           right: 24,
-                          child: _buildThemeToggle(isDark),
+                          child: const SizedBox.shrink(),
                         ),
                         Center(
                           child: SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 48, vertical: 48),
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 440),
                               child: _done
                                   ? _buildSuccess(inkPrimary, inkSecondary)
-                                  : _buildForm(isDark, inkPrimary, inkSecondary, ruleColor),
+                                  : _buildForm(isDark, inkPrimary, inkSecondary,
+                                      ruleColor),
                             ),
                           ),
                         ),
@@ -116,11 +119,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               Positioned(
                 top: 16,
                 right: 16,
-                child: _buildThemeToggle(isDark),
+                child: const SizedBox.shrink(),
               ),
               Center(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 440),
                     child: Container(
@@ -130,16 +134,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         border: Border.all(color: ruleColor),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                            color:
+                                Colors.black.withOpacity(isDark ? 0.3 : 0.05),
                             blurRadius: 20,
                             offset: const Offset(0, 6),
                           ),
                         ],
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 28, vertical: 32),
                       child: _done
                           ? _buildSuccess(inkPrimary, inkSecondary)
-                          : _buildForm(isDark, inkPrimary, inkSecondary, ruleColor),
+                          : _buildForm(
+                              isDark, inkPrimary, inkSecondary, ruleColor),
                     ),
                   ),
                 ),
@@ -151,55 +158,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     );
   }
 
-  Widget _buildThemeToggle(bool isDark) {
-    return InkWell(
-      onTap: () => ref.read(themeStateProvider.notifier).toggleThemeMode(),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              size: 15,
-              color: isDark ? const Color(0xFFFBBF24) : const Color(0xFF4F46E5),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              isDark ? 'Light Mode' : 'Dark Mode',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white : const Color(0xFF334155),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildShowcasePanel() {
     return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF090D16),
-            Color(0xFF0F172A),
-            Color(0xFF1E1B4B),
-          ],
-        ),
-      ),
+      color: AppColors.canvas,
       padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 48),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,19 +173,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 height: 44,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF4F46E5), Color(0xFF0D9488)],
+                    colors: [Color(0xFF10B981), Color(0xFF10B981)],
                   ),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.school_rounded, color: Colors.white, size: 24),
+                child: const Icon(Icons.school_rounded,
+                    color: AppColors.inkPrimary, size: 24),
               ),
               const SizedBox(width: 14),
               Text(
                 'ProfessorOS',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: Colors.white,
+                  color: AppColors.inkPrimary,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -235,19 +197,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             children: [
               Text(
                 'Institutional\nAccount Registration.',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 34,
                   fontWeight: FontWeight.w800,
-                  color: Colors.white,
+                  color: AppColors.inkPrimary,
                   height: 1.15,
                 ),
               ),
               const SizedBox(height: 14),
               Text(
                 'Join your university\'s academic assessment network. Roles are verified by faculty administrators before exam and grading permissions are provisioned.',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
-                  color: const Color(0xFF94A3B8),
+                  color: AppColors.inkSecondary,
                   height: 1.6,
                 ),
               ),
@@ -255,10 +217,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ),
           Text(
             'Shifa Tameer-e-Millat University • Department of Computing',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 11.5,
               fontWeight: FontWeight.w500,
-              color: const Color(0xFF64748B),
+              color: AppColors.inkGhost,
             ),
           ),
         ],
@@ -289,7 +251,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         const SizedBox(height: 20),
         Text(
           'Registration Submitted',
-          style: GoogleFonts.outfit(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 24,
             fontWeight: FontWeight.w700,
             color: inkPrimary,
@@ -299,7 +261,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         const SizedBox(height: 10),
         Text(
           'Your $_role account request has been recorded.\nAn administrator will review and approve your credentials before sign in.',
-          style: GoogleFonts.inter(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: inkSecondary,
             height: 1.5,
@@ -310,10 +272,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ElevatedButton(
           onPressed: () => context.go('/auth/login'),
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF4F46E5),
+            backgroundColor: const Color(0xFF10B981),
             foregroundColor: Colors.white,
             minimumSize: const Size(double.infinity, 48),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           ),
           child: const Text('Return to Sign In'),
         ),
@@ -350,7 +313,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         children: [
           Text(
             'Create Account',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 28,
               fontWeight: FontWeight.w700,
               color: inkPrimary,
@@ -360,7 +323,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           const SizedBox(height: 6),
           Text(
             'Sign up with your university email address.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13.5,
               color: inkSecondary,
             ),
@@ -379,12 +342,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline_rounded, size: 16, color: AppColors.feedbackRed),
+                  const Icon(Icons.error_outline_rounded,
+                      size: 16, color: AppColors.feedbackRed),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _error!,
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.feedbackRed,
@@ -400,7 +364,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           // Full Name
           Text(
             'Full Name',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: inkPrimary,
@@ -413,21 +377,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 ? 'Enter your full name'
                 : null,
             textInputAction: TextInputAction.next,
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
             decoration: InputDecoration(
               hintText: 'e.g. Dr. Muhammad Tariq',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              prefixIcon: Icon(Icons.person_outline_rounded, size: 18, color: inkSecondary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              hintStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+              prefixIcon: Icon(Icons.person_outline_rounded,
+                  size: 18, color: inkSecondary),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              fillColor:
+                  isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: ruleColor),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+                borderSide:
+                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
               ),
             ),
           ),
@@ -436,7 +405,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           // Email
           Text(
             'Institutional Email',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: inkPrimary,
@@ -448,21 +417,26 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             validator: Validators.email,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
             decoration: InputDecoration(
               hintText: 'name@university.edu.pk',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              prefixIcon: Icon(Icons.alternate_email_rounded, size: 18, color: inkSecondary),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              hintStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+              prefixIcon: Icon(Icons.alternate_email_rounded,
+                  size: 18, color: inkSecondary),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              fillColor:
+                  isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: ruleColor),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+                borderSide:
+                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
               ),
             ),
           ),
@@ -471,7 +445,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           // Role selection
           Text(
             'Academic Role',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: inkPrimary,
@@ -495,12 +469,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: BoxDecoration(
                           color: _role == r.$1
-                              ? const Color(0xFF4F46E5).withOpacity(0.12)
-                              : (isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC)),
+                              ? const Color(0xFF10B981).withOpacity(0.12)
+                              : (isDark
+                                  ? const Color(0xFF0B0E14)
+                                  : const Color(0xFFF7F8FB)),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: _role == r.$1
-                                ? const Color(0xFF4F46E5)
+                                ? const Color(0xFF10B981)
                                 : ruleColor,
                             width: _role == r.$1 ? 1.5 : 1,
                           ),
@@ -511,17 +487,19 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                               r.$3,
                               size: 18,
                               color: _role == r.$1
-                                  ? const Color(0xFF4F46E5)
+                                  ? const Color(0xFF10B981)
                                   : inkSecondary,
                             ),
                             const SizedBox(height: 4),
                             Text(
                               r.$2,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12,
-                                fontWeight: _role == r.$1 ? FontWeight.w600 : FontWeight.w500,
+                                fontWeight: _role == r.$1
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                                 color: _role == r.$1
-                                    ? const Color(0xFF4F46E5)
+                                    ? const Color(0xFF10B981)
                                     : inkPrimary,
                               ),
                             ),
@@ -538,7 +516,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           // Password
           Text(
             'Password',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: inkPrimary,
@@ -554,29 +532,36 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               if (!_loading) _submit();
             },
             onChanged: (_) => setState(() {}),
-            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
             decoration: InputDecoration(
               hintText: '••••••••',
-              hintStyle: GoogleFonts.inter(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: inkSecondary),
+              hintStyle: GoogleFonts.ibmPlexSans(
+                  fontSize: 13, color: inkSecondary.withOpacity(0.5)),
+              prefixIcon: Icon(Icons.lock_outline_rounded,
+                  size: 18, color: inkSecondary),
               suffixIcon: IconButton(
                 icon: Icon(
-                  _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  _obscure
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                   size: 18,
                   color: inkSecondary,
                 ),
                 onPressed: () => setState(() => _obscure = !_obscure),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
               filled: true,
-              fillColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+              fillColor:
+                  isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide(color: ruleColor),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+                borderSide:
+                    const BorderSide(color: Color(0xFF10B981), width: 1.5),
               ),
             ),
           ),
@@ -594,7 +579,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       borderRadius: BorderRadius.circular(2),
                       color: i < _strength
                           ? strengthColors[_strength]
-                          : (isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+                          : (isDark
+                              ? const Color(0xFF232935)
+                              : const Color(0xFFE4E7EE)),
                     ),
                   ),
                 ),
@@ -603,7 +590,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             const SizedBox(height: 4),
             Text(
               _strength > 0 ? strengthLabels[_strength] : '',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 11,
                 color: strengthColors[_strength.clamp(0, 4)],
                 fontWeight: FontWeight.w600,
@@ -618,18 +605,22 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: ElevatedButton(
               onPressed: _loading ? null : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
+                backgroundColor: const Color(0xFF10B981),
                 foregroundColor: Colors.white,
                 elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
               ),
               child: _loading
                   ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2),
                     )
-                  : const Text('Create Account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  : const Text('Create Account',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             ),
           ),
           const SizedBox(height: 24),
@@ -638,10 +629,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Already have an account? ', style: GoogleFonts.inter(fontSize: 13.5, color: inkSecondary)),
+                Text('Already have an account? ',
+                    style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13.5, color: inkSecondary)),
                 GestureDetector(
                   onTap: () => context.go('/auth/login'),
-                  child: Text('Sign in', style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600, color: const Color(0xFF4F46E5))),
+                  child: Text('Sign in',
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF10B981))),
                 ),
               ],
             ),

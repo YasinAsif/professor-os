@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../core/utils/avatar_helper.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_badge.dart';
@@ -32,8 +31,7 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
   @override
   Widget build(BuildContext context) {
     final pendingAsync = ref.watch(pendingUsersProvider);
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
     final textMuted = isDark ? AppColors.inkGhost : AppColorsLight.inkGhost;
@@ -61,13 +59,13 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Pending Signup Approvals',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                             color: textPrimary)),
                     Text(
                         'Professor and TA signups require your approval before they can access the system.',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 13, color: textMuted)),
                   ],
                 ),
@@ -89,7 +87,7 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
                   child: CircularProgressIndicator(color: AppColors.signal)),
               error: (err, _) => Center(
                 child: Text('Error: $err',
-                    style: GoogleFonts.inter(color: AppColors.dangerRose)),
+                    style: GoogleFonts.ibmPlexSans(color: AppColors.dangerRose)),
               ),
               data: (users) {
                 if (users.isEmpty) {
@@ -155,16 +153,16 @@ class _PendingApprovalsTabState extends ConsumerState<PendingApprovalsTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Reject $name?',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
         content: Text(
             'This will permanently remove their registration. They will need to sign up again.',
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 14, color: AppColors.textSecondary)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
             child: Text('Cancel',
-                style: GoogleFonts.inter(color: AppColors.textSecondary)),
+                style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -214,8 +212,7 @@ class _PendingUserCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
     final textMuted = isDark ? AppColors.inkGhost : AppColorsLight.inkGhost;
@@ -247,7 +244,7 @@ class _PendingUserCard extends ConsumerWidget {
                     backgroundColor: AvatarHelper.colorFor(name),
                     child: Text(
                       AvatarHelper.initialsFor(name),
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           color: Colors.white),
@@ -259,10 +256,10 @@ class _PendingUserCard extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(name,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 15, fontWeight: FontWeight.w600, color: textPrimary)),
                         Text(email,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13, color: textSecondary)),
                       ],
                     ),
@@ -280,7 +277,7 @@ class _PendingUserCard extends ConsumerWidget {
                       size: 14, color: textMuted),
                   const SizedBox(width: 6),
                   Text('Registered: $formattedDate',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12, color: textMuted)),
                   const Spacer(),
                   if (!compact) ...[
@@ -290,7 +287,7 @@ class _PendingUserCard extends ConsumerWidget {
                           size: 16, color: AppColors.dangerRose),
                       label: Text('Reject',
                           style:
-                              GoogleFonts.inter(color: AppColors.dangerRose)),
+                              GoogleFonts.ibmPlexSans(color: AppColors.dangerRose)),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: AppColors.dangerRose),
                         padding: const EdgeInsets.symmetric(
@@ -329,7 +326,7 @@ class _PendingUserCard extends ConsumerWidget {
                             size: 16, color: AppColors.dangerRose),
                         label: Text('Reject',
                             style:
-                                GoogleFonts.inter(color: AppColors.dangerRose)),
+                                GoogleFonts.ibmPlexSans(color: AppColors.dangerRose)),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: AppColors.dangerRose),
                         ),
@@ -363,3 +360,4 @@ class _PendingUserCard extends ConsumerWidget {
     );
   }
 }
+

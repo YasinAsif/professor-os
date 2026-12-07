@@ -44,7 +44,7 @@ class ProfErrorState extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               title,
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary,
@@ -56,7 +56,7 @@ class ProfErrorState extends StatelessWidget {
               child: Text(
                 message,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 13,
                   color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary,
                 ),
@@ -77,3 +77,4 @@ class ProfErrorState extends StatelessWidget {
     );
   }
 }
+

@@ -2,9 +2,40 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:html' as html;
-import 'dart:js_util' as js_util;
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 typedef VoidCallback = void Function();
+
+/// Defensive wrapper for browser APIs which are not available everywhere.
+// ignore: non_constant_identifier_names
+final js_util = _JsInteropCompat();
+
+class _JsInteropCompat {
+  JSObject _object(Object target) => target as JSObject;
+
+  bool hasProperty(Object target, String name) => _object(target).has(name);
+
+  Object? getProperty(Object target, String name) =>
+      _object(target)[name]?.dartify();
+
+  JSAny? callMethod(Object target, String name, List<Object?> arguments) =>
+      _object(
+        target,
+      ).callMethodVarArgs<JSAny?>(name.toJS, arguments.map(_toJsAny).toList());
+
+  Future<Object?> promiseToFuture(Object? promise) =>
+      (promise as JSPromise<JSAny?>).toDart.then((value) => value?.dartify());
+
+  JSAny? _toJsAny(Object? value) {
+    if (value == null) return null;
+    if (value is String) return value.toJS;
+    if (value is num) return value.toJS;
+    if (value is bool) return value.toJS;
+    if (value is List<String>) return value.jsify();
+    throw ArgumentError.value(value, 'value', 'Unsupported JS argument');
+  }
+}
 
 html.EventListener? _visibilityHandler;
 html.EventListener? _blurHandler;
@@ -49,7 +80,10 @@ bool isBrowserFullscreenSupported() {
   try {
     return html.document.fullscreenEnabled == true;
   } catch (e) {
-    developer.log('Error querying document.fullscreenEnabled: $e', name: 'ProctoringWeb');
+    developer.log(
+      'Error querying document.fullscreenEnabled: $e',
+      name: 'ProctoringWeb',
+    );
     return false;
   }
 }
@@ -74,7 +108,10 @@ Future<bool> requestBrowserFullscreen() async {
     }
     return isFullscreen;
   } catch (e) {
-    developer.log('requestBrowserFullscreen rejected/failed: $e', name: 'ProctoringWeb');
+    developer.log(
+      'requestBrowserFullscreen rejected/failed: $e',
+      name: 'ProctoringWeb',
+    );
     return false;
   }
 }
@@ -102,21 +139,30 @@ Future<void> lockBrowserKeyboard() async {
         try {
           // Calling lock without arguments locks all keys captured by user agent
           await js_util.promiseToFuture(
-            js_util.callMethod(keyboard, 'lock', [])
+            js_util.callMethod(keyboard, 'lock', []),
           );
-          developer.log('Full keyboard lock engaged successfully.', name: 'ProctoringWeb');
+          developer.log(
+            'Full keyboard lock engaged successfully.',
+            name: 'ProctoringWeb',
+          );
           return;
         } catch (_) {
           // Fallback to explicit list of system keys
           await js_util.promiseToFuture(
-            js_util.callMethod(keyboard, 'lock', [_kProctoredLockKeys])
+            js_util.callMethod(keyboard, 'lock', [_kProctoredLockKeys]),
           );
-          developer.log('Key-targeted keyboard lock engaged successfully.', name: 'ProctoringWeb');
+          developer.log(
+            'Key-targeted keyboard lock engaged successfully.',
+            name: 'ProctoringWeb',
+          );
         }
       }
     }
   } catch (e) {
-    developer.log('navigator.keyboard.lock unsupported or denied: $e', name: 'ProctoringWeb');
+    developer.log(
+      'navigator.keyboard.lock unsupported or denied: $e',
+      name: 'ProctoringWeb',
+    );
   }
 }
 
@@ -145,14 +191,20 @@ Future<int> checkConnectedScreensCount() async {
     if (js_util.hasProperty(html.window, 'getScreenDetails')) {
       final promise = js_util.callMethod(html.window, 'getScreenDetails', []);
       final screenDetails = await js_util.promiseToFuture(promise);
-      if (screenDetails != null && js_util.hasProperty(screenDetails, 'screens')) {
+      if (screenDetails != null &&
+          js_util.hasProperty(screenDetails, 'screens')) {
         final screens = js_util.getProperty(screenDetails, 'screens');
-        final length = js_util.getProperty(screens, 'length') as int? ?? 1;
-        return length;
+        if (screens != null) {
+          final length = js_util.getProperty(screens, 'length') as int? ?? 1;
+          return length;
+        }
       }
     }
   } catch (e) {
-    developer.log('ScreenDetails API unavailable or permission denied: $e', name: 'ProctoringWeb');
+    developer.log(
+      'ScreenDetails API unavailable or permission denied: $e',
+      name: 'ProctoringWeb',
+    );
   }
   return 1;
 }
@@ -212,7 +264,12 @@ void attachWebProctorListeners({
     final code = event.code ?? '';
     final isAlt = event.altKey;
     final isCtrl = event.ctrlKey;
-    final isMeta = event.metaKey || key == 'Meta' || key == 'OS' || code.startsWith('Meta') || code.startsWith('OS');
+    final isMeta =
+        event.metaKey ||
+        key == 'Meta' ||
+        key == 'OS' ||
+        code.startsWith('Meta') ||
+        code.startsWith('OS');
 
     bool shouldBlock = false;
     String? reason;
@@ -228,12 +285,21 @@ void attachWebProctorListeners({
       reason = 'Context menu key';
     }
     // 3. Alt combinations (Alt+Tab, Alt+F4, Alt+Left/Right navigation, Alt+Esc)
-    else if (isAlt && (key == 'Tab' || key == 'F4' || key == 'Escape' || code.startsWith('Arrow') || code.startsWith('Alt'))) {
+    else if (isAlt &&
+        (key == 'Tab' ||
+            key == 'F4' ||
+            key == 'Escape' ||
+            code.startsWith('Arrow') ||
+            code.startsWith('Alt'))) {
       shouldBlock = true;
       reason = 'Alt combination shortcut';
     }
     // 4. Function keys (F5 reload, F11 fullscreen bypass, F12 devtools, F1 help, F3 search)
-    else if (key == 'F5' || key == 'F11' || key == 'F12' || key == 'F1' || key == 'F3') {
+    else if (key == 'F5' ||
+        key == 'F11' ||
+        key == 'F12' ||
+        key == 'F1' ||
+        key == 'F3') {
       shouldBlock = true;
       reason = '$key key';
     }
@@ -243,12 +309,22 @@ void attachWebProctorListeners({
       reason = 'Escape key';
     }
     // 6. Browser navigation/tab shortcuts
-    else if ((isCtrl || isMeta) && (code == 'KeyW' || code == 'KeyT' || code == 'KeyN' || code == 'KeyR' || code == 'KeyU' || code == 'KeyP' || code == 'KeyH' || code == 'KeyJ')) {
+    else if ((isCtrl || isMeta) &&
+        (code == 'KeyW' ||
+            code == 'KeyT' ||
+            code == 'KeyN' ||
+            code == 'KeyR' ||
+            code == 'KeyU' ||
+            code == 'KeyP' ||
+            code == 'KeyH' ||
+            code == 'KeyJ')) {
       shouldBlock = true;
       reason = 'Browser action shortcut';
     }
     // 7. Developer tools shortcuts
-    else if ((isCtrl || isMeta) && event.shiftKey && (code == 'KeyI' || code == 'KeyJ' || code == 'KeyC')) {
+    else if ((isCtrl || isMeta) &&
+        event.shiftKey &&
+        (code == 'KeyI' || code == 'KeyJ' || code == 'KeyC')) {
       shouldBlock = true;
       reason = 'Developer tools shortcut';
     }
@@ -349,7 +425,11 @@ void detachWebVisibilityListener() {
 }
 
 /// Trigger a client-side file download via HTML Blob and invisible AnchorElement.
-void triggerBrowserDownload(String content, String filename, {String mimeType = 'text/csv;charset=utf-8'}) {
+void triggerBrowserDownload(
+  String content,
+  String filename, {
+  String mimeType = 'text/csv;charset=utf-8',
+}) {
   try {
     final blob = html.Blob([content], mimeType);
     final url = html.Url.createObjectUrlFromBlob(blob);

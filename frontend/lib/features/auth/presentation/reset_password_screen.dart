@@ -160,7 +160,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                           const SizedBox(height: 16),
                           Text(
                             'Create New Password',
-                            style: GoogleFonts.outfit(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 26,
                               fontWeight: FontWeight.w700,
                               color: inkPrimary,
@@ -171,7 +171,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                           const SizedBox(height: 6),
                           Text(
                             'Your new password must be secure and different from previous passwords.',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               color: inkSecondary,
                               height: 1.4,
@@ -199,7 +199,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                                   Expanded(
                                     child: Text(
                                       _error!,
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w500,
                                         color: AppColors.feedbackRed,
@@ -214,7 +214,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                           // New password
                           Text(
                             'New Password',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: inkPrimary,
@@ -227,7 +227,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                             obscureText: _obscurePass,
                             textInputAction: TextInputAction.next,
                             onChanged: (_) => setState(() {}),
-                            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+                            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
                             decoration: InputDecoration(
                               hintText: '••••••••',
                               prefixIcon: Icon(Icons.lock_outline_rounded, size: 18, color: inkSecondary),
@@ -283,7 +283,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                             const SizedBox(height: 4),
                             Text(
                               _strength > 0 ? strengthLabels[_strength] : '',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 11,
                                 color: strengthColors[_strength.clamp(0, 4)],
                                 fontWeight: FontWeight.w600,
@@ -295,7 +295,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                           // Confirm password
                           Text(
                             'Confirm New Password',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: inkPrimary,
@@ -312,7 +312,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                             validator: (v) => v != _passCtrl.text
                                 ? 'Passwords do not match.'
                                 : null,
-                            style: GoogleFonts.inter(fontSize: 14, color: inkPrimary),
+                            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
                             decoration: InputDecoration(
                               hintText: '••••••••',
                               prefixIcon: Icon(Icons.lock_reset_rounded, size: 18, color: inkSecondary),
@@ -370,3 +370,4 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     );
   }
 }
+

@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.5.3
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
@@ -26,11 +26,12 @@ dependencies:
 
   # ── UI Utilities ────────────────────────────────────
   shimmer: ^3.0.0
-  google_fonts: ^6.2.1
+  google_fonts: 9.0.0
+  motor: 1.1.0
   image_picker: ^1.1.2
   file_picker: ^8.0.6
   intl: ">=0.19.0 <0.21.0"
-  flutter_quill: ^9.3.7
+  flutter_quill: 11.6.0
 
   # ── Web ─────────────────────────────────────────────
   url_launcher: ^6.3.0

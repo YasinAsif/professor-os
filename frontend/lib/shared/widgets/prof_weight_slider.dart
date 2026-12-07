@@ -67,7 +67,7 @@ class _ProfWeightSliderState extends State<ProfWeightSlider> {
                 Expanded(
                   child: Text(
                     widget.label!,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: widget.readOnly
@@ -121,7 +121,7 @@ class _ProfWeightSliderState extends State<ProfWeightSlider> {
             enabled: !widget.readOnly,
             keyboardType: TextInputType.number,
             textAlign: TextAlign.center,
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
                 color: widget.readOnly
@@ -133,7 +133,7 @@ class _ProfWeightSliderState extends State<ProfWeightSlider> {
               isDense: true,
               suffixText: '%',
               suffixStyle:
-                  GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+                  GoogleFonts.ibmPlexSans(fontSize: 12, color: AppColors.textMuted),
               fillColor: widget.readOnly
                   ? (Theme.of(context).brightness == Brightness.dark
                       ? const Color(0xFF1E293B)
@@ -168,3 +168,4 @@ class _ProfWeightSliderState extends State<ProfWeightSlider> {
     );
   }
 }
+

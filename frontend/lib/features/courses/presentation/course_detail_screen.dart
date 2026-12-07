@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../shared/journal_ui/journal_components.dart';
 import '../../../shared/widgets/prof_badge.dart';
 import '../../../shared/widgets/prof_card.dart';
@@ -138,12 +138,9 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
     final isProf = _isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
     final isTeacher = currentUser?['role'] == 'professor';
-
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final inkSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final bgPage = context.t.canvas;
+    final surfaceColor = context.t.surface;
+    final inkSecondary = context.t.ink2;
 
     final courseAsync = ref.watch(courseDetailProvider(widget.courseId));
 
@@ -278,16 +275,16 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         bottom: TabBar(
           controller: _tabCtrl,
           isScrollable: true,
-          labelColor: const Color(0xFF4F46E5),
+          labelColor: context.t.accentInk,
           unselectedLabelColor: inkSecondary,
           indicatorSize: TabBarIndicatorSize.label,
-          indicator: const UnderlineTabIndicator(
-            borderSide: BorderSide(color: Color(0xFF4F46E5), width: 2.5),
+          indicator: UnderlineTabIndicator(
+            borderSide: BorderSide(color: context.t.accent, width: 2.5),
           ),
           labelStyle:
-              GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13.5),
+              GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600, fontSize: 13.5),
           unselectedLabelStyle:
-              GoogleFonts.inter(fontWeight: FontWeight.w500, fontSize: 13.5),
+              GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500, fontSize: 13.5),
           tabs: isProf
               ? const [
                   Tab(text: 'Assessments'),
@@ -306,30 +303,56 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         error: (e, _) => Center(
             child: Text(ErrorParser.parse(e),
                 style: const TextStyle(color: AppColors.dangerRose))),
-        data: (course) => TabBarView(
-          controller: _tabCtrl,
-          children: isProf
-              ? [
-                  _AssignmentsTab(courseId: widget.courseId, isProf: true),
-                  _MaterialsTab(courseId: widget.courseId, isProf: true),
-                  _StudentsTab(courseId: widget.courseId, isProf: true),
-                  _SettingsTab(course: course),
-                ]
-              : [
-                  _AssignmentsTab(courseId: widget.courseId, isProf: false),
-                  _MaterialsTab(courseId: widget.courseId, isProf: false),
-                ],
+        data: (course) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              margin: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 22),
+              decoration: BoxDecoration(
+                color: context.t.invertBg,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('COURSE ROOM  /  ${course['code'] ?? ''}', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: .8, color: context.t.accent)),
+                  const SizedBox(height: 9),
+                  Text(course['title'] as String? ?? 'Course', style: GoogleFonts.ibmPlexSans(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -1, color: context.t.invertInk)),
+                  const SizedBox(height: 5),
+                  Text('Materials, people, and assessments gathered in one room.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.invertInk.withOpacity(.68))),
+                ])),
+                if (!isNarrow)
+                  Container(width: 44, height: 44, decoration: BoxDecoration(color: context.t.accent.withOpacity(.14), borderRadius: BorderRadius.circular(14)), child: Icon(Icons.auto_stories_rounded, color: context.t.accent, size: 21)),
+              ]),
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabCtrl,
+                children: isProf
+                    ? [
+                        _AssignmentsTab(courseId: widget.courseId, isProf: true),
+                        _MaterialsTab(courseId: widget.courseId, isProf: true),
+                        _StudentsTab(courseId: widget.courseId, isProf: true),
+                        _SettingsTab(course: course),
+                      ]
+                    : [
+                        _AssignmentsTab(courseId: widget.courseId, isProf: false),
+                        _MaterialsTab(courseId: widget.courseId, isProf: false),
+                      ],
+              ),
+            ),
+          ],
         ),
       ),
       floatingActionButton: (isTeacher && _tabCtrl.index == 0)
           ? FloatingActionButton.extended(
               onPressed: () =>
                   context.go('/courses/${widget.courseId}/assignments/new'),
-              backgroundColor: const Color(0xFF4F46E5),
+              backgroundColor: const Color(0xFF10B981),
               elevation: 0,
               icon: const Icon(Icons.add_rounded, color: Colors.white),
               label: Text('New Assessment',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontWeight: FontWeight.w600,
                       color: Colors.white)),
             )
@@ -533,14 +556,14 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                             Text(a['title'],
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.inkPrimary)),
                             const SizedBox(height: 4),
                             Text(
                                 '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
-                                style: GoogleFonts.jetBrainsMono(
+                                style: GoogleFonts.ibmPlexMono(
                                     fontSize: 13,
                                     color: AppColors.inkSecondary)),
                           ],
@@ -677,7 +700,7 @@ class _PublishButtonState extends ConsumerState<_PublishButton> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle:
-              GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600),
+              GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600),
         ),
         child: _loading
             ? const SizedBox(
@@ -727,10 +750,10 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF4F46E5).withOpacity(0.1),
+                      color: const Color(0xFF10B981).withOpacity(0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(Icons.school_rounded, color: Color(0xFF4F46E5), size: 20),
+                    child: const Icon(Icons.school_rounded, color: Color(0xFF10B981), size: 20),
                   ),
                   const SizedBox(width: 12),
                   Column(
@@ -738,7 +761,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                     children: [
                       Text(
                         'My Grade Performance Summary',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
@@ -746,7 +769,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                       ),
                       Text(
                         'HEC 4-Component OBE Evaluation Breakdown',
-                        style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted),
+                        style: GoogleFonts.ibmPlexSans(fontSize: 12, color: AppColors.textMuted),
                       ),
                     ],
                   ),
@@ -761,7 +784,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                     ),
                     child: Text(
                       'Grade: $letter',
-                      style: GoogleFonts.jetBrainsMono(
+                      style: GoogleFonts.ibmPlexMono(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: isPassing ? const Color(0xFF10B981) : AppColors.dangerRose,
@@ -773,9 +796,9 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
               const SizedBox(height: 18),
               Row(
                 children: [
-                  _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF4F46E5)),
+                  _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF10B981)),
                   const SizedBox(width: 12),
-                  _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF0D9488)),
+                  _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF10B981)),
                   const SizedBox(width: 12),
                   _gradeStatCard('Internal', '${intScore.toStringAsFixed(1)} / 30', 'Quiz, Assign, Proj', const Color(0xFFF59E0B)),
                   const SizedBox(width: 12),
@@ -801,11 +824,11 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+            Text(label, style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
             const SizedBox(height: 4),
-            Text(value, style: GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            Text(value, style: GoogleFonts.ibmPlexSans(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
             const SizedBox(height: 2),
-            Text(sub, style: GoogleFonts.inter(fontSize: 10.5, color: AppColors.textMuted)),
+            Text(sub, style: GoogleFonts.ibmPlexSans(fontSize: 10.5, color: AppColors.textMuted)),
           ],
         ),
       ),
@@ -844,7 +867,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Enroll Student or TA',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -999,14 +1022,14 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text('Course Join Code',
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.textMuted,
                                           letterSpacing: 0.5)),
                                   const SizedBox(height: 2),
                                   Text(code,
-                                      style: GoogleFonts.outfit(
+                                      style: GoogleFonts.ibmPlexSans(
                                           fontSize: 20,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.primaryIndigo,
@@ -1047,7 +1070,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                   alignment: WrapAlignment.spaceBetween,
                   children: [
                     Text('Enrolled Student Roster',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     if (widget.isProf)
                       Wrap(
@@ -1135,18 +1158,18 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                             backgroundColor:
                                 AppColors.primaryIndigo.withOpacity(0.1),
                             child: Text(initials,
-                                style: GoogleFonts.outfit(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.primaryIndigo)),
                           ),
                           title: Text(name,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontWeight: FontWeight.w600)),
                           subtitle: Text(
                               email.isNotEmpty
                                   ? '$email • Role: $role'
                                   : 'Role: $role',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12, color: AppColors.textMuted)),
                           trailing: Wrap(
                             spacing: 8,
@@ -1217,7 +1240,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Add Course Learning Outcome',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1276,7 +1299,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete $code',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
         content: Text(
             'Are you sure you want to delete outcome "$code"? Linked assessment metrics may be unlinked.'),
         actions: [
@@ -1359,18 +1382,18 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Course Details',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 14),
                     Text('Title: ${course['title']}',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 14, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 4),
                     Text('Course Code: ${course['code']}',
-                        style: GoogleFonts.inter(fontSize: 14)),
+                        style: GoogleFonts.ibmPlexSans(fontSize: 14)),
                     const SizedBox(height: 4),
                     Text('Semester: ${course['semester']}',
-                        style: GoogleFonts.inter(fontSize: 14)),
+                        style: GoogleFonts.ibmPlexSans(fontSize: 14)),
                   ],
                 ),
               ),
@@ -1380,7 +1403,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('HEC Assessment Weightage',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 16),
                     HECWeightageWidget(
@@ -1402,7 +1425,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Course Learning Outcomes (CLOs)',
-                            style: GoogleFonts.outfit(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 18, fontWeight: FontWeight.w700)),
                         if (canManageCourse)
                           TextButton.icon(
@@ -1417,7 +1440,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                     const SizedBox(height: 4),
                     Text(
                       'Defined learning outcomes mapped to assessments and HEC accreditation rubrics.',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12, color: AppColors.textMuted),
                     ),
                     const SizedBox(height: 14),
@@ -1435,7 +1458,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                                     const EdgeInsets.symmetric(vertical: 12),
                                 child: Text(
                                   'No learning outcomes defined yet. Add outcomes to align with OBE criteria.',
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                       color: AppColors.textMuted, fontSize: 13),
                                 ),
                               );
@@ -1465,7 +1488,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                                         ),
                                         child: Text(
                                           clo['code'] ?? 'CLO',
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.primaryIndigo,
@@ -1476,7 +1499,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                                       Expanded(
                                         child: Text(
                                           clo['description'] ?? '',
-                                          style: GoogleFonts.inter(
+                                          style: GoogleFonts.ibmPlexSans(
                                             fontSize: 13,
                                             color: AppColors.inkPrimary,
                                           ),
@@ -1514,12 +1537,12 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Accreditation & Gradebook Exports',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
                     Text(
                       'Export complete semester CSV gradebook.',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           color: AppColors.textMuted,
                           height: 1.4),
@@ -1546,14 +1569,14 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Danger Zone',
-                          style: GoogleFonts.outfit(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
                               color: AppColors.dangerRose)),
                       const SizedBox(height: 6),
                       Text(
                         'Archiving hides this course from active dashboards while preserving all historical assignments, rubrics, submissions, and CLO analytics intact for accreditation audits.',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
                             color: AppColors.textMuted,
                             height: 1.4),
@@ -1884,7 +1907,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                         Text(widget.courseTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12, color: AppColors.textMuted)),
                       ],
                     ),
@@ -1919,7 +1942,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                       padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
                         label: Text(prompt,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12, fontWeight: FontWeight.w500)),
                         backgroundColor: AppColors.bgPage,
                         side: const BorderSide(color: AppColors.border),
@@ -1961,7 +1984,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                     const SizedBox(width: 10),
                     Text(
                       'AI is retrieving course materials & synthesizing answer...',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           color: AppColors.textMuted,
                           fontStyle: FontStyle.italic),
@@ -2006,7 +2029,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                       decoration: InputDecoration(
                         hintText:
                             'Ask any question about lectures, assignments, or concepts...',
-                        hintStyle: GoogleFonts.inter(
+                        hintStyle: GoogleFonts.ibmPlexSans(
                             fontSize: 13, color: AppColors.textMuted),
                         filled: true,
                         fillColor: AppColors.bgSurface,
@@ -2114,7 +2137,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                 const Spacer(),
                 Text(
                   '${msg.timestamp.hour.toString().padLeft(2, '0')}:${msg.timestamp.minute.toString().padLeft(2, '0')}',
-                  style: GoogleFonts.jetBrainsMono(
+                  style: GoogleFonts.ibmPlexMono(
                       fontSize: 10, color: AppColors.textMuted),
                 ),
               ],
@@ -2156,7 +2179,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                   fontStyle: FontStyle.italic,
                   color: AppColors.inkPrimary,
                 ),
-                code: GoogleFonts.jetBrainsMono(
+                code: GoogleFonts.ibmPlexMono(
                   fontSize: 12.5,
                   color: AppColors.signal,
                   backgroundColor: AppColors.surfaceMid,
@@ -2201,7 +2224,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                     const SizedBox(width: 6),
                     Text(
                       '${msg.sources.length} Verified Course Material Reference${msg.sources.length > 1 ? 's' : ''}',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.signal),
@@ -2244,7 +2267,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                             Expanded(
                               child: Text(
                                 '$filename ${chunkId != null ? '(Chunk #$chunkId)' : ''}',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.inkPrimary),
@@ -2264,7 +2287,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                             snippet,
                             maxLines: 4,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 11,
                                 color: AppColors.textSecondary,
                                 fontStyle: FontStyle.italic),
@@ -2486,7 +2509,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                                 children: [
                                   Text(
                                     '$sizeMb MB',
-                                    style: GoogleFonts.jetBrainsMono(
+                                    style: GoogleFonts.ibmPlexMono(
                                       fontSize: 12,
                                       color: AppColors.inkGhost,
                                     ),
@@ -2626,3 +2649,4 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
     }
   }
 }
+

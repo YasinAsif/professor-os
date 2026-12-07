@@ -22,7 +22,11 @@ from app.models.rubric import Rubric
 from app.schemas.submission import (
     SubmissionCreate, SubmissionGrade, SubmissionResponse, SubmissionListResponse,
 )
-from app.services.submission_service import SubmissionService
+from app.services.submission_service import (
+    SubmissionService,
+    GradeConflictError,
+    validate_grade_score,
+)
 from app.services.assignment_service import AssignmentService, ensure_assignment_in_course
 from app.services.course_service import CourseService
 from app.services.grading_pipeline import grade_submission_task, _grade_submission_core, PromptInjectionDetected
@@ -287,8 +291,17 @@ async def grade_submission(
     try:
         submission = await svc.get_submission(sid)
         await AssignmentService(db).verify_assignment_access(submission.assignment_id, user)
+        assignment = await db.get(Assignment, submission.assignment_id)
+        if not assignment:
+            raise HTTPException(status_code=404, detail="Assignment not found.")
+        try:
+            validate_grade_score(body.score, float(assignment.max_marks or 0))
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
         sub = await svc.grade_submission(sid, body, user.id)
         return _to_response(sub)
+    except GradeConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
@@ -872,7 +885,7 @@ class CreateAppealRequest(BaseModel):
 
 class ResolveAppealRequest(BaseModel):
     status: str = Field(..., pattern="^(accepted|rejected)$")
-    adjusted_score: Optional[float] = None
+    adjusted_score: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     professor_feedback: Optional[str] = None
 
 
@@ -1015,6 +1028,23 @@ async def resolve_grade_appeal(
         raise HTTPException(status_code=404, detail="Appeal not found.")
     
     await AssignmentService(db).verify_assignment_access(appeal.assignment_id, user)
+
+    if payload.status == "accepted":
+        if payload.adjusted_score is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Enter the adjusted score to accept this appeal.",
+            )
+        assignment = await db.get(Assignment, appeal.assignment_id)
+        if not assignment:
+            raise HTTPException(status_code=404, detail="Assignment not found.")
+        try:
+            validate_grade_score(
+                payload.adjusted_score,
+                float(assignment.max_marks or 0),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
     
     appeal.status = payload.status
     appeal.professor_feedback = payload.professor_feedback

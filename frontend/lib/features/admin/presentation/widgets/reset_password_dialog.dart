@@ -77,7 +77,7 @@ class _ResetPasswordDialogState extends State<ResetPasswordDialog> {
           Expanded(
             child: Text(
               'Reset Password',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
@@ -96,7 +96,7 @@ class _ResetPasswordDialogState extends State<ResetPasswordDialog> {
             children: [
               Text(
                 'Enter a new password for ${widget.userName}:',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 14, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 16),
@@ -131,7 +131,7 @@ class _ResetPasswordDialogState extends State<ResetPasswordDialog> {
           onPressed:
               _isSubmitting ? null : () => Navigator.of(context).pop(false),
           child: Text('Cancel',
-              style: GoogleFonts.inter(color: AppColors.textSecondary)),
+              style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
         ),
         ElevatedButton(
           onPressed: _isSubmitting ? null : _submit,
@@ -148,9 +148,10 @@ class _ResetPasswordDialogState extends State<ResetPasswordDialog> {
                       strokeWidth: 2, color: Colors.white),
                 )
               : Text('Reset Password',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
         ),
       ],
     );
   }
 }
+

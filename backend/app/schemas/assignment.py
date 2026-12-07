@@ -1,9 +1,18 @@
 """ProfessorOS – Assignment schemas."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _validate_deadline_not_past(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    comparable = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    if comparable < datetime.now(timezone.utc):
+        raise ValueError("deadline cannot be in the past.")
+    return value
 
 
 class AssignmentCreate(BaseModel):
@@ -15,6 +24,11 @@ class AssignmentCreate(BaseModel):
     max_marks: float = Field(default=100.0, gt=0)
     deadline: Optional[datetime] = None
     allow_late: bool = False
+
+    @field_validator("deadline")
+    @classmethod
+    def deadline_is_not_past(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _validate_deadline_not_past(value)
     late_penalty_per_day: float = Field(default=0.0, ge=0)
     max_penalty_cap: float = Field(default=100.0, ge=0, le=100)
     time_limit_minutes: Optional[int] = Field(default=None, ge=0)
@@ -32,6 +46,11 @@ class AssignmentUpdate(BaseModel):
     max_marks: Optional[float] = Field(None, gt=0)
     deadline: Optional[datetime] = None
     allow_late: Optional[bool] = None
+
+    @field_validator("deadline")
+    @classmethod
+    def deadline_is_not_past(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return _validate_deadline_not_past(value)
     late_penalty_per_day: Optional[float] = Field(None, ge=0)
     max_penalty_cap: Optional[float] = Field(None, ge=0, le=100)
     time_limit_minutes: Optional[int] = Field(default=None, ge=0)

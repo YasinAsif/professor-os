@@ -84,7 +84,7 @@ class ExamMobileBlockView extends StatelessWidget {
                       Text(
                         'Secure App Required',
                         textAlign: TextAlign.center,
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
@@ -96,7 +96,7 @@ class ExamMobileBlockView extends StatelessWidget {
                       Text(
                         'Mobile Web Browser Detected',
                         textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFFFCA5A5),
@@ -108,7 +108,7 @@ class ExamMobileBlockView extends StatelessWidget {
                       Text(
                         'To maintain academic integrity and prevent cheating, exams cannot be taken on mobile web browsers (including desktop mode).\n\nPlease open this exam on a desktop computer or install the official ProfessorOS Android Student App with Lock Task Mode.',
                         textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           height: 1.5,
                           color: const Color(0xFFCBD5E1),
@@ -125,7 +125,7 @@ class ExamMobileBlockView extends StatelessWidget {
                           icon: const Icon(Icons.android, color: Colors.white),
                           label: Text(
                             'Download Android App (APK)',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontWeight: FontWeight.w600,
                               fontSize: 14,
                               color: Colors.white,
@@ -152,7 +152,7 @@ class ExamMobileBlockView extends StatelessWidget {
                           icon: const Icon(Icons.arrow_back, color: Color(0xFF94A3B8)),
                           label: Text(
                             'Return to Dashboard',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontWeight: FontWeight.w500,
                               fontSize: 14,
                               color: const Color(0xFF94A3B8),
@@ -177,3 +177,4 @@ class ExamMobileBlockView extends StatelessWidget {
     );
   }
 }
+

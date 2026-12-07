@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../shared/widgets/prof_shimmer.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../../shared/widgets/prof_empty_state.dart';
@@ -25,10 +25,9 @@ class StudentDashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = context.t.canvas;
+    final surfaceColor = context.t.surface;
 
     final coursesAsync = ref.watch(studentDashboardProvider);
     final user = ref.watch(authProvider).valueOrNull;
@@ -59,11 +58,11 @@ class StudentDashboardScreen extends ConsumerWidget {
               icon: const Icon(Icons.add, size: 16, color: Colors.white),
               label: Text(
                 'Join Course',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w600, fontSize: 13, color: Colors.white),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
+                backgroundColor: const Color(0xFF10B981),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -94,12 +93,12 @@ class StudentDashboardScreen extends ConsumerWidget {
                     size: 48, color: AppColors.statusCritical),
                 const SizedBox(height: 12),
                 Text('Failed to load courses',
-                    style: GoogleFonts.outfit(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 18, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 6),
                 Text(ErrorParser.parse(err),
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13, color: AppColors.statusCriticalInk)),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -176,98 +175,76 @@ class StudentDashboardScreen extends ConsumerWidget {
           }
 
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(28, 28, 28, 32),
             children: [
-              // Editorial Masthead Welcome Header
+              // The first read is the student's workload, not a profile dossier.
               Container(
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
                 decoration: BoxDecoration(
-                  color: surfaceColor,
-                  borderRadius: BorderRadius.circular(AppRadius.r8),
-                  border: Border.all(
-                      color: isDark ? AppColorsDark.ruleStrong : const Color(0xFFE2E8F0),
-                      width: 1),
+                  color: context.t.invertBg,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: context.t.shadowMd,
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'STUDENT DOSSIER',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.8,
-                              color: isDark ? AppColorsDark.inkSecondary : const Color(0xFF475569),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            user?['full_name'] ?? 'Student',
-                            style: GoogleFonts.outfit(
-                              fontSize: 24,
+                            'YOUR ACADEMIC DESK',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A),
-                              letterSpacing: -0.4,
+                              letterSpacing: 1.1,
+                              color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: isDark ? AppColorsDark.canvas : const Color(0xFFF1F5F9),
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.r4),
-                                  border: Border.all(
-                                      color: isDark ? AppColorsDark.rule : const Color(0xFFE2E8F0), width: 1),
-                                ),
-                                child: Text(
-                                  '${allCourses.length} ACTIVE ENROLLMENTS',
-                                  style: GoogleFonts.jetBrainsMono(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A),
-                                  ),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: 10),
+                          Text(
+                            'Welcome back,\n${(user?['full_name'] as String? ?? 'Student').split(' ').first}.',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 30,
+                              height: 1.08,
+                              fontWeight: FontWeight.w700,
+                              color: context.t.invertInk,
+                              letterSpacing: -1.1,
+                            ),
                           ),
+                          const SizedBox(height: 12),
+                          Text('Here is what needs your attention.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE))),
                         ],
                       ),
                     ),
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: isDark ? AppColorsDark.canvas : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(AppRadius.r6),
-                        border:
-                            Border.all(color: isDark ? AppColorsDark.rule : const Color(0xFFE2E8F0), width: 1),
-                      ),
-                      child: Icon(Icons.school_outlined,
-                          color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A), size: 28),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(allCourses.length.toString().padLeft(2, '0'), style: GoogleFonts.ibmPlexMono(fontSize: 54, height: 1, fontWeight: FontWeight.w700, color: context.t.accent)),
+                        const SizedBox(height: 6),
+                        Text('ACTIVE COURSES', style: GoogleFonts.ibmPlexMono(fontSize: 9, letterSpacing: .6, color: context.t.isDark ? context.t.ink2 : const Color(0xFF9AA1AE))),
+                      ],
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
 
-              // Quick Stats (Live calculations)
+              // One compact ledger replaces three competing metric tiles.
               Row(
                 children: [
-                  _quickStatCard('Enrolled', '${allCourses.length}',
-                      Icons.menu_book_rounded, AppColors.primary, surfaceColor, isDark),
-                  const SizedBox(width: 12),
-                  _quickStatCard('Pending', '${stats['pending'] ?? 0}',
-                      Icons.pending_actions_rounded, AppColors.accentAmber, surfaceColor, isDark),
-                  const SizedBox(width: 12),
-                  _quickStatCard('Graded', '${stats['graded'] ?? 0}',
-                      Icons.grading_rounded, AppColors.statusPass, surfaceColor, isDark),
+                  for (final item in [
+                    ('Pending', '${stats['pending'] ?? 0}'),
+                    ('Graded', '${stats['graded'] ?? 0}'),
+                  ]) ...[
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(item.$2, style: GoogleFonts.ibmPlexMono(fontSize: 26, fontWeight: FontWeight.w700, color: context.t.ink)),
+                      const SizedBox(height: 3),
+                      Text(item.$1.toUpperCase(), style: GoogleFonts.ibmPlexSans(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: .7, color: context.t.ink2)),
+                    ])),
+                    if (item.$1 == 'Pending') Container(width: 1, height: 36, color: context.t.border),
+                    if (item.$1 == 'Pending') const SizedBox(width: 20),
+                  ],
                 ],
               ),
               const SizedBox(height: 24),
@@ -277,7 +254,7 @@ class StudentDashboardScreen extends ConsumerWidget {
               const SizedBox(height: 24),
 
               Text('Action Queue',
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppColors.inkPrimary)),
@@ -311,7 +288,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                   actionFilter == 'feedback_ready'
                       ? 'No graded feedback items yet.'
                       : 'Nothing needs your attention in this view.',
-                  style: GoogleFonts.inter(color: AppColors.inkSecondary),
+                  style: GoogleFonts.ibmPlexSans(color: AppColors.inkSecondary),
                 )
               else
                 ...actionItems.take(5).map((item) {
@@ -355,7 +332,7 @@ class StudentDashboardScreen extends ConsumerWidget {
               // My Courses Section
               Text(
                 'Enrolled Courses',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkPrimary,
@@ -399,7 +376,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                                   children: [
                                     Text(
                                       course['title'],
-                                      style: GoogleFonts.outfit(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,
                                         color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A),
@@ -408,7 +385,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                                     const SizedBox(height: 4),
                                     Text(
                                       '${course['code']} • ${course['semester']}',
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 13,
                                         color: isDark ? AppColorsDark.inkSecondary : const Color(0xFF475569),
                                       ),
@@ -428,7 +405,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                                 ),
                                 child: Text(
                                   '${course['assignment_count'] ?? 0} ASG',
-                                  style: GoogleFonts.jetBrainsMono(
+                                  style: GoogleFonts.ibmPlexMono(
                                     fontSize: 11,
                                     color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A),
                                     fontWeight: FontWeight.w600,
@@ -477,7 +454,7 @@ class StudentDashboardScreen extends ConsumerWidget {
           title: Text(
             'Join Course',
             style:
-                GoogleFonts.outfit(fontWeight: FontWeight.w700, fontSize: 18),
+                GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700, fontSize: 18),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -485,7 +462,7 @@ class StudentDashboardScreen extends ConsumerWidget {
             children: [
               Text(
                 'Enter the 6-character course code provided by your instructor.',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 13, color: AppColors.inkSecondary),
               ),
               const SizedBox(height: 16),
@@ -494,7 +471,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                 autofocus: true,
                 maxLength: 6,
                 textCapitalization: TextCapitalization.characters,
-                style: GoogleFonts.jetBrainsMono(
+                style: GoogleFonts.ibmPlexMono(
                     fontWeight: FontWeight.w600, letterSpacing: 2),
                 decoration: const InputDecoration(
                   labelText: 'Course Code',
@@ -508,7 +485,7 @@ class StudentDashboardScreen extends ConsumerWidget {
             TextButton(
               onPressed: loading ? null : () => Navigator.pop(ctx),
               child: Text('Cancel',
-                  style: GoogleFonts.inter(color: AppColors.inkSecondary)),
+                  style: GoogleFonts.ibmPlexSans(color: AppColors.inkSecondary)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -550,7 +527,7 @@ class StudentDashboardScreen extends ConsumerWidget {
                       child: CircularProgressIndicator(
                           color: Colors.white, strokeWidth: 2))
                   : Text('Join',
-                      style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                      style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
             ),
           ],
         ),
@@ -597,7 +574,7 @@ class StudentDashboardScreen extends ConsumerWidget {
             ),
             Text(
               label.toUpperCase(),
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.5,
@@ -607,7 +584,7 @@ class StudentDashboardScreen extends ConsumerWidget {
             const SizedBox(height: 6),
             Text(
               value,
-              style: GoogleFonts.jetBrainsMono(
+              style: GoogleFonts.ibmPlexMono(
                 fontSize: 22,
                 fontWeight: FontWeight.w600,
                 color: isDark ? AppColorsDark.inkPrimary : const Color(0xFF0F172A),
@@ -619,3 +596,4 @@ class StudentDashboardScreen extends ConsumerWidget {
     );
   }
 }
+

@@ -31,6 +31,10 @@ def validate_grade_score(score: float, max_marks: float) -> float:
     return score
 
 
+class GradeConflictError(ValueError):
+    """Raised when another grader changed the submission after it was opened."""
+
+
 class SubmissionService:
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -191,10 +195,19 @@ class SubmissionService:
             select(Submission)
             .options(selectinload(Submission.student), selectinload(Submission.graded_by))
             .where(Submission.id == submission_id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
         )
         submission = result.scalar_one_or_none()
         if not submission:
             raise ValueError("Submission not found.")
+
+        expected = data.expected_graded_at
+        current = submission.graded_at
+        if expected != current:
+            raise GradeConflictError(
+                "This submission was updated by another grader. Reload it to review the latest mark and feedback."
+            )
 
         assignment = await self.db.get(Assignment, submission.assignment_id)
         if not assignment:

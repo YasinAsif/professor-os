@@ -81,7 +81,7 @@ class HECWeightageWidget extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 'Total Assessment Weight: $total%',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color:
@@ -102,7 +102,7 @@ class HECWeightageWidget extends StatelessWidget {
           width: 120,
           child: Text(
             label,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
                 color: AppColors.textSecondary),
@@ -125,7 +125,7 @@ class HECWeightageWidget extends StatelessWidget {
           width: 40,
           child: Text(
             '$value%',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary),
@@ -136,3 +136,4 @@ class HECWeightageWidget extends StatelessWidget {
     );
   }
 }
+

@@ -21,7 +21,7 @@ class RecentFeedbackWidget extends StatelessWidget {
       children: [
         Text(
           'Recent Instructor Feedback',
-          style: GoogleFonts.outfit(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,
@@ -65,12 +65,12 @@ class RecentFeedbackWidget extends StatelessWidget {
                           children: [
                             Text(
                               title,
-                              style: GoogleFonts.outfit(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 15, fontWeight: FontWeight.w600),
                             ),
                             Text(
                               '$courseCode • Graded $dateStr',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12, color: AppColors.textSecondary),
                             ),
                           ],
@@ -94,7 +94,7 @@ class RecentFeedbackWidget extends StatelessWidget {
                       ),
                       child: Text(
                         '"$comment"',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontStyle: FontStyle.italic,
                           color: AppColors.inkPrimary,
@@ -110,7 +110,7 @@ class RecentFeedbackWidget extends StatelessWidget {
                           .go('/courses/$courseId/assignments/$assignmentId'),
                       icon: const Icon(Icons.arrow_forward, size: 14),
                       label: Text('View Details',
-                          style: GoogleFonts.inter(fontSize: 12)),
+                          style: GoogleFonts.ibmPlexSans(fontSize: 12)),
                     ),
                   ),
                 ],
@@ -123,3 +123,4 @@ class RecentFeedbackWidget extends StatelessWidget {
     );
   }
 }
+

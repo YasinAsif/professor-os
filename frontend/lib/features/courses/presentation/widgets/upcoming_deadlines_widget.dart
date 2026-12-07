@@ -27,12 +27,12 @@ class UpcomingDeadlinesWidget extends StatelessWidget {
                   children: [
                     Text(
                       'No Upcoming Deadlines',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                     Text(
                       'You are all caught up on your course assessments!',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
@@ -52,7 +52,7 @@ class UpcomingDeadlinesWidget extends StatelessWidget {
           children: [
             Text(
               'Upcoming Deadlines',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
@@ -119,7 +119,7 @@ class UpcomingDeadlinesWidget extends StatelessWidget {
                           children: [
                             Text(
                               title,
-                              style: GoogleFonts.outfit(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.textPrimary,
@@ -128,7 +128,7 @@ class UpcomingDeadlinesWidget extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               courseCode,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,
                               ),
@@ -156,3 +156,4 @@ class UpcomingDeadlinesWidget extends StatelessWidget {
     );
   }
 }
+

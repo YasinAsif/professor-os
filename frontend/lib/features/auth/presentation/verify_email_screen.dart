@@ -139,7 +139,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     const SizedBox(height: 20),
                     Text(
                       _verified ? 'Email Verified' : 'Check Your Inbox',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
                         color: inkPrimary,
@@ -151,7 +151,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                       _verified
                           ? 'Your academic email address has been verified successfully. You may now sign in.'
                           : 'We sent a verification link to:\n${widget.email ?? "your registered email"}',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 13.5,
                         color: inkSecondary,
                         height: 1.5,
@@ -178,7 +178,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                             Expanded(
                               child: Text(
                                 _error!,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w500,
                                   color: AppColors.feedbackRed,
@@ -224,7 +224,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                           onPressed: () => context.go('/auth/login'),
                           child: Text(
                             'Back to Sign In',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
                               color: inkSecondary,
@@ -243,3 +243,4 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     );
   }
 }
+

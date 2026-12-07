@@ -43,7 +43,7 @@ class HECQualityBadge extends StatelessWidget {
         children: [
           Text(
             grade.toUpperCase(),
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: large ? 28 : 18,
               fontWeight: FontWeight.w700,
               color: color,
@@ -52,7 +52,7 @@ class HECQualityBadge extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             _label,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: large ? 14 : 12,
               fontWeight: FontWeight.w500,
               color: color,
@@ -63,3 +63,4 @@ class HECQualityBadge extends StatelessWidget {
     );
   }
 }
+

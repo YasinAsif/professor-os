@@ -397,7 +397,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           builder: (dialogContext) => AlertDialog(
             backgroundColor: AppColors.bgSurface,
             title: Text('Cannot verify identity',
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
             content: const Text(
               'Biometric verification failed several times. You can continue, but your attempt will be marked as unverified and may be reviewed by your instructor.',
               style: TextStyle(color: AppColors.textSecondary),
@@ -762,7 +762,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
               Expanded(
                 child: Text(
                   'Key restricted: $reason. Focus mode is strictly enforced.',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -875,13 +875,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     size: 72, color: AppColors.primaryIndigo),
                 const SizedBox(height: 24),
                 Text('Identity Verification Required',
-                    style: GoogleFonts.outfit(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 22, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Text(
                   'Please verify your identity using biometrics or device PIN to start the exam.',
                   textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(color: AppColors.textSecondary),
+                  style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 16),
@@ -893,7 +893,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   icon: const Icon(Icons.fingerprint),
                   label: const Text('Verify Identity'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4F46E5),
+                    backgroundColor: const Color(0xFF10B981),
                     foregroundColor: Colors.white,
                     minimumSize: const Size(200, 48),
                     shape: RoundedRectangleBorder(
@@ -914,7 +914,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
         backgroundColor: AppColors.bgPage,
         appBar: AppBar(
           title: Text(_effectiveTitle,
-              style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () => Navigator.pop(context),
@@ -930,7 +930,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Before You Start',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 24, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 16),
                   _instructionItem(
@@ -971,7 +971,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                               widget.unsupportedBrowserPolicy == 'block'
                                   ? 'Notice: Fullscreen is unsupported on this browser. Starting the exam will be blocked.'
                                   : 'Notice: Fullscreen is unsupported on this mobile/browser platform. Tab and focus tracking remain active.',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   color: Colors.orange.shade900, fontSize: 13),
                             ),
                           ),
@@ -995,7 +995,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(_error!,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     color: Colors.red, fontSize: 13)),
                           ),
                         ],
@@ -1027,7 +1027,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         await _startExam();
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         foregroundColor: Colors.white,
                         minimumSize: const Size(double.infinity, 52),
                         shape: RoundedRectangleBorder(
@@ -1035,7 +1035,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                       ),
                       child: Text(
                         _attemptResumed ? 'Resume Proctored Exam' : 'Start Exam',
-                        style: GoogleFonts.outfit(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 16, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1062,13 +1062,13 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     size: 80, color: AppColors.successGreen),
                 const SizedBox(height: 24),
                 Text('Exam Submitted!',
-                    style: GoogleFonts.outfit(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 26, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 12),
                 Text(
                   'Your answers have been recorded successfully. Your instructor will grade them shortly.',
                   textAlign: TextAlign.center,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       color: AppColors.textSecondary, height: 1.5),
                 ),
                 if (_isFlagged) ...[
@@ -1087,7 +1087,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         Expanded(
                           child: Text(
                             'Note: Your attempt was flagged due to $_tabSwitchCount proctoring events. Your instructor has been notified.',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 color: Colors.orange.shade800, fontSize: 13),
                           ),
                         ),
@@ -1102,7 +1102,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4F46E5),
+                    backgroundColor: const Color(0xFF10B981),
                     foregroundColor: Colors.white,
                     minimumSize: const Size(200, 48),
                     shape: RoundedRectangleBorder(
@@ -1126,7 +1126,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: Text('Leave Exam?',
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
             content: const Text(
                 'Are you sure you want to leave? Your progress may be lost and this exit will be recorded in the audit log.'),
             actions: [
@@ -1229,7 +1229,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           appBar: AppBar(
             automaticallyImplyLeading: false,
             title: Text(widget.assignmentTitle,
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -1251,7 +1251,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         const SizedBox(width: 5),
                         Text(
                           'Proctored',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.primaryIndigo,
@@ -1292,7 +1292,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                           const SizedBox(width: 6),
                           Text(
                             _timerDisplay,
-                            style: GoogleFonts.jetBrainsMono(
+                            style: GoogleFonts.ibmPlexMono(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               color: _timerColor,
@@ -1365,7 +1365,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                 const SizedBox(width: 6),
                                 Text(
                                   _timerDisplay,
-                                  style: GoogleFonts.jetBrainsMono(
+                                  style: GoogleFonts.ibmPlexMono(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: _timerColor,
@@ -1418,7 +1418,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         Flexible(
                           child: Text(
                             'Connection lost. Reconnecting... (Your answers and activity are queued locally)',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.black87),
@@ -1434,7 +1434,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                             ),
                             child: Text(
                               '${_violationQueue.pendingCount} buffered',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: Colors.black87,
@@ -1481,7 +1481,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                   _isFlagged
                                       ? 'Attempt flagged ($_tabSwitchCount strikes) — instructor notified'
                                       : 'Proctor strikes: $_tabSwitchCount / 3 before flagging',
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                     fontSize: 13,
                                     color: _isFlagged
                                         ? Colors.red.shade700
@@ -1530,7 +1530,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                         isOnlyPrompt
                                             ? 'Question / Prompt'
                                             : 'Exam Instructions',
-                                        style: GoogleFonts.inter(
+                                        style: GoogleFonts.ibmPlexSans(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.textMuted,
@@ -1541,7 +1541,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                   const SizedBox(height: 10),
                                   Text(
                                     instructions,
-                                    style: GoogleFonts.inter(
+                                    style: GoogleFonts.ibmPlexSans(
                                         fontSize: 15,
                                         color: AppColors.textPrimary,
                                         height: 1.6),
@@ -1581,7 +1581,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                             Text(
                               'Exam Locked: Fullscreen Focus Lost',
                               textAlign: TextAlign.center,
-                              style: GoogleFonts.outfit(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.red),
@@ -1590,7 +1590,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                             Text(
                               'You exited fullscreen mode. All exits are recorded as proctoring violations and reported to your instructor. Return immediately to continue.',
                               textAlign: TextAlign.center,
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 14,
                                   color: AppColors.textSecondary,
                                   height: 1.5),
@@ -1618,7 +1618,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                       const SizedBox(width: 8),
                                       Text(
                                         '$_returnSecondsRemaining',
-                                        style: GoogleFonts.outfit(
+                                        style: GoogleFonts.ibmPlexSans(
                                           fontSize: 38,
                                           fontWeight: FontWeight.w800,
                                           color: Colors.red.shade700,
@@ -1627,7 +1627,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                       const SizedBox(width: 6),
                                       Text(
                                         'sec',
-                                        style: GoogleFonts.inter(
+                                        style: GoogleFonts.ibmPlexSans(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w700,
                                           color: Colors.red.shade700,
@@ -1638,7 +1638,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                   const SizedBox(height: 4),
                                   Text(
                                     'Time Left to Return before Auto-Submission',
-                                    style: GoogleFonts.inter(
+                                    style: GoogleFonts.ibmPlexSans(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                       color: Colors.red.shade800,
@@ -1648,7 +1648,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                                   Text(
                                     'Failure to re-enter fullscreen within this window will terminate and auto-submit your attempt.',
                                     textAlign: TextAlign.center,
-                                    style: GoogleFonts.inter(
+                                    style: GoogleFonts.ibmPlexSans(
                                       fontSize: 11,
                                       color: AppColors.textSecondary,
                                     ),
@@ -1665,7 +1665,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                               ),
                               child: Text(
                                 'Recorded Strikes: $_tabSwitchCount',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontWeight: FontWeight.w600,
                                     color: Colors.red),
                               ),
@@ -1782,7 +1782,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           const SizedBox(height: 24),
           Text(
             'Written Questions',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
           ),
           const SizedBox(height: 16),
@@ -1844,7 +1844,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 ),
                 child: Text(
                   'Question ${index + 1} of $totalCount',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primaryIndigo,
@@ -1861,7 +1861,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   ),
                   child: Text(
                     '$marks Marks',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary,
@@ -1873,7 +1873,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           const SizedBox(height: 14),
           Text(
             qText,
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 16,
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
@@ -1890,7 +1890,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   children: [
                     Text(
                       '(${p['part_label'] ?? p['part'] ?? ''}) ',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primaryIndigo,
@@ -1899,7 +1899,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     Expanded(
                       child: Text(
                         '${p['question'] ?? p['text'] ?? ''} [${p['marks'] ?? ''} Marks]',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 14,
                           color: AppColors.textPrimary,
                         ),
@@ -1916,7 +1916,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
             children: [
               Text(
                 'Your Answer for Question ${index + 1}',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.textMuted,
@@ -1937,7 +1937,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                     const SizedBox(width: 4),
                     Text(
                       'Paste disabled',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: AppColors.textMuted,
@@ -1962,7 +1962,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 borderSide: const BorderSide(color: AppColors.border),
               ),
             ),
-            style: GoogleFonts.inter(fontSize: 14, height: 1.6),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, height: 1.6),
           ),
         ],
       ),
@@ -1997,7 +1997,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Your Answer',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16, fontWeight: FontWeight.w600)),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -2014,7 +2014,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   const SizedBox(width: 4),
                   Text(
                     'Paste disabled',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: AppColors.textMuted),
@@ -2038,7 +2038,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
               borderSide: const BorderSide(color: AppColors.border),
             ),
           ),
-          style: GoogleFonts.inter(fontSize: 14, height: 1.6),
+          style: GoogleFonts.ibmPlexSans(fontSize: 14, height: 1.6),
         ),
       ],
     );
@@ -2052,7 +2052,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Your Code',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16, fontWeight: FontWeight.w600)),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -2069,7 +2069,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                   const SizedBox(width: 4),
                   Text(
                     'Paste disabled',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: AppColors.textMuted),
@@ -2084,11 +2084,11 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           controller: _codeCtrl,
           maxLines: 16,
           enableInteractiveSelection: false,
-          style: GoogleFonts.jetBrainsMono(
+          style: GoogleFonts.ibmPlexMono(
               fontSize: 13, color: AppColors.inkPrimary),
           decoration: InputDecoration(
             hintText: '// Write your code here...\n',
-            hintStyle: GoogleFonts.jetBrainsMono(
+            hintStyle: GoogleFonts.ibmPlexMono(
                 fontSize: 13, color: AppColors.textMuted),
             filled: true,
             fillColor: const Color(0xFF0F1117),
@@ -2111,7 +2111,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
         children: [
           for (var i = 0; i < structuredQuestions.length; i++) ...[
             Text(structuredQuestions[i]['question'].toString(),
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
             Builder(
@@ -2184,7 +2184,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                       size: 20, color: AppColors.accentAmber),
                   const SizedBox(width: 8),
                   Text('MCQ Questions',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 16, fontWeight: FontWeight.w600)),
                 ],
               ),
@@ -2193,7 +2193,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 questionLines.isNotEmpty
                     ? questionLines.join('\n')
                     : 'No multiple choice options were found for this quiz.',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 14, color: AppColors.textSecondary),
               ),
             ],
@@ -2205,7 +2205,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
         children: [
           if (questionLines.isNotEmpty)
             Text(questionLines.join('\n'),
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
           _buildTextSection(),
@@ -2218,7 +2218,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       children: [
         if (questionLines.isNotEmpty)
           Text(questionLines.join('\n'),
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         _mcqOptions(optionLines, 0),
@@ -2232,7 +2232,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       children: [
         Text('Select Your Answer',
             style:
-                GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w600)),
+                GoogleFonts.ibmPlexSans(fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
@@ -2255,7 +2255,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 onChanged: (v) =>
                     setState(() => _mcqAnswers[questionIndex] = v!),
                 title: Text(optionText,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 14, color: AppColors.textPrimary)),
                 activeColor: AppColors.primaryIndigo,
                 contentPadding:
@@ -2274,10 +2274,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       children: [
         Text('Upload Your File',
             style:
-                GoogleFonts.outfit(fontSize: 16, fontWeight: FontWeight.w600)),
+                GoogleFonts.ibmPlexSans(fontSize: 16, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Text('Allowed: PDF, ZIP, DOCX, TXT • Max: 25 MB',
-            style: GoogleFonts.inter(fontSize: 12, color: AppColors.textMuted)),
+            style: GoogleFonts.ibmPlexSans(fontSize: 12, color: AppColors.textMuted)),
         const SizedBox(height: 12),
         InkWell(
           onTap: () async {
@@ -2341,7 +2341,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                 const SizedBox(height: 8),
                 Text(
                   _selectedFileName ?? 'Click to choose file',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 14,
                     fontWeight: _selectedFileName != null
                         ? FontWeight.w600
@@ -2370,7 +2370,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           const SizedBox(width: 12),
           Expanded(
             child: Text(text,
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 14, color: AppColors.textSecondary, height: 1.5)),
           ),
         ],
@@ -2383,7 +2383,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Submit Exam?',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
         content: const Text(
             'Are you sure you want to submit? You cannot make changes after submission.'),
         actions: [
@@ -2403,3 +2403,4 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
     if (confirmed == true) await _submitExam();
   }
 }
+

@@ -41,7 +41,7 @@ class ProfConfirmSheet {
             const SizedBox(height: 20),
             Text(
               title,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
@@ -52,7 +52,7 @@ class ProfConfirmSheet {
             const SizedBox(height: 8),
             Text(
               body,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   height: 1.5,
                   color: Theme.of(context).brightness == Brightness.dark
@@ -72,7 +72,7 @@ class ProfConfirmSheet {
                       ),
                     ),
                     child: Text('Cancel',
-                        style: GoogleFonts.inter(fontWeight: FontWeight.w500)),
+                        style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500)),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -82,7 +82,7 @@ class ProfConfirmSheet {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isDangerous
                           ? const Color(0xFFB91C1C)
-                          : const Color(0xFF4F46E5),
+                          : const Color(0xFF10B981),
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -91,7 +91,7 @@ class ProfConfirmSheet {
                       ),
                     ),
                     child: Text(confirmLabel,
-                        style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                        style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],
@@ -103,3 +103,4 @@ class ProfConfirmSheet {
     );
   }
 }
+

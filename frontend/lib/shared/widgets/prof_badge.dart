@@ -52,7 +52,7 @@ class ProfBadge extends StatelessWidget {
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: textColor,
@@ -64,4 +64,5 @@ class ProfBadge extends StatelessWidget {
     );
   }
 }
+
 

@@ -1,6 +1,7 @@
 /// ProfessorOS – Auth provider (Riverpod AsyncNotifier).
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:dio/dio.dart';
 import '../data/auth_repository.dart';
 import '../../../core/network/dio_client.dart';
 
@@ -11,19 +12,30 @@ class AuthNotifier extends AsyncNotifier<Map<String, dynamic>?> {
   @override
   Future<Map<String, dynamic>?> build() async {
     _repo = AuthRepository();
-    final hasToken = await DioClient.hasToken();
-    if (!hasToken) return null;
     try {
-      return await _repo.getMe();
-    } catch (_) {
-      // Attempt silent refresh before giving up
-      final refreshed = await DioClient.refreshToken();
-      if (refreshed != null) {
-        try {
-          return await _repo.getMe();
-        } catch (_) {}
+      final hasToken = await DioClient.hasToken().timeout(
+        const Duration(seconds: 3),
+      );
+      if (!hasToken) return null;
+
+      // A stale session must never hold the router on its splash screen when
+      // the API is offline. Give restoration a short window, then show login.
+      return await _repo.getMe().timeout(const Duration(seconds: 4));
+    } catch (error) {
+      if (error is! DioException || error.response?.statusCode != 401) {
+        return null;
       }
-      await DioClient.clearTokens();
+      // Attempt silent refresh before giving up
+      try {
+        final refreshed = await DioClient.refreshToken().timeout(
+          const Duration(seconds: 3),
+        );
+        if (refreshed != null) {
+          return await _repo.getMe().timeout(const Duration(seconds: 4));
+        }
+      } catch (_) {
+        // Login remains available when restoring a stale session fails.
+      }
       return null;
     }
   }

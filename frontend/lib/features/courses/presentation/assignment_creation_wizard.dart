@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
+import '../../../core/utils/deadline_validation.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/prof_card.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
@@ -142,7 +144,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Add Course Learning Outcome',
-            style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -198,6 +200,29 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
   String? _getValidationIssue() {
     if (_titleCtrl.text.trim().isEmpty) {
       return 'Assessment title is required.';
+    }
+
+    final deadlineIssue = validateAssignmentDeadline(_deadline, now: DateTime.now());
+    if (deadlineIssue != null) return deadlineIssue;
+
+    if (_type != 'mcq') {
+      if (_criteria.length < 3) return 'Add at least three rubric criteria.';
+      for (var i = 0; i < _criteria.length; i++) {
+        final criterion = _criteria[i];
+        if (criterion.nameCtrl.text.trim().isEmpty) {
+          return 'Criterion ${i + 1} needs a name.';
+        }
+        if (criterion.weight < 0 || criterion.weight > 100) {
+          return 'Criterion ${i + 1} weight must be between 0 and 100.';
+        }
+        if (criterion.levels.length != 4) {
+          return 'Each criterion needs four performance levels.';
+        }
+      }
+      final rubricTotal = _criteria.fold<double>(0, (sum, item) => sum + item.weight);
+      if ((rubricTotal - 100).abs() > 0.01) {
+        return 'Rubric weights must total 100%. Current total: ${rubricTotal.toStringAsFixed(0)}%.';
+      }
     }
 
     if (_primaryCategory == 'midterm' || _primaryCategory == 'final' ||
@@ -452,7 +477,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     final validationIssue = _getValidationIssue();
 
     return Scaffold(
-      backgroundColor: AppColors.bgPage,
+      backgroundColor: context.t.canvas,
       appBar: AppBar(
         leading: IconButton(
             icon: const Icon(Icons.close_rounded),
@@ -469,13 +494,19 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         children: [
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
+              padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 600 ? 20 : 40, vertical: 30),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text('ASSESSMENT STUDIO  /  DESIGN', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: context.t.accentInk)),
+                      const SizedBox(height: 9),
+                      Text('Make the brief clear.', style: GoogleFonts.ibmPlexSans(fontSize: 36, fontWeight: FontWeight.w800, letterSpacing: -1.4, color: context.t.ink)),
+                      const SizedBox(height: 6),
+                      Text('Set the learning target, shape the work, then publish when the rubric is ready.', style: GoogleFonts.ibmPlexSans(fontSize: 14, color: context.t.ink2)),
+                      const SizedBox(height: 28),
                       _buildAssessmentHierarchySelector(),
                       const SizedBox(height: 36),
                       _buildStep2Details(),
@@ -505,9 +536,9 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               horizontal: MediaQuery.sizeOf(context).width < 500 ? 16 : 40,
               vertical: 18,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.bgSurface,
-              border: Border(top: BorderSide(color: AppColors.marginRule)),
+            decoration: BoxDecoration(
+              color: context.t.surface,
+              border: Border(top: BorderSide(color: context.t.border)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -530,7 +561,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         Expanded(
                           child: Text(
                             validationIssue,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               color: AppColors.dangerRose,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -582,7 +613,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                               child: CircularProgressIndicator(
                                   color: Colors.white, strokeWidth: 2))
                           : Text('Publish Assessment',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontWeight: FontWeight.w600)),
                     );
 
@@ -620,18 +651,18 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       children: [
         Text(
           'Assessment Classification Flow',
-          style: GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w700),
+          style: GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w700),
         ),
         Text(
           'Step 1: Choose examination level. Step 2: Choose internal instrument (if applicable).',
-          style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted),
+          style: GoogleFonts.ibmPlexSans(fontSize: 13, color: AppColors.textMuted),
         ),
         const SizedBox(height: 20),
 
         // Step 1: Main Category (Shown ONCE)
         Text(
           'Step 1: Select Assessment Category',
-          style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
+          style: GoogleFonts.ibmPlexSans(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 12),
         Row(
@@ -676,7 +707,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           const SizedBox(height: 24),
           Text(
             'Step 2: Choose Internal Instrument',
-            style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
+            style: GoogleFonts.ibmPlexSans(fontSize: 14, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
           Row(
@@ -722,7 +753,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             Row(
               children: [
                 Text('Quiz Question Format: ',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 12),
                 ChoiceChip(
@@ -765,7 +796,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               spacing: 8,
               children: [
                 Text('Submission Mode: ',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13, fontWeight: FontWeight.w600)),
                 ChoiceChip(
                   label: const Text('Short Questions'),
@@ -833,11 +864,11 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF4F46E5).withOpacity(0.08)
+              ? const Color(0xFF10B981).withOpacity(0.08)
               : AppColors.bgSurface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: selected ? const Color(0xFF4F46E5) : AppColors.marginRule,
+            color: selected ? const Color(0xFF10B981) : AppColors.marginRule,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -849,29 +880,29 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 Icon(icon,
                     size: 20,
                     color: selected
-                        ? const Color(0xFF4F46E5)
+                        ? const Color(0xFF10B981)
                         : AppColors.textSecondary),
                 const Spacer(),
                 if (selected)
                   const Icon(Icons.check_circle_rounded,
-                      size: 16, color: Color(0xFF4F46E5)),
+                      size: 16, color: Color(0xFF10B981)),
               ],
             ),
             const SizedBox(height: 10),
             Text(
               title,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: selected
-                    ? const Color(0xFF4F46E5)
+                    ? const Color(0xFF10B981)
                     : AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 4),
             Text(
               subtitle,
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 11.5,
                 color: AppColors.textMuted,
                 height: 1.3,
@@ -906,7 +937,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Question Paper Builder',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 22, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   Text(
@@ -915,7 +946,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         : (isFinal
                             ? 'Final Examination (Fixed 50 Marks, Max 5 Main Questions, Short/Long Only)'
                             : 'Continuous Assessment Questions with Teacher Reference Answers'),
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13, color: AppColors.textMuted),
                   ),
                 ],
@@ -936,7 +967,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               ),
               child: Text(
                 'Total: ${currentTotalMarks.toStringAsFixed(1)} / ${targetMarks.toStringAsFixed(0)} Marks',
-                style: GoogleFonts.jetBrainsMono(
+                style: GoogleFonts.ibmPlexMono(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: isMarksMatched
@@ -970,19 +1001,19 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF4F46E5).withOpacity(0.1),
+                        color: const Color(0xFF10B981).withOpacity(0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text('Question ${qi + 1}',
-                          style: GoogleFonts.outfit(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF4F46E5))),
+                              color: const Color(0xFF10B981))),
                     ),
                     const SizedBox(width: 12),
                     Text(
                       'Marks: ${mq.totalMarks.toStringAsFixed(1)}',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textSecondary),
@@ -1076,7 +1107,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8)),
                       filled: true,
-                      fillColor: const Color(0xFF4F46E5).withOpacity(0.03),
+                      fillColor: const Color(0xFF10B981).withOpacity(0.03),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -1084,7 +1115,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                   // Question has parts!
                   const SizedBox(height: 8),
                   Text('Question Parts:',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary)),
@@ -1110,10 +1141,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                           Row(
                             children: [
                               Text('Part ($label)',
-                                  style: GoogleFonts.outfit(
+                                  style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF4F46E5))),
+                                      color: const Color(0xFF10B981))),
                               const Spacer(),
                               SizedBox(
                                 width: 100,
@@ -1173,7 +1204,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                   borderRadius: BorderRadius.circular(8)),
                               filled: true,
                               fillColor:
-                                  const Color(0xFF4F46E5).withOpacity(0.03),
+                                  const Color(0xFF10B981).withOpacity(0.03),
                             ),
                             onChanged: (_) => setState(() {}),
                           ),
@@ -1209,7 +1240,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         isSumCorrect
                             ? '✓ Parts Total: ${partTotal.toStringAsFixed(1)} / ${target.toStringAsFixed(1)} Marks'
                             : '⚠ Parts Total: ${partTotal.toStringAsFixed(1)} / ${target.toStringAsFixed(1)} Marks (Must equal exactly ${target.toStringAsFixed(1)})',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: isSumCorrect
@@ -1248,7 +1279,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             icon: const Icon(Icons.add_rounded, size: 18),
             label: Text('Add Question (${_mainQuestions.length + 1})'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF4F46E5),
+              backgroundColor: const Color(0xFF10B981),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               shape: RoundedRectangleBorder(
@@ -1265,7 +1296,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             ),
             child: Text(
               'Maximum $maxQuestions main questions reached for ${_primaryCategory.toUpperCase()}. Optional sub-parts can still be added to any question.',
-              style: GoogleFonts.inter(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 12.5, color: AppColors.textSecondary),
             ),
           ),
@@ -1279,12 +1310,12 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('MCQ Questions',
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
                 fontSize: 22, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Text(
           'Add multiple-choice questions with 4 options and select the correct answer key.',
-          style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted),
+          style: GoogleFonts.ibmPlexSans(fontSize: 13, color: AppColors.textMuted),
         ),
         const SizedBox(height: 24),
         if (_mcqQuestions.isEmpty)
@@ -1302,13 +1333,13 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       size: 44, color: AppColors.textMuted),
                   const SizedBox(height: 12),
                   Text('No MCQ questions yet.',
-                      style: GoogleFonts.outfit(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 16,
                           color: AppColors.textMuted,
                           fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Text('Click "Add MCQ" below to create questions.',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                           fontSize: 13, color: AppColors.textMuted)),
                 ],
               ),
@@ -1337,7 +1368,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text('MCQ ${qi + 1}',
-                          style: GoogleFonts.outfit(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primaryIndigo)),
@@ -1364,7 +1395,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 ),
                 const SizedBox(height: 14),
                 Text('Options — select the radio for the correct option:',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textSecondary)),
@@ -1399,7 +1430,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                 ),
                                 child: Center(
                                   child: Text(optionLabels[oi],
-                                      style: GoogleFonts.outfit(
+                                      style: GoogleFonts.ibmPlexSans(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w700,
                                           color: q.correctIndex == oi
@@ -1459,11 +1490,11 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Step 2: Assessment Specifications',
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                   fontSize: 22, fontWeight: FontWeight.w700)),
           Text(
               'Configure basic metadata, marks, OBE weightage, and guidelines.',
-              style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
+              style: GoogleFonts.ibmPlexSans(fontSize: 13, color: AppColors.textMuted)),
           const SizedBox(height: 24),
           ProfCard(
             child: Column(
@@ -1507,7 +1538,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('Classification',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 11, color: AppColors.textMuted)),
                             const SizedBox(height: 2),
                             Text(
@@ -1516,10 +1547,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                   : (_primaryCategory == 'final'
                                       ? 'FINAL EXAM (50 Marks)'
                                       : 'INTERNAL (${_internalSubCategory.toUpperCase()})'),
-                              style: GoogleFonts.jetBrainsMono(
+                              style: GoogleFonts.ibmPlexMono(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
-                                color: const Color(0xFF4F46E5),
+                                color: const Color(0xFF10B981),
                               ),
                             ),
                           ],
@@ -1599,12 +1630,12 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       child: InkWell(
                         onTap: () async {
                           final now = DateTime.now();
+                          final today = DateUtils.dateOnly(now);
                           final pickedDate = await showDatePicker(
                             context: context,
-                            initialDate:
-                                _deadline ?? now.add(const Duration(days: 7)),
-                            firstDate: now.subtract(const Duration(days: 1)),
-                            lastDate: now.add(const Duration(days: 365)),
+                            initialDate: _deadline ?? today.add(const Duration(days: 7)),
+                            firstDate: today,
+                            lastDate: DateUtils.dateOnly(now.add(const Duration(days: 365))),
                           );
                           if (pickedDate != null && mounted) {
                             final pickedTime = await showTimePicker(
@@ -1645,7 +1676,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                             _deadline == null
                                 ? 'No deadline (untimed / open)'
                                 : '${_deadline!.year}-${_deadline!.month.toString().padLeft(2, '0')}-${_deadline!.day.toString().padLeft(2, '0')} ${_deadline!.hour.toString().padLeft(2, '0')}:${_deadline!.minute.toString().padLeft(2, '0')}',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               color: _deadline == null
                                   ? AppColors.textMuted
                                   : AppColors.textPrimary,
@@ -1674,7 +1705,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 ),
                 const SizedBox(height: 20),
                 Text('Late Submission Policy',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
                         color: AppColors.textPrimary)),
@@ -1723,7 +1754,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('Linked Course Learning Outcomes (CLOs)*',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                             color: AppColors.textPrimary)),
@@ -1743,13 +1774,14 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                               color: AppColors.dangerRose, fontSize: 12)),
                       data: (clos) {
                         if (clos.isEmpty) {
-                          return Row(
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
                             children: [
                               Text('No CLOs defined for this course yet.',
-                                  style: GoogleFonts.inter(
+                                  style: GoogleFonts.ibmPlexSans(
                                       color: AppColors.textMuted,
                                       fontSize: 13)),
-                              const SizedBox(width: 12),
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.add_rounded, size: 16),
                                 label: const Text('Add Default CLO-1'),
@@ -1805,7 +1837,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                     ),
                 const SizedBox(height: 20),
                 Text('Reference Materials / Starter Package',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
                         color: AppColors.textPrimary)),
@@ -1827,14 +1859,14 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                           size: 36, color: AppColors.primaryIndigo),
                       const SizedBox(height: 10),
                       Text('Drag & drop prompt attachment, or browse files',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textPrimary)),
                       const SizedBox(height: 4),
                       Text(
                           'Max file size: 25 MB • Allowed formats: $extensions',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 12, color: AppColors.textMuted)),
                       const SizedBox(height: 14),
                       OutlinedButton.icon(
@@ -1901,17 +1933,17 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
 
   Widget _buildStep3Rubric() {
     final total = _criteria.fold<double>(0, (sum, item) => sum + item.weight);
-    final isValid = total == 100;
+    final isValid = (total - 100).abs() <= 0.01;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Step 3: Rubric Builder',
             style:
-                GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w700)),
+                GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w700)),
         Text(
             'HEC policy requires at least 3 criteria, with weights summing to 100%.',
-            style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
+            style: GoogleFonts.ibmPlexSans(fontSize: 13, color: AppColors.textMuted)),
         const SizedBox(height: 24),
         Container(
           padding: const EdgeInsets.all(16),
@@ -1937,7 +1969,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               const SizedBox(width: 10),
               Text(
                 'Rubric Total Weight: ${total.toInt()}%',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                     color: isValid
@@ -1946,7 +1978,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               ),
               const Spacer(),
               Text('Min 3 Criteria (${_criteria.length} added)',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                       color: AppColors.textMuted)),
@@ -2027,10 +2059,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       children: [
         Text('Step 4: TA Delegation',
             style:
-                GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w700)),
+                GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w700)),
         Text(
             'Enroll TAs from the Students Roster, then assign them to this assessment after it is created.',
-            style: GoogleFonts.inter(fontSize: 13, color: AppColors.textMuted)),
+            style: GoogleFonts.ibmPlexSans(fontSize: 13, color: AppColors.textMuted)),
         const SizedBox(height: 24),
         ProfCard(
           child: Column(
@@ -2052,13 +2084,13 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('TA Grading Workflow',
-                            style: GoogleFonts.outfit(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary)),
                         Text(
                             'TA delegation is available from the assessment list after saving this assessment.',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13, color: AppColors.textMuted)),
                       ],
                     ),
@@ -2069,7 +2101,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               const Divider(),
               const SizedBox(height: 12),
               Text('Available workflow:',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textPrimary)),
@@ -2086,7 +2118,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                             size: 16, color: AppColors.primaryIndigo),
                         const SizedBox(width: 10),
                         Text(f,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13, color: AppColors.textSecondary)),
                       ],
                     ),
@@ -2238,3 +2270,4 @@ class _RubricRow {
     }
   }
 }
+

@@ -20,6 +20,13 @@ class ApiConstants {
   }) {
     if (configured.isNotEmpty) return configured;
     if (isWeb && webOrigin != null && webOrigin.isNotEmpty) {
+      final origin = Uri.tryParse(webOrigin);
+      // Local Flutter web runs on its own dev port; the API lives on 8000.
+      if (origin != null &&
+          (origin.host == 'localhost' || origin.host == '127.0.0.1') &&
+          origin.port != 8000) {
+        return 'http://${origin.host}:8000/api/v1';
+      }
       return '$webOrigin/api/v1';
     }
     return 'http://localhost:8000/api/v1';

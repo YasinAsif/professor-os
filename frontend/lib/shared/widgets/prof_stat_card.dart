@@ -45,7 +45,7 @@ class ProfStatCard extends StatelessWidget {
           ),
           Text(
             label.toUpperCase(),
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
@@ -55,7 +55,7 @@ class ProfStatCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             value,
-            style: GoogleFonts.jetBrainsMono(
+            style: GoogleFonts.ibmPlexMono(
               fontSize: 28,
               fontWeight: FontWeight.w600,
               color: isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary,
@@ -76,7 +76,7 @@ class ProfStatCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   delta!,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     color: AppColors.inkSecondary,
@@ -90,3 +90,4 @@ class ProfStatCard extends StatelessWidget {
     );
   }
 }
+

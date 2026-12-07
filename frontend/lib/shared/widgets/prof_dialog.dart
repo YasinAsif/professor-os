@@ -79,13 +79,13 @@ class ProfDialog extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: (iconColor ?? const Color(0xFF4F46E5)).withOpacity(0.12),
+                        color: (iconColor ?? const Color(0xFF10B981)).withOpacity(0.12),
                         borderRadius: BorderRadius.circular(AppRadius.r6),
                       ),
                       child: Icon(
                         icon,
                         size: 20,
-                        color: iconColor ?? const Color(0xFF4F46E5),
+                        color: iconColor ?? const Color(0xFF10B981),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -96,7 +96,7 @@ class ProfDialog extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: GoogleFonts.outfit(
+                          style: GoogleFonts.ibmPlexSans(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                             color: titleColor,
@@ -106,7 +106,7 @@ class ProfDialog extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             subtitle!,
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               color: subtitleColor,
                             ),
@@ -142,3 +142,4 @@ class ProfDialog extends StatelessWidget {
     );
   }
 }
+

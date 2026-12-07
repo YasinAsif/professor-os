@@ -100,6 +100,10 @@ class DioClient {
           return newAccess;
         }
       }
+    } on DioException catch (error) {
+      // Do not erase a valid refresh token just because the API is down.
+      final status = error.response?.statusCode;
+      if (status == null || status >= 500) return null;
     } catch (_) {}
     await clearTokens();
     return null;

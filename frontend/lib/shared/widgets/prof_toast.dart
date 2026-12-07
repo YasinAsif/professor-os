@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../core/theme/app_theme.dart';
 
 enum ProfToastType { success, error, info, warning }
@@ -39,7 +40,6 @@ class ProfToast {
         icon = Icons.warning_amber_rounded;
         break;
       case ProfToastType.info:
-      default:
         bg = AppColors.statusInfoBg;
         border = AppColors.statusInfoBorder;
         fg = AppColors.statusInfoInk;
@@ -69,7 +69,7 @@ class ProfToast {
               Expanded(
                 child: Text(
                   message,
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: fg,

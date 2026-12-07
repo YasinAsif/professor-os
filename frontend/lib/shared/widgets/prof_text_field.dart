@@ -97,10 +97,10 @@ class _ProfTextFieldState extends State<ProfTextField> {
         if (widget.label != null && widget.label!.isNotEmpty) ...[
           Text(
             widget.label!,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: _isFocused ? const Color(0xFF4F46E5) : labelColor,
+              color: _isFocused ? const Color(0xFF10B981) : labelColor,
             ),
           ),
           const SizedBox(height: 6),
@@ -118,7 +118,7 @@ class _ProfTextFieldState extends State<ProfTextField> {
           readOnly: widget.readOnly,
           enabled: widget.enabled,
           autofocus: widget.autofocus,
-          style: GoogleFonts.inter(
+          style: GoogleFonts.ibmPlexSans(
             fontSize: 14,
             fontWeight: FontWeight.w400,
             color: textColor,
@@ -132,7 +132,7 @@ class _ProfTextFieldState extends State<ProfTextField> {
             fillColor: bgColor,
             prefixIcon: widget.prefixIcon,
             suffixIcon: widget.suffixIcon,
-            hintStyle: GoogleFonts.inter(
+            hintStyle: GoogleFonts.ibmPlexSans(
               fontSize: 14,
               color: hintColor,
             ),
@@ -147,7 +147,7 @@ class _ProfTextFieldState extends State<ProfTextField> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.r8),
-              borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 1.5),
+              borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
             ),
             errorBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.r8),
@@ -163,3 +163,4 @@ class _ProfTextFieldState extends State<ProfTextField> {
     );
   }
 }
+

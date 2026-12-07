@@ -44,7 +44,7 @@ class UserDetailDialog extends StatelessWidget {
             backgroundColor: AvatarHelper.colorFor(name),
             child: Text(
               AvatarHelper.initialsFor(name),
-              style: GoogleFonts.outfit(
+              style: GoogleFonts.ibmPlexSans(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
@@ -58,7 +58,7 @@ class UserDetailDialog extends StatelessWidget {
               children: [
                 Text(
                   name,
-                  style: GoogleFonts.outfit(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -66,7 +66,7 @@ class UserDetailDialog extends StatelessWidget {
                 ),
                 Text(
                   'User ID: #$id',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     color: AppColors.textMuted,
                   ),
@@ -92,7 +92,7 @@ class UserDetailDialog extends StatelessWidget {
                     size: 18, color: AppColors.textSecondary),
                 const SizedBox(width: 10),
                 Text('Role: ',
-                    style: GoogleFonts.inter(color: AppColors.textSecondary)),
+                    style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
                 ProfBadge(
                   label: role[0].toUpperCase() + role.substring(1),
                   color: AppColors.badgeColor(role),
@@ -126,7 +126,7 @@ class UserDetailDialog extends StatelessWidget {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text('Close',
-              style: GoogleFonts.inter(color: AppColors.inkPrimary)),
+              style: GoogleFonts.ibmPlexSans(color: AppColors.inkPrimary)),
         ),
       ],
     );
@@ -144,11 +144,11 @@ class UserDetailDialog extends StatelessWidget {
         Icon(icon, size: 18, color: AppColors.textSecondary),
         const SizedBox(width: 10),
         Text('$label: ',
-            style: GoogleFonts.inter(color: AppColors.textSecondary)),
+            style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary)),
         Expanded(
           child: Text(
             value,
-            style: GoogleFonts.inter(
+            style: GoogleFonts.ibmPlexSans(
               fontWeight: FontWeight.w600,
               color: valueColor ?? AppColors.textPrimary,
             ),
@@ -158,3 +158,4 @@ class UserDetailDialog extends StatelessWidget {
     );
   }
 }
+

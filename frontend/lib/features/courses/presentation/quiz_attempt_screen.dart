@@ -17,7 +17,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/network/api_constants.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
 import '../../../shared/journal_ui/journal_components.dart';
 import '../utils/web_window_listener.dart';
 
@@ -120,7 +119,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
               const SizedBox(width: 8),
               Text(
                 'Focus Alert',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w700,
                     color: AppColorsLight.inkTitle),
               ),
@@ -132,14 +131,14 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
             children: [
               Text(
                 'You moved away from the assessment window.',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w500,
                     color: AppColorsLight.inkPrimary),
               ),
               const SizedBox(height: 8),
               Text(
                 'Recorded tab/window switches: $_tabSwitchCount',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 13, color: AppColorsLight.inkSecondary),
               ),
               if (_tabSwitchCount >= 3) ...[
@@ -154,7 +153,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                   ),
                   child: Text(
                     '⚠️ Flagged: Excessive switches recorded. Instructor will be notified.',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColorsLight.statusCriticalInk),
@@ -259,11 +258,11 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text('Submit Assessment?',
-              style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.bold)),
           content: Text(
             'You have answered ${_userAnswers.length} of ${_questions.length} questions. '
             'Are you sure you want to finalize your submission?',
-            style: GoogleFonts.inter(),
+            style: GoogleFonts.ibmPlexSans(),
           ),
           actions: [
             TextButton(
@@ -356,12 +355,12 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                     size: 56, color: Colors.redAccent),
                 const SizedBox(height: 16),
                 Text('Notice',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(_errorMessage!,
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(color: AppColorsLight.inkSecondary)),
+                    style: GoogleFonts.ibmPlexSans(color: AppColorsLight.inkSecondary)),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () => Navigator.pop(context),
@@ -400,16 +399,14 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           }).toList()
         : <String>[];
     final bloom = currentQ['bloom_level'] as String? ?? 'C2';
-
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgPage = isDark ? AppColors.canvas : AppColorsLight.canvas;
     final surface = isDark ? AppColors.surface : AppColorsLight.surface;
     final surfaceMid = isDark ? AppColors.surfaceMid : AppColorsLight.surfaceMid;
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
     final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
     final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
-    const primaryIndigo = Color(0xFF4F46E5);
+    const primaryIndigo = Color(0xFF10B981);
 
     return PopScope(
       canPop: false,
@@ -419,7 +416,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text('Leave Assessment?',
-                style: GoogleFonts.outfit(fontWeight: FontWeight.w700)),
+                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
             content: const Text(
                 'Your timer will continue running in the background. Are you sure you want to leave?'),
             actions: [
@@ -444,7 +441,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           elevation: 0,
           title: Text(
             widget.quizTitle,
-            style: GoogleFonts.outfit(
+            style: GoogleFonts.ibmPlexSans(
               fontSize: 18,
               fontWeight: FontWeight.w600,
               color: textPrimary,
@@ -487,7 +484,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                     const SizedBox(width: 6),
                     Text(
                       _formatTimer(_secondsRemaining),
-                      style: GoogleFonts.jetBrainsMono(
+                      style: GoogleFonts.ibmPlexMono(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: _secondsRemaining < 120
@@ -510,7 +507,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                     const SizedBox(height: 16),
                     Text(
                       'Auto-scoring your assessment...',
-                      style: GoogleFonts.inter(
+                      style: GoogleFonts.ibmPlexSans(
                         fontSize: 14,
                         color: textSecondary,
                       ),
@@ -556,7 +553,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                                 _tabSwitchCount >= 3
                                     ? 'Attempt flagged ($_tabSwitchCount switches) — instructor notified'
                                     : 'Tab switches recorded: $_tabSwitchCount / 3 before flagging',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: _tabSwitchCount >= 3
@@ -668,7 +665,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                       ),
                       child: Text(
                         qText,
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
                           height: 1.5,
@@ -682,7 +679,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                     if (qType == 'MCQ') ...[
                       Text(
                         'SELECT YOUR ANSWER:',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.8,
@@ -696,7 +693,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                           margin: const EdgeInsets.only(bottom: 10),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? (isDark ? const Color(0xFF312E81).withOpacity(0.4) : const Color(0xFFEEF2FF))
+                                ? (isDark ? const Color(0xFF047857).withOpacity(0.4) : const Color(0xFFD1FAE5))
                                 : surface,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
@@ -735,7 +732,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                                   Expanded(
                                     child: Text(
                                       opt,
-                                      style: GoogleFonts.inter(
+                                      style: GoogleFonts.ibmPlexSans(
                                         fontSize: 14,
                                         fontWeight: isSelected
                                             ? FontWeight.w600
@@ -755,7 +752,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                     ] else ...[
                       Text(
                         'YOUR ANSWER:',
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 0.8,
@@ -772,7 +769,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                                 TextPosition(
                                     offset: (_userAnswers[qId] ?? '').length),
                               ),
-                        style: GoogleFonts.inter(
+                        style: GoogleFonts.ibmPlexSans(
                             fontSize: 14, color: textPrimary),
                         decoration: InputDecoration(
                           hintText: 'Enter your response...',
@@ -823,8 +820,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
   Widget _buildQuestionNavigationHeader() {
     final int total = _questions.length;
     final int flaggedCount = _flaggedQuestions.length;
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? AppColors.surface : AppColorsLight.surface;
     final surfaceHigh = isDark ? AppColors.surfaceHigh : AppColorsLight.surfaceHigh;
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
@@ -846,8 +842,8 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
           Color bgColor = surface;
           Color borderColor = rule;
           if (isActive) {
-            bgColor = isDark ? const Color(0xFF312E81).withOpacity(0.5) : const Color(0xFFEEF2FF);
-            borderColor = const Color(0xFF4F46E5);
+            bgColor = isDark ? const Color(0xFF047857).withOpacity(0.5) : const Color(0xFFD1FAE5);
+            borderColor = const Color(0xFF10B981);
           } else if (isFlagged) {
             bgColor = AppColors.statusPendingBg;
             borderColor = AppColors.statusPendingInk;
@@ -877,12 +873,12 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                   children: [
                     Text(
                       '${i + 1}',
-                      style: GoogleFonts.jetBrainsMono(
+                      style: GoogleFonts.ibmPlexMono(
                         fontSize: 13,
                         fontWeight:
                             isActive ? FontWeight.w700 : FontWeight.w500,
                         color: isActive
-                            ? (isDark ? Colors.white : const Color(0xFF4F46E5))
+                            ? (isDark ? Colors.white : const Color(0xFF10B981))
                             : textSecondary,
                       ),
                     ),
@@ -934,7 +930,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
         children: [
           Text(
             'Question ${_currentIndex + 1} of $total${flaggedCount > 0 ? ' ($flaggedCount Flagged)' : ''}',
-            style: GoogleFonts.jetBrainsMono(
+            style: GoogleFonts.ibmPlexMono(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppColors.inkPrimary,
@@ -959,7 +955,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                   value: i,
                   child: Text(
                     'Q${i + 1}$suffix',
-                    style: GoogleFonts.jetBrainsMono(
+                    style: GoogleFonts.ibmPlexMono(
                       fontSize: 13,
                       color: AppColors.inkPrimary,
                     ),
@@ -1011,13 +1007,13 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                   const SizedBox(height: 12),
                   Text(
                     isPass ? 'Assessment Completed!' : 'Assessment Finished',
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                         fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     'Score: $score / $total ($pct%)',
-                    style: GoogleFonts.jetBrainsMono(
+                    style: GoogleFonts.ibmPlexMono(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
                       color:
@@ -1034,7 +1030,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
               alignment: Alignment.centerLeft,
               child: Text(
                 'Question Breakdown',
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ),
@@ -1077,19 +1073,19 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(qText,
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontWeight: FontWeight.w600, fontSize: 14)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
                       Text('Your Answer: $studentAns',
-                          style: GoogleFonts.inter(
+                          style: GoogleFonts.ibmPlexSans(
                               fontSize: 13, color: AppColorsLight.inkPrimary)),
                       if (correctAns != null) ...[
                         const SizedBox(height: 4),
                         Text('Correct Answer: $correctAns',
-                            style: GoogleFonts.inter(
+                            style: GoogleFonts.ibmPlexSans(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 color: Colors.green.shade800)),
@@ -1104,7 +1100,7 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                             border: Border.all(color: Colors.amber.shade200),
                           ),
                           child: Text('Rationale: $rationale',
-                              style: GoogleFonts.inter(
+                              style: GoogleFonts.ibmPlexSans(
                                   fontSize: 11, color: Colors.amber.shade900)),
                         ),
                       ],
@@ -1133,3 +1129,4 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
     );
   }
 }
+

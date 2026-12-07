@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     LOCKOUT_DURATION_MINUTES: int = 15
 
     # Optional one-time bootstrap value. Never use a source-code default.
+    INITIAL_ADMIN_EMAIL: str = ""
     INITIAL_ADMIN_PASSWORD: str = ""
 
     # ── Outbound Email ──────────────────────────────────────────────────

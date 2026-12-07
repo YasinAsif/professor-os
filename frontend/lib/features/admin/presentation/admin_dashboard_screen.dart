@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import 'pending_approvals_tab.dart';
 import 'user_management_screen.dart';
@@ -33,11 +33,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
 
   @override
   Widget build(BuildContext context) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final inkSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final bgPage = context.t.canvas;
+    final surfaceColor = context.t.surface;
+    final inkSecondary = context.t.ink2;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -52,11 +50,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
         ),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: const Color(0xFF4F46E5),
-          labelColor: const Color(0xFF4F46E5),
+          indicatorColor: context.t.accent,
+          labelColor: context.t.accentInk,
           unselectedLabelColor: inkSecondary,
           indicatorSize: TabBarIndicatorSize.label,
-          labelStyle: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13.5),
+          labelStyle: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600, fontSize: 13.5),
           tabs: const [
             Tab(text: 'User Management'),
             Tab(text: 'Pending Approvals'),
@@ -65,13 +63,36 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: const [
-          UserManagementTab(),
-          PendingApprovalsTab(),
-          AdminSemestersTab(),
-          AdminHECTab(),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(30, 25, 30, 18),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('SYSTEM / CONTROL ROOM', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: context.t.accentInk)),
+                  const SizedBox(height: 8),
+                  Text('Keep the campus in rhythm.', style: GoogleFonts.ibmPlexSans(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -1, color: context.t.ink)),
+                  const SizedBox(height: 4),
+                  Text('People, terms, and academic policy from one desk.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
+                ])),
+                Icon(Icons.tune_rounded, color: context.t.accentInk, size: 22),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: const [
+                UserManagementTab(),
+                PendingApprovalsTab(),
+                AdminSemestersTab(),
+                AdminHECTab(),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -121,7 +142,7 @@ class _AdminSemestersTabState extends State<AdminSemestersTab> {
               Expanded(
                 child: Text(
                   'System Preview: Static configuration mockup. Dynamic persistence scheduled for upcoming semester lifecycle integration.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFFB45309),
@@ -135,7 +156,7 @@ class _AdminSemestersTabState extends State<AdminSemestersTab> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Academic Semesters',
-                style: GoogleFonts.outfit(
+                style: GoogleFonts.ibmPlexSans(
                     fontSize: 22, fontWeight: FontWeight.w600)),
             ElevatedButton.icon(
               onPressed: () {
@@ -181,11 +202,11 @@ class _AdminSemestersTabState extends State<AdminSemestersTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(s['name'],
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 16, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 4),
                             Text('${s['start']} - ${s['end']}',
-                                style: GoogleFonts.inter(
+                                style: GoogleFonts.ibmPlexSans(
                                     fontSize: 13,
                                     color: AppColors.inkSecondary)),
                           ],
@@ -235,7 +256,7 @@ class _AdminHECTabState extends State<AdminHECTab> {
               Expanded(
                 child: Text(
                   'System Preview: Static configuration mockup. Dynamic persistence scheduled for upcoming semester lifecycle integration.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: const Color(0xFFB45309),
@@ -247,7 +268,7 @@ class _AdminHECTabState extends State<AdminHECTab> {
         ),
         Text('HEC Guidelines & Policies',
             style:
-                GoogleFonts.outfit(fontSize: 22, fontWeight: FontWeight.w600)),
+                GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w600)),
         const SizedBox(height: 24),
         Container(
           padding: const EdgeInsets.all(20),
@@ -260,12 +281,12 @@ class _AdminHECTabState extends State<AdminHECTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Maximum Credit Hours',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text(
                   'Limit the number of credits a student can take per semester.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 13, color: AppColors.inkSecondary)),
               const SizedBox(height: 16),
               Row(
@@ -281,7 +302,7 @@ class _AdminHECTabState extends State<AdminHECTab> {
                     ),
                   ),
                   Text('${_creditLimit.toInt()} Credits',
-                      style: GoogleFonts.jetBrainsMono(
+                      style: GoogleFonts.ibmPlexMono(
                           fontWeight: FontWeight.w600)),
                 ],
               ),
@@ -300,11 +321,11 @@ class _AdminHECTabState extends State<AdminHECTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Standard Grading Curve',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text('Enforce university-wide grading thresholds.',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 13, color: AppColors.inkSecondary)),
               const SizedBox(height: 16),
               ListTile(
@@ -398,7 +419,7 @@ class _AddSemesterDialogState extends State<_AddSemesterDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text('Add Semester',
-          style: GoogleFonts.outfit(fontWeight: FontWeight.w600)),
+          style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: Column(
@@ -416,11 +437,11 @@ class _AddSemesterDialogState extends State<_AddSemesterDialog> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('Start Date',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 14, color: AppColors.inkSecondary)),
               subtitle: Text(
                 _startDate == null ? 'Select Date' : _formatDate(_startDate!),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w500,
                     color: AppColors.inkPrimary,
                     fontSize: 16),
@@ -433,11 +454,11 @@ class _AddSemesterDialogState extends State<_AddSemesterDialog> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('End Date',
-                  style: GoogleFonts.inter(
+                  style: GoogleFonts.ibmPlexSans(
                       fontSize: 14, color: AppColors.inkSecondary)),
               subtitle: Text(
                 _endDate == null ? 'Select Date' : _formatDate(_endDate!),
-                style: GoogleFonts.inter(
+                style: GoogleFonts.ibmPlexSans(
                     fontWeight: FontWeight.w500,
                     color: AppColors.inkPrimary,
                     fontSize: 16),
@@ -453,7 +474,7 @@ class _AddSemesterDialogState extends State<_AddSemesterDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text('Cancel',
-              style: GoogleFonts.inter(color: AppColors.inkSecondary)),
+              style: GoogleFonts.ibmPlexSans(color: AppColors.inkSecondary)),
         ),
         ElevatedButton(
           onPressed:
@@ -474,3 +495,4 @@ class _AddSemesterDialogState extends State<_AddSemesterDialog> {
     );
   }
 }
+

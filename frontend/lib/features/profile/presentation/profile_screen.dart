@@ -4,9 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../../core/theme/app_theme.dart';
-import '../../../core/theme/theme_provider.dart';
-import '../../../shared/journal_ui/journal_components.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/avatar_helper.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/prof_badge.dart';
@@ -78,8 +78,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
     setState(() => _savingPw = true);
     try {
-      await AuthRepository()
-          .changePassword(_oldPassCtrl.text, _newPassCtrl.text);
+      await AuthRepository().changePassword(
+        _oldPassCtrl.text,
+        _newPassCtrl.text,
+      );
       if (mounted) {
         _oldPassCtrl.clear();
         _newPassCtrl.clear();
@@ -103,11 +105,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showSnack(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? AppColors.dangerRose : AppColors.successGreen,
-      behavior: SnackBarBehavior.floating,
-    ));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? AppColors.dangerRose : AppColors.successGreen,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -119,11 +123,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final role = user?['role'] as String? ?? 'professor';
     final verified = user?['is_verified'] as bool? ?? true;
 
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
-    final bgPage = isDark ? AppColors.canvas : AppColorsLight.canvas;
-    final rule = isDark ? AppColors.rule : AppColorsLight.rule;
-    final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgPage = context.t.canvas;
+    final rule = context.t.border;
+    final textPrimary = context.t.ink;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -143,8 +146,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
       ),
       body: SingleChildScrollView(
-        padding:
-            EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 24),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+        ),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
@@ -152,24 +156,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               children: [
                 // ── Avatar + Name Row ─────────────────
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 24,
+                    horizontal: 20,
+                  ),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surface : AppColorsLight.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: isDark ? AppColors.rule : AppColorsLight.rule),
+                    color: context.t.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: context.t.border),
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
                         radius: 36,
-                        backgroundColor: const Color(0xFF4F46E5),
+                        backgroundColor: const Color(0xFF10B981),
                         child: Text(
                           AvatarHelper.initialsFor(name),
-                          style: GoogleFonts.outfit(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white),
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 20),
@@ -178,57 +185,81 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (_editingName)
-                              Row(children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: _nameCtrl,
-                                    autofocus: true,
-                                    style: GoogleFonts.inter(color: textPrimary),
-                                    decoration: InputDecoration(
-                                      labelText: 'Full Name',
-                                      labelStyle: GoogleFonts.inter(color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextFormField(
+                                      controller: _nameCtrl,
+                                      autofocus: true,
+                                      style: GoogleFonts.ibmPlexSans(
+                                        color: textPrimary,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'Full Name',
+                                        labelStyle: GoogleFonts.ibmPlexSans(
+                                          color: isDark
+                                              ? AppColors.inkSecondary
+                                              : AppColorsLight.inkSecondary,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                _savingName
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
+                                  const SizedBox(width: 8),
+                                  _savingName
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
                                             strokeWidth: 2,
-                                            color: Color(0xFF4F46E5)))
-                                    : IconButton(
-                                        icon: const Icon(Icons.check_rounded,
-                                            color: AppColors.statusPassInk),
-                                        onPressed: _saveName),
-                                IconButton(
-                                    icon: Icon(Icons.close_rounded,
-                                        color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                                            color: Color(0xFF10B981),
+                                          ),
+                                        )
+                                      : IconButton(
+                                          icon: const Icon(
+                                            Icons.check_rounded,
+                                            color: AppColors.statusPassInk,
+                                          ),
+                                          onPressed: _saveName,
+                                        ),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      color: isDark
+                                          ? AppColors.inkSecondary
+                                          : AppColorsLight.inkSecondary,
+                                    ),
                                     onPressed: () =>
-                                        setState(() => _editingName = false)),
-                              ])
+                                        setState(() => _editingName = false),
+                                  ),
+                                ],
+                              )
                             else
                               Wrap(
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxWidth: 320),
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 320,
+                                    ),
                                     child: Text(
                                       name,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.outfit(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w700,
-                                          color: textPrimary),
+                                      style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        color: textPrimary,
+                                      ),
                                     ),
                                   ),
                                   IconButton(
-                                    icon: Icon(Icons.edit_outlined,
-                                        size: 18,
-                                        color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                                    icon: Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                      color: isDark
+                                          ? AppColors.inkSecondary
+                                          : AppColorsLight.inkSecondary,
+                                    ),
                                     onPressed: () {
                                       _nameCtrl.text = name;
                                       setState(() => _editingName = true);
@@ -237,12 +268,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ],
                               ),
                             const SizedBox(height: 4),
-                            Text(email,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary)),
+                            Text(
+                              email,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 13,
+                                color: isDark
+                                    ? AppColors.inkSecondary
+                                    : AppColorsLight.inkSecondary,
+                              ),
+                            ),
                             const SizedBox(height: 12),
                             Wrap(
                               spacing: 8,
@@ -259,7 +295,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 ProfBadge(
                                   label:
                                       role[0].toUpperCase() + role.substring(1),
-                                  color: const Color(0xFF4F46E5),
+                                  color: const Color(0xFF10B981),
                                 ),
                               ],
                             ),
@@ -274,21 +310,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 // ── Performance Metrics by Role ───────────────
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 24,
+                    horizontal: 20,
+                  ),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surface : AppColorsLight.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: isDark ? AppColors.rule : AppColorsLight.rule),
+                    color: context.t.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: context.t.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Platform Overview',
-                          style: GoogleFonts.outfit(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: textPrimary)),
+                      Text(
+                        'Platform Overview',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: textPrimary,
+                        ),
+                      ),
                       const SizedBox(height: 20),
                       if (role == 'admin') _buildAdminStats(context),
                       if (role == 'professor') _buildProfStats(context),
@@ -302,44 +343,55 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 // ── Change Password Form ───────────────
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 24,
+                    horizontal: 20,
+                  ),
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surface : AppColorsLight.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: isDark ? AppColors.rule : AppColorsLight.rule),
+                    color: context.t.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: context.t.border),
                   ),
                   child: Form(
                     key: _pwFormKey,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Change Password',
-                            style: GoogleFonts.outfit(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: textPrimary)),
+                        Text(
+                          'Change Password',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: textPrimary,
+                          ),
+                        ),
                         const SizedBox(height: 6),
                         Text(
                           'Ensure your account uses a secure, long password with symbols and numbers.',
-                          style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13,
+                            color: isDark
+                                ? AppColors.inkSecondary
+                                : AppColorsLight.inkSecondary,
+                          ),
                         ),
                         const SizedBox(height: 20),
                         TextFormField(
                           controller: _oldPassCtrl,
                           obscureText: _obscureOld,
-                          style: GoogleFonts.inter(color: textPrimary),
+                          style: GoogleFonts.ibmPlexSans(color: textPrimary),
                           decoration: InputDecoration(
                             labelText: 'Current Password',
                             prefixIcon: const Icon(Icons.lock_outline_rounded),
                             suffixIcon: IconButton(
                               icon: Icon(
-                                  _obscureOld
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                                _obscureOld
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: isDark
+                                    ? AppColors.inkSecondary
+                                    : AppColorsLight.inkSecondary,
+                              ),
                               onPressed: () =>
                                   setState(() => _obscureOld = !_obscureOld),
                             ),
@@ -352,16 +404,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         TextFormField(
                           controller: _newPassCtrl,
                           obscureText: _obscureNew,
-                          style: GoogleFonts.inter(color: textPrimary),
+                          style: GoogleFonts.ibmPlexSans(color: textPrimary),
                           decoration: InputDecoration(
                             labelText: 'New Password',
                             prefixIcon: const Icon(Icons.lock_reset_rounded),
                             suffixIcon: IconButton(
                               icon: Icon(
-                                  _obscureNew
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                                _obscureNew
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: isDark
+                                    ? AppColors.inkSecondary
+                                    : AppColorsLight.inkSecondary,
+                              ),
                               onPressed: () =>
                                   setState(() => _obscureNew = !_obscureNew),
                             ),
@@ -372,19 +427,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         TextFormField(
                           controller: _confirmCtrl,
                           obscureText: _obscureConfirm,
-                          style: GoogleFonts.inter(color: textPrimary),
+                          style: GoogleFonts.ibmPlexSans(color: textPrimary),
                           decoration: InputDecoration(
                             labelText: 'Confirm New Password',
-                            prefixIcon:
-                                const Icon(Icons.check_circle_outline_rounded),
+                            prefixIcon: const Icon(
+                              Icons.check_circle_outline_rounded,
+                            ),
                             suffixIcon: IconButton(
                               icon: Icon(
-                                  _obscureConfirm
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary),
+                                _obscureConfirm
+                                    ? Icons.visibility_off_rounded
+                                    : Icons.visibility_rounded,
+                                color: isDark
+                                    ? AppColors.inkSecondary
+                                    : AppColorsLight.inkSecondary,
+                              ),
                               onPressed: () => setState(
-                                  () => _obscureConfirm = !_obscureConfirm),
+                                () => _obscureConfirm = !_obscureConfirm,
+                              ),
                             ),
                           ),
                           validator: (v) => v != _newPassCtrl.text
@@ -395,21 +455,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ElevatedButton(
                           onPressed: _savingPw ? null : _changePassword,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4F46E5),
+                            backgroundColor: const Color(0xFF10B981),
                             foregroundColor: Colors.white,
                             minimumSize: const Size(double.infinity, 48),
                             shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10)),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                             elevation: 0,
-                            textStyle: GoogleFonts.inter(
-                                fontSize: 14, fontWeight: FontWeight.w600),
+                            textStyle: GoogleFonts.ibmPlexSans(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                           child: _savingPw
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
                                   child: CircularProgressIndicator(
-                                      color: Colors.white, strokeWidth: 2.5))
+                                    color: Colors.white,
+                                    strokeWidth: 2.5,
+                                  ),
+                                )
                               : const Text('Update Password'),
                         ),
                       ],
@@ -419,127 +485,44 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 const SizedBox(height: 20),
 
-                // ── APPEARANCE & DESIGN SYSTEM ────────────────────────
+                // Appearance is intentionally light-only for this workspace.
                 Container(
                   decoration: BoxDecoration(
-                    color: isDark ? AppColors.surface : AppColorsLight.surface,
+                    color: AppColors.surface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: isDark ? AppColors.rule : AppColorsLight.rule, width: 1),
+                    border: Border.all(color: AppColors.rule),
                   ),
                   padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        'APPEARANCE & DESIGN SYSTEM',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                          color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary,
+                      const Icon(
+                        Icons.light_mode_outlined,
+                        color: AppColors.cta,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'LIGHT WORKSPACE',
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                color: AppColors.inkSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'A consistent light appearance is used across the academic workspace.',
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 13,
+                                color: AppColors.inkSecondary,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Select your visual environment. You can switch between "The Journal" (v2 2026/2027) and "Marginalia" (v1 Classic) at any time.',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-
-                      // Design System Switcher
-                      Text(
-                        'Design Edition',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _buildSelectionChip(
-                            label: 'The Journal (v2)',
-                            isSelected:
-                                ref.watch(themeStateProvider).designSystem ==
-                                    DesignSystem.journal,
-                            onTap: () {
-                              ref
-                                  .read(themeStateProvider.notifier)
-                                  .setDesignSystem(DesignSystem.journal);
-                              JournalToastManager.show(
-                                  context, 'Switched to The Journal v2');
-                            },
-                          ),
-                          _buildSelectionChip(
-                            label: 'Marginalia (v1)',
-                            isSelected:
-                                ref.watch(themeStateProvider).designSystem ==
-                                    DesignSystem.marginalia,
-                            onTap: () {
-                              ref
-                                  .read(themeStateProvider.notifier)
-                                  .setDesignSystem(DesignSystem.marginalia);
-                              JournalToastManager.show(
-                                  context, 'Switched to Marginalia v1');
-                            },
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 20),
-                      Divider(
-                          color: isDark ? AppColors.rule : AppColorsLight.rule,
-                          height: 1),
-                      const SizedBox(height: 20),
-
-                      // Theme Mode Switcher
-                      Text(
-                        'Theme Palette',
-                        style: GoogleFonts.inter(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          _buildSelectionChip(
-                            label: 'Pressroom Day',
-                            isSelected:
-                                ref.watch(themeStateProvider).themeMode ==
-                                    JournalThemeMode.light,
-                            onTap: () {
-                              ref
-                                  .read(themeStateProvider.notifier)
-                                  .setThemeMode(JournalThemeMode.light);
-                              JournalToastManager.show(
-                                  context, 'Theme set to Pressroom Day');
-                            },
-                          ),
-                          _buildSelectionChip(
-                            label: 'Pressroom Night',
-                            isSelected:
-                                ref.watch(themeStateProvider).themeMode ==
-                                    JournalThemeMode.dark,
-                            onTap: () {
-                              ref
-                                  .read(themeStateProvider.notifier)
-                                  .setThemeMode(JournalThemeMode.dark);
-                              JournalToastManager.show(
-                                  context, 'Theme set to Pressroom Night');
-                            },
-                          ),
-                        ],
                       ),
                     ],
                   ),
@@ -549,19 +532,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                 // ── Sign out button ──────────────────────
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.logout_rounded,
-                      color: AppColors.statusCriticalInk),
-                  label: Text('Sign out from all sessions',
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                          color: AppColors.statusCriticalInk,
-                          fontWeight: FontWeight.w600)),
+                  icon: const Icon(
+                    Icons.logout_rounded,
+                    color: AppColors.statusCriticalInk,
+                  ),
+                  label: Text(
+                    'Sign out from all sessions',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.ibmPlexSans(
+                      color: AppColors.statusCriticalInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   onPressed: () async {
                     final confirmed = await ProfConfirmSheet.show(
                       context,
                       title: 'Sign Out Everywhere',
-                      body:
-                          'This will invalidate your current authentication token and log out all active sessions on other browsers.',
+                      body: 'This will invalidate your current authentication token and log out all active sessions on other browsers.',
                       confirmLabel: 'Sign Out Everywhere',
                     );
                     if (confirmed == true && mounted) {
@@ -569,11 +556,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     }
                   },
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.statusCriticalBorder),
-                    backgroundColor: AppColors.statusCriticalBg.withOpacity(0.3),
+                    side: const BorderSide(
+                      color: AppColors.statusCriticalBorder,
+                    ),
+                    backgroundColor: AppColors.statusCriticalBg.withOpacity(
+                      0.3,
+                    ),
                     minimumSize: const Size(double.infinity, 48),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
 
@@ -587,50 +579,76 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Widget _academicStatCard(
-      String title, String val, IconData icon, Color color) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    String title,
+    String val,
+    IconData icon,
+    Color color,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? AppColors.surface : AppColorsLight.surface;
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
-    final textPrimary = isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary;
-    final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
+    final textPrimary = isDark
+        ? AppColors.inkPrimary
+        : AppColorsLight.inkPrimary;
+    final textSecondary = isDark
+        ? AppColors.inkSecondary
+        : AppColorsLight.inkSecondary;
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: rule, width: 1),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: color, size: 22),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 176;
+        final iconBadge = Container(
+          padding: EdgeInsets.all(compact ? 8 : 10),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(8),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: GoogleFonts.inter(
-                        fontSize: 12, color: textSecondary, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 4),
-                Text(val,
-                    style: GoogleFonts.outfit(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: textPrimary)),
-              ],
+          child: Icon(icon, color: color, size: compact ? 20 : 22),
+        );
+        final statText = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 12,
+                color: textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
             ),
+            const SizedBox(height: 4),
+            Text(
+              val,
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: textPrimary,
+              ),
+            ),
+          ],
+        );
+
+        return Container(
+          padding: EdgeInsets.all(compact ? 14 : 18),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: rule, width: 1),
           ),
-        ],
-      ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [iconBadge, const SizedBox(height: 8), statText],
+                )
+              : Row(
+                  children: [
+                    iconBadge,
+                    const SizedBox(width: 10),
+                    Expanded(child: statText),
+                  ],
+                ),
+        );
+      },
     );
   }
 
@@ -649,21 +667,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final courses = rawList.whereType<Map<String, dynamic>>().toList();
       final totalCourses = courses.length;
       final totalStudents = courses.fold<int>(
-          0, (sum, c) => sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0));
+        0,
+        (sum, c) => sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0),
+      );
 
       final isMobile = MediaQuery.sizeOf(context).width < 560;
       final c1 = _academicStatCard(
-          'Institution Courses',
-          '$totalCourses Managed',
-          Icons.analytics_outlined,
-          AppColors.inkPrimary);
+        'Institution Courses',
+        '$totalCourses Managed',
+        Icons.analytics_outlined,
+        AppColors.inkPrimary,
+      );
       final c2 = _academicStatCard(
-          'Total Student Seats',
-          '$totalStudents Enrolled',
-          Icons.people_outline_rounded,
-          AppColors.verified);
-      final c3 = _academicStatCard('AI Grading Engine', 'Online',
-          Icons.dns_outlined, AppColors.successGreen);
+        'Total Student Seats',
+        '$totalStudents Enrolled',
+        Icons.people_outline_rounded,
+        AppColors.verified,
+      );
+      final c3 = _academicStatCard(
+        'AI Grading Engine',
+        'Online',
+        Icons.dns_outlined,
+        AppColors.successGreen,
+      );
 
       if (isMobile) {
         return Column(
@@ -705,28 +731,39 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final courses = rawList.whereType<Map<String, dynamic>>().toList();
       final totalCourses = courses.length;
       final totalStudents = courses.fold<int>(
-          0, (sum, c) => sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0));
+        0,
+        (sum, c) => sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0),
+      );
       final totalAssignments = courses.fold<int>(
-          0, (sum, c) => sum + ((c['assignment_count'] as num?)?.toInt() ?? 0));
+        0,
+        (sum, c) => sum + ((c['assignment_count'] as num?)?.toInt() ?? 0),
+      );
 
       final isMobile = MediaQuery.sizeOf(context).width < 560;
       final c1 = _academicStatCard(
-          'Active Courses',
-          '$totalCourses Course${totalCourses == 1 ? '' : 's'}',
-          Icons.menu_book_rounded,
-          AppColors.inkPrimary);
+        'Active Courses',
+        '$totalCourses Course${totalCourses == 1 ? '' : 's'}',
+        Icons.menu_book_rounded,
+        AppColors.inkPrimary,
+      );
       final c2 = _academicStatCard(
-          'Total Enrolled Students',
-          '$totalStudents Student${totalStudents == 1 ? '' : 's'}',
-          Icons.group_outlined,
-          AppColors.verified);
+        'Total Enrolled Students',
+        '$totalStudents Student${totalStudents == 1 ? '' : 's'}',
+        Icons.group_outlined,
+        AppColors.verified,
+      );
       final c3 = _academicStatCard(
-          'Curriculum Assignments',
-          '$totalAssignments Created',
-          Icons.assignment_outlined,
-          AppColors.signal);
-      final c4 = _academicStatCard('Evaluation Engine', 'Active & Grounded',
-          Icons.psychology_outlined, AppColors.successGreen);
+        'Curriculum Assignments',
+        '$totalAssignments Created',
+        Icons.assignment_outlined,
+        AppColors.signal,
+      );
+      final c4 = _academicStatCard(
+        'Evaluation Engine',
+        'Active & Grounded',
+        Icons.psychology_outlined,
+        AppColors.successGreen,
+      );
 
       if (isMobile) {
         return Column(
@@ -770,29 +807,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     try {
       final dashAsync = ref.watch(studentDashboardProvider);
       final dash = dashAsync.valueOrNull ?? {};
-      final stats = (dash['stats'] as Map<String, dynamic>?) ??
+      final stats =
+          (dash['stats'] as Map<String, dynamic>?) ??
           (dash['counts'] as Map<String, dynamic>?) ??
           {};
-      final courses = (dash['courses'] as List?)
+      final courses =
+          (dash['courses'] as List?)
               ?.whereType<Map<String, dynamic>>()
               .toList() ??
           const [];
       final enrolled =
           (stats['enrolled_courses'] as num?)?.toInt() ?? courses.length;
-      final pending = (stats['pending'] as num?)?.toInt() ??
+      final pending =
+          (stats['pending'] as num?)?.toInt() ??
           (stats['pending_submissions'] as num?)?.toInt() ??
           0;
-      final graded = (stats['graded'] as num?)?.toInt() ??
+      final graded =
+          (stats['graded'] as num?)?.toInt() ??
           (stats['graded_submissions'] as num?)?.toInt() ??
           0;
 
       final isMobile = MediaQuery.sizeOf(context).width < 560;
-      final c1 = _academicStatCard('Enrolled Courses', '$enrolled Active',
-          Icons.menu_book_rounded, AppColors.inkAccent);
-      final c2 = _academicStatCard('Pending Submissions', '$pending Due',
-          Icons.schedule_rounded, AppColors.pending);
-      final c3 = _academicStatCard('Graded & Feedback', '$graded Graded',
-          Icons.chat_bubble_outline_rounded, AppColors.verified);
+      final c1 = _academicStatCard(
+        'Enrolled Courses',
+        '$enrolled Active',
+        Icons.menu_book_rounded,
+        AppColors.inkAccent,
+      );
+      final c2 = _academicStatCard(
+        'Pending Submissions',
+        '$pending Due',
+        Icons.schedule_rounded,
+        AppColors.pending,
+      );
+      final c3 = _academicStatCard(
+        'Graded & Feedback',
+        '$graded Graded',
+        Icons.chat_bubble_outline_rounded,
+        AppColors.verified,
+      );
 
       if (isMobile) {
         return Column(
@@ -821,12 +874,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Widget _buildTAStats(BuildContext context) {
     final isMobile = MediaQuery.sizeOf(context).width < 560;
-    final c1 = _academicStatCard('Eval Batches Processed', '8 Batches',
-        Icons.batch_prediction_outlined, AppColors.inkAccent);
-    final c2 = _academicStatCard('Discrepancy vs AI', '2.1%',
-        Icons.compare_arrows_rounded, AppColors.pending);
-    final c3 = _academicStatCard('Pending Reviews', '14',
-        Icons.pending_actions_rounded, AppColors.feedbackRed);
+    final c1 = _academicStatCard(
+      'Eval Batches Processed',
+      '8 Batches',
+      Icons.batch_prediction_outlined,
+      AppColors.inkAccent,
+    );
+    final c2 = _academicStatCard(
+      'Discrepancy vs AI',
+      '2.1%',
+      Icons.compare_arrows_rounded,
+      AppColors.pending,
+    );
+    final c3 = _academicStatCard(
+      'Pending Reviews',
+      '14',
+      Icons.pending_actions_rounded,
+      AppColors.feedbackRed,
+    );
 
     if (isMobile) {
       return Column(
@@ -855,11 +920,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    final themeState = ref.watch(themeStateProvider);
-    final isDark = themeState.themeMode == JournalThemeMode.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? AppColors.surface : AppColorsLight.surface;
     final rule = isDark ? AppColors.rule : AppColorsLight.rule;
-    final textSecondary = isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary;
+    final textSecondary = isDark
+        ? AppColors.inkSecondary
+        : AppColorsLight.inkSecondary;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -869,10 +935,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           duration: const Duration(milliseconds: 120),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: isSelected ? (isDark ? const Color(0xFF312E81).withOpacity(0.5) : const Color(0xFFEEF2FF)) : surface,
+            color: isSelected
+                ? (isDark
+                      ? const Color(0xFF312E81).withOpacity(0.5)
+                      : const Color(0xFFEEF2FF))
+                : surface,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
-              color: isSelected ? const Color(0xFF4F46E5) : rule,
+              color: isSelected ? const Color(0xFF10B981) : rule,
               width: isSelected ? 1.5 : 1.0,
             ),
           ),
@@ -886,7 +956,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     width: 6,
                     height: 6,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF4F46E5),
+                      color: Color(0xFF10B981),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -896,12 +966,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   child: Text(
                     label,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
+                    style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                       color: isSelected
-                          ? (isDark ? Colors.white : const Color(0xFF4F46E5))
+                          ? (isDark ? Colors.white : const Color(0xFF10B981))
                           : textSecondary,
                     ),
                   ),

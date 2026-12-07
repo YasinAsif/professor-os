@@ -97,6 +97,14 @@ async def test_grade_appeal_full_lifecycle(appeals_db):
     try:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
+            out_of_range_grade = await client.put(
+                f"/api/v1/submissions/{sub1.id}/grade",
+                json={"score": 100.01, "feedback": "Out of range", "expected_graded_at": None},
+                headers={"Authorization": f"Bearer {prof_token}"},
+            )
+            assert out_of_range_grade.status_code == 422
+            assert "max marks" in out_of_range_grade.json()["detail"].lower()
+
             # 1. Student 2 cannot appeal student 1's submission
             res = await client.post(
                 f"/api/v1/submissions/{sub1.id}/appeal",
@@ -145,24 +153,53 @@ async def test_grade_appeal_full_lifecycle(appeals_db):
             assert len(appeals_list) == 1
             assert appeals_list[0]["student_name"] == "Student One"
 
+            # An accepted appeal must stay pending if its replacement mark is
+            # outside the assignment's 0..max_marks range.
+            for invalid_score in (-1.0, 100.01, 1000.0):
+                invalid_resolve = await client.patch(
+                    f"/api/v1/submissions/appeals/{appeal_id}",
+                    json={
+                        "status": "accepted",
+                        "adjusted_score": invalid_score,
+                        "professor_feedback": "Invalid score regression check.",
+                    },
+                    headers={"Authorization": f"Bearer {prof_token}"},
+                )
+                assert invalid_resolve.status_code == 422
+                if invalid_score > 100:
+                    assert "max marks" in invalid_resolve.json()["detail"].lower()
+
+            missing_adjusted_score = await client.patch(
+                f"/api/v1/submissions/appeals/{appeal_id}",
+                json={"status": "accepted"},
+                headers={"Authorization": f"Bearer {prof_token}"},
+            )
+            assert missing_adjusted_score.status_code == 422
+
+            async with appeals_db() as db:
+                unchanged_appeal = await db.get(GradeAppeal, appeal_id)
+                unchanged_submission = await db.get(Submission, sub1.id)
+                assert unchanged_appeal.status == "pending"
+                assert unchanged_submission.score == 65.0
+
             # 6. Professor resolves appeal and adjusts score
             res_resolve = await client.patch(
                 f"/api/v1/submissions/appeals/{appeal_id}",
                 json={
                     "status": "accepted",
-                    "adjusted_score": 85.0,
+                    "adjusted_score": 100.0,
                     "professor_feedback": "Verified memoization dictionary in lines 12-18. Score adjusted from 65 to 85.",
                 },
                 headers={"Authorization": f"Bearer {prof_token}"},
             )
             assert res_resolve.status_code == 200
             assert res_resolve.json()["status"] == "accepted"
-            assert res_resolve.json()["adjusted_score"] == 85.0
+            assert res_resolve.json()["adjusted_score"] == 100.0
 
         # 7. Verify submission score updated in DB
         async with appeals_db() as db:
             updated_sub = await db.get(Submission, sub1.id)
-            assert updated_sub.score == 85.0
+            assert updated_sub.score == 100.0
             assert "Grade Adjusted via Appeal" in updated_sub.feedback
     finally:
         app.dependency_overrides.pop(get_db, None)

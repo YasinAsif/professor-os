@@ -182,10 +182,18 @@ class CourseRepository {
   }
 
   Future<Map<String, dynamic>> gradeSubmission(
-      int sid, double score, String? feedback) async {
+    int sid,
+    double score,
+    String? feedback, {
+    DateTime? expectedGradedAt,
+  }) async {
     final response = await _dio.put(
       ApiConstants.gradeSubmission(sid),
-      data: {'score': score, 'feedback': feedback},
+      data: {
+        'score': score,
+        'feedback': feedback,
+        'expected_graded_at': expectedGradedAt?.toUtc().toIso8601String(),
+      },
     );
     return response.data as Map<String, dynamic>;
   }

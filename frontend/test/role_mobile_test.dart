@@ -2,15 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:professor_os/features/auth/providers/auth_provider.dart';
+import 'package:professor_os/features/courses/providers/course_providers.dart';
 import 'package:professor_os/features/admin/presentation/user_management_screen.dart';
 import 'package:professor_os/features/admin/providers/admin_providers.dart';
 import 'package:professor_os/features/analytics/presentation/analytics_dashboard_screen.dart';
 import 'package:professor_os/features/analytics/providers/analytics_provider.dart';
 import 'package:professor_os/features/profile/presentation/profile_screen.dart';
 
+class _StudentAuthNotifier extends AuthNotifier {
+  @override
+  Future<Map<String, dynamic>?> build() async => {
+    'id': 7,
+    'email': 'student@example.test',
+    'full_name': 'QA Student',
+    'role': 'student',
+  };
+}
+
 void main() {
-  testWidgets('analytics screen fits a phone width while loading',
-      (tester) async {
+  testWidgets('analytics screen fits a phone width while loading', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -33,8 +46,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('admin and profile surfaces render at a phone width',
-      (tester) async {
+  testWidgets('admin and profile surfaces render at a phone width', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -43,12 +57,11 @@ void main() {
         overrides: [
           adminUsersProvider(const AdminUserQuery())
               .overrideWith((ref) async => {'users': <dynamic>[], 'total': 0}),
-          adminUserStatsProvider
-              .overrideWith((ref) async => <String, dynamic>{}),
+          adminUserStatsProvider.overrideWith(
+            (ref) async => <String, dynamic>{},
+          ),
         ],
-        child: const MaterialApp(
-          home: Scaffold(body: UserManagementTab()),
-        ),
+        child: const MaterialApp(home: Scaffold(body: UserManagementTab())),
       ),
     );
     await tester.pumpAndSettle();
@@ -57,7 +70,21 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
-      const ProviderScope(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith(_StudentAuthNotifier.new),
+          courseListProvider.overrideWith(
+            (ref) async => {'courses': <dynamic>[]},
+          ),
+          studentDashboardProvider.overrideWith(
+            (ref) async => {
+              'courses': <dynamic>[],
+              'stats': <String, dynamic>{},
+              'upcoming': <dynamic>[],
+              'feedback': <dynamic>[],
+            },
+          ),
+        ],
         child: MaterialApp(home: ProfileScreen()),
       ),
     );
