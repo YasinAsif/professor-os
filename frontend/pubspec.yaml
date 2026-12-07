@@ -53,6 +53,7 @@ dev_dependencies:
 
 dependency_overrides:
   quill_native_bridge_windows: ^0.1.1
+  win32: ^6.2.0
 
 flutter:
   uses-material-design: true
