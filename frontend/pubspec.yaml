@@ -52,8 +52,7 @@ dev_dependencies:
   riverpod_generator: ^2.4.3
 
 dependency_overrides:
-  quill_native_bridge_windows: ^0.1.1
-  win32: ^6.2.0
+  quill_native_bridge_windows: 0.0.1
 
 flutter:
   uses-material-design: true
