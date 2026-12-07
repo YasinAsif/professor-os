@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.professoros.professor_os"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "25.1.8937393"
 
     lintOptions {
