@@ -1,15 +1,19 @@
 #!/bin/bash
+set -euo pipefail
+
 echo "=== Starting ProfessorOS on Azure App Service ==="
 cd "$(dirname "$0")/backend" || cd backend
 
-echo "Running database migrations (max 15s)..."
-timeout 15s python -m alembic upgrade head || echo "Alembic step completed or skipped"
+echo "Running database migrations..."
+python -m alembic upgrade head
 
-echo "Ensuring seed users (max 15s)..."
-timeout 15s python seed_dev.py || echo "Seed dev step completed or skipped"
-
-echo "Seeding clean demo showcase data (4 courses & complete OBE assessments)..."
-python seed_demo_showcase.py || echo "Demo seed step completed or skipped"
+if [ "${ENVIRONMENT:-production}" = "development" ] && [ "${ENABLE_DEV_SEED:-false}" = "true" ]; then
+  echo "Development seeding enabled: ensuring seed users & demo showcase..."
+  python seed_dev.py
+  python seed_demo_showcase.py
+else
+  echo "Production/non-seeded startup: skipping seed_dev.py and seed_demo_showcase.py."
+fi
 
 PORT="${WEBSITES_PORT:-${PORT:-8000}}"
 echo "Starting Uvicorn on port $PORT..."

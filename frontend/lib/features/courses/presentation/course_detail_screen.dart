@@ -76,6 +76,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
   Future<void> _exportCourseGradebookCsv() async {
     try {
       final token = await DioClient.getAccessToken();
+      if (token == null || token.isEmpty) return;
       final url = Uri.parse(
         '${ApiConstants.baseUrl}${ApiConstants.courseGradebookCsv(widget.courseId)}?token=$token',
       );
@@ -97,6 +98,39 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
           'CSV export error: ${ErrorParser.parse(e)}',
           status: ToastStatus.critical,
         );
+      }
+    }
+  }
+
+  Future<void> _leaveCourse() async {
+    final uid = ref.read(authProvider).valueOrNull?['id'] as int?;
+    if (uid == null) return;
+    final confirmed = await ProfConfirmSheet.show(
+      context,
+      title: 'Leave Course?',
+      body:
+          'You will be removed from this course roster. You can rejoin with the course join code before graded exams are recorded.',
+      confirmLabel: 'Leave Course',
+      isDangerous: true,
+    );
+    if (confirmed != true) return;
+    try {
+      await CourseRepository().removeEnrollment(widget.courseId, uid);
+      ref.invalidate(courseListProvider);
+      ref.invalidate(studentDashboardProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('You have left the course.'),
+          backgroundColor: AppColors.successGreen,
+        ));
+        context.go('/dashboard');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: AppColors.dangerRose,
+        ));
       }
     }
   }
@@ -198,6 +232,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     ),
                   ]
                 : [
+                    if (ref.watch(authProvider).valueOrNull?['role'] == 'student')
+                      IconButton(
+                        tooltip: 'Leave Course',
+                        icon: const Icon(Icons.logout_rounded,
+                            color: AppColors.dangerRose),
+                        onPressed: _leaveCourse,
+                      ),
                     IconButton(
                       tooltip: 'Ask Course AI',
                       icon: const Icon(Icons.auto_awesome, color: AppColors.signal),
@@ -206,6 +247,24 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     ),
                   ])
             : [
+                if (ref.watch(authProvider).valueOrNull?['role'] == 'student')
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.logout_rounded,
+                          size: 16, color: AppColors.dangerRose),
+                      label: isNarrow
+                          ? const SizedBox.shrink()
+                          : const Text('Leave Course',
+                              style: TextStyle(color: AppColors.dangerRose)),
+                      onPressed: _leaveCourse,
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: AppColors.dangerRose),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: OutlinedButton.icon(
@@ -794,14 +853,13 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
                 children: [
                   _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF2648C8)),
-                  const SizedBox(width: 12),
                   _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF2648C8)),
-                  const SizedBox(width: 12),
                   _gradeStatCard('Internal', '${intScore.toStringAsFixed(1)} / 30', 'Quiz, Assign, Proj', const Color(0xFFF59E0B)),
-                  const SizedBox(width: 12),
                   _gradeStatCard('Total Grade', '${total.toStringAsFixed(1)} / 100', isPassing ? 'Passing' : 'Below par', isPassing ? const Color(0xFF2648C8) : AppColors.dangerRose),
                 ],
               ),
@@ -813,24 +871,24 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
   }
 
   Widget _gradeStatCard(String label, String value, String sub, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.04),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withOpacity(0.2)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
-            const SizedBox(height: 4),
-            Text(value, style: GoogleFonts.ibmPlexSans(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-            const SizedBox(height: 2),
-            Text(sub, style: GoogleFonts.ibmPlexSans(fontSize: 10.5, color: AppColors.textMuted)),
-          ],
-        ),
+    return Container(
+      constraints: const BoxConstraints(minWidth: 145),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withOpacity(0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          const SizedBox(height: 4),
+          Text(value, style: GoogleFonts.ibmPlexSans(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+          const SizedBox(height: 2),
+          Text(sub, style: GoogleFonts.ibmPlexSans(fontSize: 10.5, color: AppColors.textMuted)),
+        ],
       ),
     );
   }
@@ -1341,6 +1399,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       BuildContext context, int courseId) async {
     try {
       final token = await DioClient.getAccessToken();
+      if (token == null || token.isEmpty) return;
       final url = Uri.parse(
           '${ApiConstants.baseUrl}${ApiConstants.courseGradebookCsv(courseId)}?token=$token');
       if (await canLaunchUrl(url)) {
@@ -1421,8 +1480,11 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 8,
                       children: [
                         Text('Course Learning Outcomes (CLOs)',
                             style: GoogleFonts.ibmPlexSans(
@@ -1582,32 +1644,27 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                             height: 1.4),
                       ),
                       const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.archive_outlined,
-                            color: AppColors.dangerRose),
-                        label: const Text('Archive Course (Preserves Data)',
-                            style: TextStyle(
-                                color: AppColors.dangerRose,
-                                fontWeight: FontWeight.w600)),
-                        onPressed: () async {
-                          final confirm = await ProfConfirmSheet.show(
-                            context,
-                            title: 'Archive Course',
-                            body:
-                                'Are you sure you want to archive "${course['title']}"? This will hide it from active lists while keeping all student grades and rubrics preserved.',
-                          );
-                          if (confirm == true) {
+                      if (course['is_archived'] == true)
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.unarchive_outlined,
+                              color: AppColors.successGreen),
+                          label: const Text('Unarchive Course',
+                              style: TextStyle(
+                                  color: AppColors.successGreen,
+                                  fontWeight: FontWeight.w600)),
+                          onPressed: () async {
                             try {
                               final cid = course['id'] as int;
-                              await CourseRepository().archiveCourse(cid);
+                              await CourseRepository().unarchiveCourse(cid);
                               ref.invalidate(courseListProvider);
                               ref.invalidate(courseDetailProvider(cid));
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                         content: Text(
-                                            'Course archived successfully.')));
-                                context.go('/courses');
+                                            'Course restored to active lists.'),
+                                        backgroundColor:
+                                            AppColors.successGreen));
                               }
                             } catch (e) {
                               if (context.mounted) {
@@ -1617,14 +1674,59 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                                         backgroundColor: AppColors.dangerRose));
                               }
                             }
-                          }
-                        },
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.dangerRose),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 18, vertical: 12),
+                          },
+                          style: OutlinedButton.styleFrom(
+                            side:
+                                const BorderSide(color: AppColors.successGreen),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 12),
+                          ),
+                        )
+                      else
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.archive_outlined,
+                              color: AppColors.dangerRose),
+                          label: const Text('Archive Course (Preserves Data)',
+                              style: TextStyle(
+                                  color: AppColors.dangerRose,
+                                  fontWeight: FontWeight.w600)),
+                          onPressed: () async {
+                            final confirm = await ProfConfirmSheet.show(
+                              context,
+                              title: 'Archive Course',
+                              body:
+                                  'Are you sure you want to archive "${course['title']}"? This will hide it from active lists while keeping all student grades and rubrics preserved.',
+                            );
+                            if (confirm == true) {
+                              try {
+                                final cid = course['id'] as int;
+                                await CourseRepository().archiveCourse(cid);
+                                ref.invalidate(courseListProvider);
+                                ref.invalidate(courseDetailProvider(cid));
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Course archived successfully.')));
+                                  context.go('/courses');
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                          content: Text(ErrorParser.parse(e)),
+                                          backgroundColor:
+                                              AppColors.dangerRose));
+                                }
+                              }
+                            }
+                          },
+                          style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: AppColors.dangerRose),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 12),
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.delete_forever_outlined,
@@ -1717,6 +1819,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
   final List<CourseChatMessage> _messages = [];
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _chatFocusNode = FocusNode();
   bool _loading = false;
   late final String _sessionId;
   final Set<int> _expandedSourceIndexes = {};
@@ -1745,6 +1848,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
 
   @override
   void dispose() {
+    _chatFocusNode.dispose();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -2012,7 +2116,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                 children: [
                   Expanded(
                     child: KeyboardListener(
-                      focusNode: FocusNode(),
+                      focusNode: _chatFocusNode,
                       onKeyEvent: (event) {
                         if (event is KeyDownEvent &&
                             event.logicalKey == LogicalKeyboardKey.enter &&
@@ -2334,8 +2438,11 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2570,6 +2677,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
 
   Future<void> _downloadMaterial(String matId, String filename) async {
     final token = await DioClient.getAccessToken();
+    if (token == null || token.isEmpty) return;
     final url = Uri.parse(
       '${ApiConstants.baseUrl}/courses/${widget.courseId}/materials/$matId/download?token=$token',
     );

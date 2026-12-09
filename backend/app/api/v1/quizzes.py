@@ -27,6 +27,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user, require_roles
+from app.core.auth_guards import verify_course_staff_access
 from app.core.config import get_settings
 from app.db.base import get_db
 from app.models.user import User
@@ -228,9 +229,10 @@ async def ingest_course_material(
       - Path Traversal: Enforces regex sanitization on filename.
       - DoS: Caps file size at 25MB via streamed buffer.
     """
-    course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(course_id, user)
+        await verify_course_staff_access(db, course_id, user, allow_ta=True)
+    except HTTPException:
+        raise
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -402,7 +404,7 @@ async def download_course_material(
     target_name = "course_material.pdf"
     if os.path.exists(upload_dir):
         for fname in os.listdir(upload_dir):
-            if fname.startswith(safe_mat_id) or fname == safe_mat_id:
+            if fname == safe_mat_id or fname.startswith(f"{safe_mat_id}_"):
                 target_file = os.path.join(upload_dir, fname)
                 parts = fname.split("_", 1)
                 target_name = parts[1] if len(parts) == 2 else fname
@@ -411,13 +413,14 @@ async def download_course_material(
     if not target_file or not os.path.isfile(target_file):
         raise HTTPException(status_code=404, detail="Course material file not found.")
 
+    safe_dl_name = re.sub(r'[\r\n";/\\]', "_", target_name).strip() or "course_material.pdf"
     return FileResponse(
         target_file,
-        filename=target_name,
+        filename=safe_dl_name,
         media_type="application/octet-stream",
         headers={
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'attachment; filename="{target_name}"',
+            "Content-Disposition": f'attachment; filename="{safe_dl_name}"',
         },
     )
 
@@ -430,9 +433,10 @@ async def delete_course_material(
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
     """Deletes an uploaded course lecture document and unindexes its chunks."""
-    course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(course_id, user)
+        await verify_course_staff_access(db, course_id, user, allow_ta=True)
+    except HTTPException:
+        raise
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -443,7 +447,7 @@ async def delete_course_material(
     deleted_filename = None
     if os.path.exists(upload_dir):
         for fname in os.listdir(upload_dir):
-            if fname.startswith(safe_mat_id) or fname == safe_mat_id:
+            if fname == safe_mat_id or fname.startswith(f"{safe_mat_id}_"):
                 target_file = os.path.join(upload_dir, fname)
                 if os.path.isfile(target_file):
                     os.remove(target_file)
@@ -512,7 +516,7 @@ async def publish_quiz(
 
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(assignment.course_id, user)
+        await course_svc.verify_course_management_access(assignment.course_id, user)
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -543,9 +547,10 @@ async def list_course_question_bank(
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
     """Lists question repository items with Bloom cognitive calibration and status filters."""
-    course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(course_id, user)
+        await verify_course_staff_access(db, course_id, user, allow_ta=True)
+    except HTTPException:
+        raise
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -604,7 +609,7 @@ async def approve_question(
 
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(question.course_id, user)
+        await course_svc.verify_course_management_access(question.course_id, user)
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -638,7 +643,7 @@ async def reject_question(
 
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(question.course_id, user)
+        await course_svc.verify_course_management_access(question.course_id, user)
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -673,7 +678,7 @@ async def update_question(
 
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(question.course_id, user)
+        await course_svc.verify_course_management_access(question.course_id, user)
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -737,7 +742,7 @@ async def add_questions_to_quiz(
 
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(assignment.course_id, user)
+        await course_svc.verify_course_management_access(assignment.course_id, user)
     except (ValueError, PermissionError) as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
 
@@ -752,7 +757,11 @@ async def add_questions_to_quiz(
 
         # Check question exists, belongs to same course, and is approved
         qb_item = await db.get(QuestionBankItem, item_uuid)
-        if not qb_item or qb_item.course_id != assignment.course_id:
+        if (
+            not qb_item
+            or qb_item.course_id != assignment.course_id
+            or qb_item.status != QuestionStatusEnum.APPROVED.value
+        ):
             continue
 
         # Check if already added
@@ -812,24 +821,24 @@ async def start_quiz_attempt(
         except (ValueError, PermissionError) as auth_err:
             raise HTTPException(status_code=403, detail=str(auth_err))
 
-    # Check for active (in-progress) attempt
+    # Check for active (in-progress) attempt with row-level lock when supported
     res_active = await db.execute(
         select(StudentQuizAttempt).where(
             StudentQuizAttempt.quiz_id == q_uuid,
             StudentQuizAttempt.student_id == user.id,
             StudentQuizAttempt.submitted_at.is_(None),
-        ).order_by(StudentQuizAttempt.started_at.desc()).limit(1)
+        ).order_by(StudentQuizAttempt.started_at.desc()).limit(1).with_for_update()
     )
     active_attempt = res_active.scalar_one_or_none()
 
     if not active_attempt:
-        # Check max attempts limit
+        # Lock completed rows to serialize max_attempts check under concurrency
         res_completed = await db.execute(
             select(StudentQuizAttempt).where(
                 StudentQuizAttempt.quiz_id == q_uuid,
                 StudentQuizAttempt.student_id == user.id,
                 StudentQuizAttempt.submitted_at.is_not(None),
-            )
+            ).with_for_update()
         )
         completed_count = len(res_completed.scalars().all())
         if completed_count >= (quiz_config.max_attempts or 1):
@@ -899,7 +908,7 @@ async def start_quiz_attempt(
             )
 
     if quiz_config.randomize_order:
-        random.shuffle(sanitized)
+        random.Random(str(active_attempt.attempt_id)).shuffle(sanitized)
 
     return StartAttemptResponse(
         attempt_id=str(active_attempt.attempt_id),
@@ -950,9 +959,12 @@ async def submit_quiz_attempt(
             started = started.replace(tzinfo=timezone.utc)
         elapsed_sec = (now - started).total_seconds()
         if elapsed_sec > (quiz_config.time_limit_minutes * 60 + 120):
+            attempt.submitted_at = now
+            attempt.auto_score = Decimal("0.00")
+            await db.commit()
             raise HTTPException(
                 status_code=400,
-                detail="Quiz time limit has expired.",
+                detail="Quiz time limit has expired. This attempt has been closed.",
             )
 
     # Load authoritative quiz questions for this quiz_id (prevents cross-quiz injection & partial-answer exploit)
@@ -963,6 +975,16 @@ async def submit_quiz_attempt(
         .order_by(QuizQuestion.order_index.asc())
     )
     quiz_q_rows = qq_res.all()
+
+    if not quiz_q_rows and assignment:
+        qb_res = await db.execute(
+            select(QuestionBankItem).where(
+                QuestionBankItem.course_id == assignment.course_id,
+                QuestionBankItem.status == QuestionStatusEnum.APPROVED.value,
+            )
+        )
+        from types import SimpleNamespace
+        quiz_q_rows = [(SimpleNamespace(points=1.0), qb) for qb in qb_res.scalars().all()]
 
     # Index submitted answers by unique question_id (first/latest unique entry per question)
     submitted_by_qid: dict[str, Any] = {}
@@ -1093,22 +1115,22 @@ async def get_quiz_attempt_result(
 
     # Access check: student owner OR course instructor/admin
     is_owner = attempt.student_id == user.id
+    is_staff_viewer = False
     if not is_owner:
         if not quiz_config:
             raise HTTPException(status_code=403, detail="Unauthorized to view this attempt result.")
         assignment = await db.get(Assignment, quiz_config.assignment_id)
         if not assignment:
             raise HTTPException(status_code=403, detail="Unauthorized to view this attempt result.")
-        from app.core.auth_guards import verify_course_staff_access
         await verify_course_staff_access(db, assignment.course_id, user, allow_ta=True)
+        is_staff_viewer = True
 
-    is_staff = getattr(user.role, "value", user.role) in ["professor", "admin", "ta"]
     assignment_obj = (
         await db.get(Assignment, quiz_config.assignment_id)
         if quiz_config and quiz_config.assignment_id
         else None
     )
-    show_answers = True if is_staff else bool(
+    show_answers = True if is_staff_viewer else bool(
         (quiz_config.show_answers_after if quiz_config else True)
         and (getattr(assignment_obj, "show_results_after", True) if assignment_obj else True)
     )

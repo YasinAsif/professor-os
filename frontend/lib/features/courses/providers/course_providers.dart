@@ -33,6 +33,20 @@ final studentDashboardProvider =
   return await repo.getStudentDashboard();
 });
 
+final taDashboardProvider =
+    FutureProvider<Map<String, dynamic>>((ref) async {
+  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  if (uid == null) {
+    return {
+      'courses': <dynamic>[],
+      'pending_assignments': <dynamic>[],
+      'stats': <String, dynamic>{},
+    };
+  }
+  final repo = ref.read(courseRepositoryProvider);
+  return await repo.getTaDashboard();
+});
+
 /// Single course detail.
 final courseDetailProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, courseId) async {
@@ -58,6 +72,8 @@ final assignmentListProvider =
 /// Enrolled students for a course.
 final courseEnrollmentsProvider =
     FutureProvider.family<List<dynamic>, int>((ref, courseId) async {
+  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  if (uid == null) return <dynamic>[];
   final repo = ref.read(courseRepositoryProvider);
   return await repo.listEnrollments(courseId);
 });
@@ -65,6 +81,8 @@ final courseEnrollmentsProvider =
 /// CLOs for a course.
 final courseClosProvider =
     FutureProvider.family<List<dynamic>, int>((ref, courseId) async {
+  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  if (uid == null) return <dynamic>[];
   final repo = ref.read(courseRepositoryProvider);
   return await repo.listClos(courseId);
 });
@@ -73,6 +91,8 @@ final courseClosProvider =
 final courseMaterialsProvider =
     FutureProvider.family<List<Map<String, dynamic>>, int>(
         (ref, courseId) async {
+  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  if (uid == null) return <Map<String, dynamic>>[];
   final repo = ref.read(courseRepositoryProvider);
   return await repo.getCourseMaterials(courseId);
 });
@@ -81,6 +101,8 @@ final courseMaterialsProvider =
 /// Student grade summary (Midterm /20, Final /50, Internal /30, Total /100)
 final studentCourseGradesProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, courseId) async {
+  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  if (uid == null) return <String, dynamic>{};
   final repo = ref.read(courseRepositoryProvider);
   return await repo.getMyCourseGrades(courseId);
 });

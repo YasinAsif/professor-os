@@ -10,6 +10,7 @@ import pytest
 
 # Ensure TESTING flag is set BEFORE any application modules import settings/lifespan
 os.environ["TESTING"] = "1"
+os.environ["CODE_EXECUTION_PROVIDER"] = "mock"
 
 # Guarantee that no tests touch the live/dev database.
 # If TEST_PG_URL is set (for explicit opt-in pg tests against scratch DB), use it.

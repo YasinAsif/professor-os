@@ -62,6 +62,16 @@ async def cache_set(key: str, value: dict, ttl: int = CACHE_TTL) -> None:
         logger.warning(f"Redis cache_set error: {e}")
 
 
+async def cache_delete(key: str) -> None:
+    """Delete a cached key (silently fails if Redis unavailable)."""
+    try:
+        r = await get_redis()
+        if r is not None:
+            await r.delete(key)
+    except Exception as e:
+        logger.warning(f"Redis cache_delete error: {e}")
+
+
 # In-memory blacklist fallback for development or when Redis is temporarily unavailable.
 # Values are expiry timestamps so the fallback cannot grow forever.
 _token_blacklist_memory: dict[str, float] = {}

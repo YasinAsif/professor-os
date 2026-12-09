@@ -34,6 +34,10 @@ class CourseRepository {
     await _dio.delete(ApiConstants.course(id));
   }
 
+  Future<void> unarchiveCourse(int id) async {
+    await _dio.post('${ApiConstants.course(id)}/unarchive');
+  }
+
   Future<void> permanentlyDeleteCourse(int id) async {
     await _dio.delete(ApiConstants.permanentDeleteCourse(id));
   }
@@ -154,10 +158,11 @@ class CourseRepository {
 
   Future<Map<String, dynamic>> submitFile(
       int courseId, int aid, List<int> fileBytes, String filename,
-      {bool autoSubmitted = false}) async {
+      {bool autoSubmitted = false, int? attemptId}) async {
     final formData = FormData.fromMap({
       'file': MultipartFile.fromBytes(fileBytes, filename: filename),
       'auto_submitted': autoSubmitted.toString(),
+      if (attemptId != null) 'attempt_id': attemptId.toString(),
     });
     final response = await _dio.post(
       ApiConstants.submitFile(courseId, aid),
@@ -247,11 +252,17 @@ class CourseRepository {
     return response.data as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> aiGradeSubmission(int sid,
-      {bool sync = true}) async {
+  Future<Map<String, dynamic>> aiGradeSubmission(
+    int sid, {
+    bool sync = true,
+    bool previewOnly = false,
+  }) async {
     final response = await _dio.post(
       ApiConstants.aiGradeSubmission(sid),
-      queryParameters: {'sync': sync},
+      queryParameters: {
+        'sync': sync,
+        if (previewOnly) 'preview_only': true,
+      },
     );
     return response.data as Map<String, dynamic>;
   }
@@ -267,6 +278,11 @@ class CourseRepository {
 
   Future<Map<String, dynamic>> getStudentDashboard() async {
     final response = await _dio.get(ApiConstants.studentDashboard);
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getTaDashboard() async {
+    final response = await _dio.get('/users/me/ta-dashboard');
     return response.data as Map<String, dynamic>;
   }
 
@@ -510,6 +526,60 @@ class CourseRepository {
 
   Future<Map<String, dynamic>> getMyCourseGrades(int courseId) async {
     final response = await _dio.get('${ApiConstants.course(courseId)}/grades/me');
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getMasterCourseParity(
+    int masterCourseId, {
+    String? semester,
+  }) async {
+    final response = await _dio.get(
+      '${ApiConstants.courses}/master/$masterCourseId/parity',
+      queryParameters: semester != null && semester.trim().isNotEmpty
+          ? {'semester': semester.trim()}
+          : null,
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
+  // ── Code Execution & Compiler ──
+
+  Future<Map<String, dynamic>> getCodeLanguages() async {
+    final response = await _dio.get(ApiConstants.codeLanguages);
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> runCode(
+    int courseId,
+    int aid,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.post(
+      ApiConstants.runCode(courseId, aid),
+      data: payload,
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> verifyCodingSolution(
+    int courseId,
+    int aid,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.post(
+      ApiConstants.verifySolution(courseId, aid),
+      data: payload,
+    );
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> verifyDraftCodingSolution(
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _dio.post(
+      ApiConstants.codeVerifyDraft,
+      data: payload,
+    );
     return response.data as Map<String, dynamic>;
   }
 }

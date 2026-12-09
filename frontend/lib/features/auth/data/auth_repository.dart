@@ -71,13 +71,20 @@ class AuthRepository {
   }
 
   Future<void> signOutAll() async {
-    await _dio.delete(ApiConstants.signOutAll);
-    await DioClient.clearTokens();
+    try {
+      await _dio.delete(ApiConstants.signOutAll);
+    } catch (_) {
+      // Best-effort revocation; local tokens must always be cleared.
+    } finally {
+      await DioClient.clearTokens();
+    }
   }
 
   Future<void> logout() async {
     try {
       await _dio.post(ApiConstants.logout);
+    } catch (_) {
+      // Do not fail local logout when offline or when access token is expired.
     } finally {
       await DioClient.clearTokens();
     }

@@ -59,6 +59,7 @@ async def get_student_dashboard(
         .join(Enrollment)
         .where(
             Enrollment.user_id == user.id,
+            Enrollment.role == "student",
             Course.is_archived == False,
         )
         .options(selectinload(Course.assignments))
@@ -70,13 +71,117 @@ async def get_student_dashboard(
     submissions = {}
     if assignment_ids:
         submission_result = await db.execute(
-            select(Submission).where(
+            select(Submission)
+            .where(
                 Submission.student_id == user.id,
                 Submission.assignment_id.in_(assignment_ids),
             )
+            .order_by(Submission.submitted_at.asc(), Submission.id.asc())
         )
         submissions = {submission.assignment_id: submission for submission in submission_result.scalars().all()}
     return build_student_dashboard(courses, assignments, submissions)
+
+
+@router.get("/users/me/ta-dashboard")
+async def get_ta_dashboard(
+    user: Annotated[User, Depends(require_roles("ta", "admin"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Aggregated TA workload dashboard in one round-trip (avoids client N+1+M fan-out)."""
+    from sqlalchemy import func
+    from app.models.assignment import Assignment, assignment_ta_table
+    from app.models.submission import SubmissionStatus
+
+    courses_result = await db.execute(
+        select(Course)
+        .join(Enrollment)
+        .where(
+            Enrollment.user_id == user.id,
+            Enrollment.role == "ta",
+            Course.is_archived == False,
+        )
+        .order_by(Course.created_at.desc())
+    )
+    courses = list(courses_result.scalars().unique().all())
+    course_ids = [c.id for c in courses]
+    course_map = {c.id: c for c in courses}
+
+    delegated_aids: set[int] = set()
+    if course_ids:
+        del_res = await db.execute(
+            select(assignment_ta_table.c.assignment_id)
+            .join(Assignment, Assignment.id == assignment_ta_table.c.assignment_id)
+            .where(
+                assignment_ta_table.c.user_id == user.id,
+                Assignment.course_id.in_(course_ids),
+            )
+        )
+        delegated_aids = {row[0] for row in del_res.all()}
+
+    published_assignments = []
+    if delegated_aids and course_ids:
+        a_res = await db.execute(
+            select(Assignment).where(
+                Assignment.id.in_(delegated_aids),
+                Assignment.course_id.in_(course_ids),
+            )
+        )
+        published_assignments = [
+            a
+            for a in a_res.scalars().all()
+            if str(getattr(a.status, "value", a.status) or "").lower() == "published"
+        ]
+    aid_list = [a.id for a in published_assignments]
+
+    pending_counts: dict[int, int] = {}
+    total_counts: dict[int, int] = {}
+    if aid_list:
+        counts_res = await db.execute(
+            select(Submission.assignment_id, Submission.status, func.count(Submission.id))
+            .where(Submission.assignment_id.in_(aid_list))
+            .group_by(Submission.assignment_id, Submission.status)
+        )
+        for aid_row, status_val, cnt in counts_res.all():
+            c_int = int(cnt or 0)
+            total_counts[aid_row] = total_counts.get(aid_row, 0) + c_int
+            if str(getattr(status_val, "value", status_val) or "").lower() == SubmissionStatus.PENDING.value:
+                pending_counts[aid_row] = pending_counts.get(aid_row, 0) + c_int
+
+    pending_assignments = []
+    for a in published_assignments:
+        p_cnt = pending_counts.get(a.id, 0)
+        if p_cnt > 0:
+            c = course_map.get(a.course_id)
+            pending_assignments.append({
+                "course_id": a.course_id,
+                "course_title": c.title if c else "Course",
+                "course_code": c.code if c else "",
+                "assignment_id": a.id,
+                "assignment_title": a.title,
+                "pending_count": p_cnt,
+                "total_count": total_counts.get(a.id, 0),
+                "deadline": a.deadline.isoformat() if a.deadline else None,
+            })
+
+    total_pending = sum(item["pending_count"] for item in pending_assignments)
+    return {
+        "courses": [
+            {
+                "id": c.id,
+                "title": c.title,
+                "code": c.code,
+                "semester": c.semester,
+                "section": getattr(c, "section", None),
+            }
+            for c in courses
+        ],
+        "pending_assignments": pending_assignments,
+        "stats": {
+            "total_courses": len(courses),
+            "pending_submissions": total_pending,
+            "assignments_with_pending": len(pending_assignments),
+        },
+    }
 
 
 @router.put("/users/me", response_model=UserResponse)
@@ -167,6 +272,8 @@ async def update_user_status(
     admin: Annotated[User, Depends(require_roles("admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user_id == admin.id and not body.is_active:
+        raise HTTPException(status_code=400, detail="Administrators cannot suspend their own account.")
     svc = UserService(db)
     try:
         updated = await svc.update_status(user_id, body.is_active)
@@ -181,6 +288,8 @@ async def delete_user(
     admin: Annotated[User, Depends(require_roles("admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user_id == admin.id:
+        raise HTTPException(status_code=400, detail="Administrators cannot delete their own account.")
     svc = UserService(db)
     try:
         await svc.delete_user(user_id)
@@ -240,6 +349,8 @@ async def update_user_role(
     admin: Annotated[User, Depends(require_roles("admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user_id == admin.id and body.role != "admin":
+        raise HTTPException(status_code=400, detail="Administrators cannot demote their own role.")
     svc = UserService(db)
     try:
         return await svc.update_user_role(user_id, body.role)

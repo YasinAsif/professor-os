@@ -127,9 +127,15 @@ class SubmissionService:
             if now > dl and not assignment.allow_late and not auto_submitted:
                 raise ValueError("The submission deadline has passed and late submissions are not allowed.")
 
+        # Check graded lock BEFORE writing anything to disk
+        existing = await self._get_submission(assignment_id, student_id)
+        if existing and existing.status == SubmissionStatus.GRADED.value:
+            raise ValueError("This assignment has already been evaluated and graded. Submissions can no longer be modified.")
+
         # Persist file to disk
         SUBMISSIONS_DIR.mkdir(parents=True, exist_ok=True)
         original_name = Path(filename or "submission.bin").name
+        safe_display_name = re.sub(r'[\r\n";/\\]', "_", original_name).strip() or "submission.bin"
         safe_name_part = re.sub(r"[^A-Za-z0-9_.-]", "_", original_name) or "submission.bin"
         
         # Block dangerous executable files
@@ -141,13 +147,10 @@ class SubmissionService:
         file_path = SUBMISSIONS_DIR / safe_name
         file_path.write_bytes(file_bytes)
 
-        existing = await self._get_submission(assignment_id, student_id)
         if existing:
-            if existing.status == SubmissionStatus.GRADED.value:
-                raise ValueError("This assignment has already been evaluated and graded. Submissions can no longer be modified.")
             existing.submission_type = "file"
             existing.file_path = str(file_path)
-            existing.file_name = filename
+            existing.file_name = safe_display_name
             existing.content = None
             existing.status = SubmissionStatus.PENDING.value
             existing.auto_submitted = auto_submitted
@@ -164,7 +167,7 @@ class SubmissionService:
             student_id=student_id,
             submission_type="file",
             file_path=str(file_path),
-            file_name=filename,
+            file_name=safe_display_name,
             status=SubmissionStatus.PENDING.value,
             auto_submitted=auto_submitted,
         )
@@ -222,19 +225,29 @@ class SubmissionService:
             raise ValueError("Assignment not found.")
         validate_grade_score(data.score, float(assignment.max_marks or 0))
 
+        prev_score = submission.score
         submission.score = data.score
         submission.feedback = data.feedback
         submission.status = SubmissionStatus.GRADED.value
         submission.graded_by_id = grader_id
         submission.graded_at = datetime.now(timezone.utc)
 
-        # Clear needs_review flag upon human grading confirmation
+        # Clear needs_review flag upon human grading confirmation and record grade history
         metadata = {}
         if submission.evaluation_metadata:
             try:
                 metadata = json.loads(submission.evaluation_metadata)
             except Exception:
                 metadata = {}
+        history = list(metadata.get("grade_history") or [])
+        history.append({
+            "previous_score": prev_score,
+            "score": data.score,
+            "graded_by_id": grader_id,
+            "graded_at": submission.graded_at.isoformat(),
+            "source": "manual",
+        })
+        metadata["grade_history"] = history
         metadata["needs_review"] = False
         metadata["triage_reasons"] = []
         submission.evaluation_metadata = json.dumps(metadata)
@@ -267,7 +280,10 @@ class SubmissionService:
             .options(selectinload(Submission.student), selectinload(Submission.graded_by))
             .where(Submission.id == submission_id)
         )
-        return result.scalar_one()
+        submission = result.scalar_one_or_none()
+        if not submission:
+            raise ValueError("Submission not found.")
+        return submission
 
     async def _recompute_analytics(self, assignment_id: int) -> None:
         """Pull real scores from DB and refresh the course analytics snapshot."""
@@ -285,7 +301,8 @@ class SubmissionService:
             from app.services.analytics_service import AnalyticsService
             from app.services.cache_service import cache_delete
             analytics_svc = AnalyticsService(self.db)
-            await analytics_svc.compute_analytics_from_db(course_id)
+            async with self.db.begin_nested():
+                await analytics_svc.compute_analytics_from_db(course_id)
             await cache_delete(f"analytics:{course_id}")
         except Exception as e:
             print(f"[ANALYTICS] Recompute failed: {e}")

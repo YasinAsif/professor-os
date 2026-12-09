@@ -256,13 +256,32 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isNarrow = constraints.maxWidth < 640;
+                final homePath = role == 'admin'
+                    ? '/admin'
+                    : role == 'ta'
+                        ? '/ta-dashboard'
+                        : role == 'student'
+                            ? '/dashboard'
+                            : '/courses';
+                final loadedCourses = (coursesAsync.valueOrNull?['courses']
+                        as List<dynamic>?) ??
+                    const [];
+                final activeSemesters = loadedCourses
+                    .where((c) => c is Map && c['is_archived'] != true)
+                    .map((c) => (c as Map)['semester']?.toString().trim() ?? '')
+                    .where((s) => s.isNotEmpty)
+                    .toSet()
+                    .toList();
+                final termBadge = activeSemesters.length == 1
+                    ? '${activeSemesters.first.toUpperCase()}  ·  CATALOG'
+                    : 'ACADEMIC CATALOG';
                 final heading = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const ProfBreadcrumbs(
+                    ProfBreadcrumbs(
                       items: [
-                        BreadcrumbItem(label: 'Home', path: '/dashboard'),
-                        BreadcrumbItem(label: 'Courses'),
+                        BreadcrumbItem(label: 'Home', path: homePath),
+                        const BreadcrumbItem(label: 'Courses'),
                       ],
                     ),
                     Text(
@@ -299,7 +318,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          'SPRING 2027  ·  STMU',
+                          termBadge,
                           style: GoogleFonts.ibmPlexMono(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
@@ -573,13 +592,16 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                   );
                 }
 
-                // Group offerings by master_course_id / code into a single Master Course card
+                // Group offerings by (master_course_id / code, semester) so
+                // sections from different semesters never merge into one card.
                 final Map<String, _CourseGroup> grouped = {};
                 for (final c in courses) {
-                  final groupKey =
+                  final baseKey =
                       c['master_course_id']?.toString() ??
                       c['code']?.toString() ??
                       c['id'].toString();
+                  final semKey = (c['semester'] ?? '').toString().trim().toLowerCase();
+                  final groupKey = '$baseKey::$semKey';
                   if (!grouped.containsKey(groupKey)) {
                     grouped[groupKey] = _CourseGroup(
                       key: groupKey,
@@ -617,6 +639,32 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                           group: group,
                           isProf: isProf,
                           isDark: isDark,
+                          onUnarchive: (isProf && group.isArchived)
+                              ? (cid) async {
+                                  try {
+                                    await CourseRepository().unarchiveCourse(cid);
+                                    ref.invalidate(courseListProvider);
+                                    ref.invalidate(courseDetailProvider(cid));
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                        content: Text(
+                                            'Course restored to active lists.'),
+                                        backgroundColor: AppColors.verified,
+                                      ));
+                                    }
+                                  } catch (e) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(SnackBar(
+                                        content: Text(ErrorParser.parse(e)),
+                                        backgroundColor:
+                                            AppColors.feedbackRed,
+                                      ));
+                                    }
+                                  }
+                                }
+                              : null,
                         );
                       }, childCount: courseGroups.length),
                     );
@@ -704,11 +752,13 @@ class _CourseCard extends StatefulWidget {
   final _CourseGroup group;
   final bool isProf;
   final bool isDark;
+  final Future<void> Function(int courseId)? onUnarchive;
 
   const _CourseCard({
     required this.group,
     required this.isProf,
     required this.isDark,
+    this.onUnarchive,
   });
 
   @override
@@ -718,12 +768,88 @@ class _CourseCard extends StatefulWidget {
 class _CourseCardState extends State<_CourseCard> {
   bool _hovered = false;
 
+  void _showSectionPicker(BuildContext context) {
+    final group = widget.group;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${group.code} • ${group.title}',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: context.t.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Select a section (${group.semester})',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  color: context.t.ink2,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: group.sections.length,
+                  separatorBuilder: (_, __) => Divider(color: context.t.border, height: 1),
+                  itemBuilder: (ctx, i) {
+                    final sec = group.sections[i];
+                    final secName = sec['section'] as String? ?? 'Section';
+                    final secProf = sec['professor_name'] as String? ?? 'Faculty Instructor';
+                    final stuCount = (sec['enrollment_count'] as num?)?.toInt() ?? 0;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      title: Text(
+                        '$secName • $secProf',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontWeight: FontWeight.w600,
+                          color: context.t.ink,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '$stuCount students',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 12.5,
+                          color: context.t.ink2,
+                        ),
+                      ),
+                      trailing: Icon(Icons.arrow_forward_rounded, size: 18, color: context.t.accentInk),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        context.go('/courses/${sec['id']}');
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
     final sections = group.sections;
     final primaryCourse = sections.first;
     final hasMultipleSections = sections.length > 1;
+    final visibleSections = sections.take(2).toList();
+    final overflowCount = sections.length - visibleSections.length;
 
     final surface = context.t.surface;
     final surfaceHover = context.t.surface2;
@@ -753,7 +879,9 @@ class _CourseCardState extends State<_CourseCard> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: InkWell(
-        onTap: () => context.go('/courses/${primaryCourse['id']}'),
+        onTap: hasMultipleSections
+            ? () => _showSectionPicker(context)
+            : () => context.go('/courses/${primaryCourse['id']}'),
         borderRadius: BorderRadius.circular(20),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
@@ -829,6 +957,37 @@ class _CourseCardState extends State<_CourseCard> {
                       ],
                     ),
                   ),
+                  if (isArchived && widget.onUnarchive != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: () {
+                        final cid = primaryCourse['id'] as int?;
+                        if (cid != null) widget.onUnarchive!(cid);
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.successGreen.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.successGreen.withOpacity(0.35),
+                          ),
+                        ),
+                        child: Text(
+                          'Unarchive',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.successGreen,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -886,49 +1045,78 @@ class _CourseCardState extends State<_CourseCard> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: sections.map((sec) {
-                        final secName = sec['section'] as String? ?? 'Section';
-                        final secProf = sec['professor_name'] as String? ?? '';
-                        final chipLabel = secProf.isNotEmpty
-                            ? '$secName • $secProf'
-                            : secName;
-                        return InkWell(
-                          onTap: () => context.go('/courses/${sec['id']}'),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF2648C8).withOpacity(0.08),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: const Color(0xFF2648C8).withOpacity(0.2),
+                      children: [
+                        ...visibleSections.map((sec) {
+                          final secName = sec['section'] as String? ?? 'Section';
+                          final secProf = sec['professor_name'] as String? ?? '';
+                          final chipLabel = secProf.isNotEmpty
+                              ? '$secName • $secProf'
+                              : secName;
+                          return InkWell(
+                            onTap: () => context.go('/courses/${sec['id']}'),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2648C8).withOpacity(0.08),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: const Color(0xFF2648C8).withOpacity(0.2),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      chipLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF2648C8),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 11,
+                                    color: Color(0xFF2648C8),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  chipLabel,
-                                  style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF2648C8),
-                                  ),
+                          );
+                        }),
+                        if (overflowCount > 0)
+                          InkWell(
+                            onTap: () => _showSectionPicker(context),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2648C8).withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '+$overflowCount more',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF2648C8),
                                 ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 11,
-                                  color: Color(0xFF2648C8),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
-                        );
-                      }).toList(),
+                      ],
                     ),
                   ],
                 ],

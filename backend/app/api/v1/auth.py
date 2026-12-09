@@ -27,6 +27,12 @@ _EMAIL_RATE_LIMIT_SECONDS = 60
 def _check_email_rate_limit(email: str) -> None:
     """Raise 429 if the same email was used within the cooldown window."""
     now = time.monotonic()
+    if len(_email_rate_limit) > 5000:
+        expired = [k for k, ts in _email_rate_limit.items() if (now - ts) >= _EMAIL_RATE_LIMIT_SECONDS]
+        for k in expired:
+            _email_rate_limit.pop(k, None)
+        if len(_email_rate_limit) > 5000:
+            _email_rate_limit.clear()
     last = _email_rate_limit.get(email)
     if last and (now - last) < _EMAIL_RATE_LIMIT_SECONDS:
         remaining = int(_EMAIL_RATE_LIMIT_SECONDS - (now - last))
@@ -76,7 +82,8 @@ async def login(
     from app.services.cache_service import allow_login_attempt, clear_login_attempts
 
     email = body.email.strip().lower()
-    forwarded_for = request.headers.get("x-forwarded-for")
+    settings = get_settings()
+    forwarded_for = request.headers.get("x-forwarded-for") if settings.TRUST_PROXY_HEADERS else None
     client_ip = (
         forwarded_for.split(",")[0].strip()
         if forwarded_for

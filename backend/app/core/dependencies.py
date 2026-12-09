@@ -78,7 +78,7 @@ async def get_current_user(
             if isinstance(raw_iat, (int, float))
             else raw_iat
         )
-        if iat_dt < token_valid_after:
+        if iat_dt < token_valid_after.replace(microsecond=0):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session has been revoked. Please sign in again.",

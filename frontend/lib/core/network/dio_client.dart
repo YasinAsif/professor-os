@@ -7,6 +7,8 @@ const _storage = FlutterSecureStorage();
 
 class DioClient {
   static Dio? _instance;
+  static final _RefreshLock _refreshLock = _RefreshLock();
+  static void Function()? onSessionExpired;
 
   static Dio get instance {
     _instance ??= _createDio();
@@ -77,11 +79,29 @@ class DioClient {
 
   /// Manually trigger token refresh using stored refresh token.
   static Future<String?> refreshToken() async {
-    final refreshToken = await _storage.read(key: 'refresh_token');
-    if (refreshToken == null || refreshToken.isEmpty) {
-      await clearTokens();
-      return null;
-    }
+    return _refreshLock.performRefresh(() async {
+      final stored = await _storage.read(key: 'refresh_token');
+      if (stored == null || stored.isEmpty) {
+        await clearTokens();
+        onSessionExpired?.call();
+        return null;
+      }
+      return _executeRefresh(stored, clearOnAuthFailure: true);
+    });
+  }
+
+  /// Refresh using an explicit refresh token (e.g., stored biometric token after logout).
+  static Future<String?> refreshWithToken(String refreshToken) async {
+    if (refreshToken.isEmpty) return null;
+    return _refreshLock.performRefresh(() async {
+      return _executeRefresh(refreshToken, clearOnAuthFailure: false);
+    });
+  }
+
+  static Future<String?> _executeRefresh(
+    String refreshToken, {
+    required bool clearOnAuthFailure,
+  }) async {
     try {
       final refreshDio = Dio(BaseOptions(
         baseUrl: ApiConstants.baseUrl,
@@ -97,15 +117,21 @@ class DioClient {
         final newAccess = data['access_token'] as String?;
         if (newAccess != null && newAccess.isNotEmpty) {
           await _storage.write(key: 'access_token', value: newAccess);
+          await _storage.write(key: 'refresh_token', value: refreshToken);
           return newAccess;
         }
       }
     } on DioException catch (error) {
-      // Do not erase a valid refresh token just because the API is down.
+      // Do not erase a valid refresh token just because the API is temporarily down.
       final status = error.response?.statusCode;
       if (status == null || status >= 500) return null;
-    } catch (_) {}
-    await clearTokens();
+    } catch (_) {
+      return null;
+    }
+    if (clearOnAuthFailure) {
+      await clearTokens();
+      onSessionExpired?.call();
+    }
     return null;
   }
 }
@@ -123,7 +149,6 @@ bool shouldAttemptTokenRefresh(DioException error) {
 /// all others wait for its result.
 class _AuthInterceptor extends Interceptor {
   final Dio _dio;
-  final _refreshLock = _RefreshLock();
 
   _AuthInterceptor(this._dio);
 
@@ -145,8 +170,8 @@ class _AuthInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     if (shouldAttemptTokenRefresh(err)) {
-      // Wait for or trigger token refresh
-      final newAccess = await _refreshLock.performRefresh(_doRefresh);
+      // Wait for or trigger shared single-flight token refresh
+      final newAccess = await DioClient.refreshToken();
       if (newAccess == null) {
         return handler.reject(err);
       }
@@ -163,37 +188,6 @@ class _AuthInterceptor extends Interceptor {
       }
     }
     handler.next(err);
-  }
-
-  Future<String?> _doRefresh() async {
-    final refreshToken = await _storage.read(key: 'refresh_token');
-    if (refreshToken == null) {
-      await DioClient.clearTokens();
-      return null;
-    }
-
-    // Use a separate Dio instance to avoid interceptor loop.
-    final refreshDio = Dio(BaseOptions(baseUrl: ApiConstants.baseUrl));
-    final response = await refreshDio.post(
-      ApiConstants.refresh,
-      data: {'refresh_token': refreshToken},
-    );
-
-    // Validate refresh response
-    if (response.statusCode != 200 || response.data == null) {
-      await DioClient.clearTokens();
-      return null;
-    }
-
-    final data = response.data as Map<String, dynamic>;
-    final newAccess = data['access_token'] as String?;
-    if (newAccess == null || newAccess.isEmpty) {
-      await DioClient.clearTokens();
-      return null;
-    }
-
-    await _storage.write(key: 'access_token', value: newAccess);
-    return newAccess;
   }
 }
 

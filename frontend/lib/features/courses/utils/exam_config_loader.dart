@@ -68,7 +68,12 @@ class LoadedExamConfig {
 
     final attemptId = stateData['attempt_id'] as int? ?? stateData['id'] as int?;
     final isSub = stateData['submitted_at'] != null || stateData['is_active'] == false;
-    final isActive = stateData['is_active'] == true && attemptId != null && !isSub;
+    final statusStr = stateData['status']?.toString().toLowerCase() ?? '';
+    final isActive = attemptId != null &&
+        !isSub &&
+        (stateData['is_active'] == true ||
+            statusStr == 'active' ||
+            statusStr == 'offline');
     final remaining = (stateData['remaining_seconds'] as num?)?.toInt() ?? (timeLimit != null ? timeLimit * 60 : 0);
     final tabSwitches = (stateData['tab_switch_count'] as num?)?.toInt() ?? 0;
     final isFlagged = stateData['is_flagged'] == true;

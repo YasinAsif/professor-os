@@ -46,9 +46,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final isDeviceSupported = await _localAuth.isDeviceSupported();
       final creds = await DioClient.getBiometricCreds();
       if (canCheck && isDeviceSupported && creds != null) {
-        setState(() => _canUseBiometrics = true);
+        if (mounted) setState(() => _canUseBiometrics = true);
       }
     } catch (_) {}
+  }
+
+  String _homeForRole(String? role) {
+    switch ((role ?? '').toLowerCase()) {
+      case 'admin':
+        return '/admin';
+      case 'ta':
+        return '/ta-dashboard';
+      case 'student':
+        return '/dashboard';
+      default:
+        return '/courses';
+    }
   }
 
   Future<void> _authenticateBiometrics() async {
@@ -59,18 +72,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       );
       if (authenticated) {
         final creds = await DioClient.getBiometricCreds();
-        if (creds != null) {
+        if (creds != null && mounted) {
           setState(() {
             _loading = true;
             _error = null;
           });
-          final newAccess = await DioClient.refreshToken();
+          final newAccess =
+              await DioClient.refreshWithToken(creds['refresh_token']!);
           if (newAccess != null) {
             await ref.read(authProvider.notifier).refreshUser();
             final authState = ref.read(authProvider);
             if (mounted && authState.valueOrNull != null) {
-              final role = authState.valueOrNull?['role'];
-              context.go(role == 'admin' ? '/admin' : '/courses');
+              final role = authState.valueOrNull?['role'] as String?;
+              context.go(_homeForRole(role));
               return;
             }
           }
@@ -83,7 +97,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         }
       }
     } catch (e) {
-      _showSnack('Biometric authentication failed or canceled.');
+      if (mounted) {
+        _showSnack('Biometric authentication failed or canceled.');
+      }
     }
   }
 
@@ -137,17 +153,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             duration: Duration(seconds: 2),
           ),
         );
-        final role = authState.valueOrNull?['role'];
-        context.go(role == 'admin' ? '/admin' : '/courses');
+        final role = authState.valueOrNull?['role'] as String?;
+        context.go(_homeForRole(role));
       }
     }
   }
 
   Future<void> _resendVerification() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) {
+      _showSnack('Please enter your email address first.');
+      return;
+    }
     try {
-      await AuthRepository().resendVerification(_emailCtrl.text.trim());
+      await AuthRepository().resendVerification(email);
       if (mounted) _showSnack('Verification email sent!', success: true);
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) _showSnack(ErrorParser.parse(e));
+    }
   }
 
   void _showSnack(String msg, {bool success = false}) {

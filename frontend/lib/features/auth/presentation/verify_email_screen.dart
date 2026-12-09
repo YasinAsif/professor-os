@@ -58,19 +58,25 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   }
 
   Future<void> _resend() async {
-    if (_resendCooldown > 0 || widget.email == null) return;
+    if (_resendCooldown > 0) return;
+    if (widget.email == null || widget.email!.trim().isEmpty) {
+      setState(() => _error = 'Open this page with your email to resend verification.');
+      return;
+    }
     try {
       await AuthRepository().resendVerification(widget.email!);
+      if (!mounted) return;
+      _timer?.cancel();
       setState(() => _resendCooldown = 300);
       _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        if (_resendCooldown <= 0) {
+        if (!mounted || _resendCooldown <= 0) {
           t.cancel();
           return;
         }
         setState(() => _resendCooldown--);
       });
     } catch (e) {
-      setState(() => _error = _extractError(e));
+      if (mounted) setState(() => _error = _extractError(e));
     }
   }
 

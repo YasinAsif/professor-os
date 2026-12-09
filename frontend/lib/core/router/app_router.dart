@@ -26,44 +26,107 @@ import '../../features/admin/presentation/admin_dashboard_screen.dart';
 
 import '../../shared/journal_ui/journal_scaffold.dart';
 
+String _homeRouteForRole(String? role) {
+  switch ((role ?? '').toLowerCase()) {
+    case 'admin':
+      return '/admin';
+    case 'ta':
+      return '/ta-dashboard';
+    case 'student':
+      return '/dashboard';
+    default:
+      return '/courses';
+  }
+}
+
+Widget _invalidRouteScreen(BuildContext context, String message) {
+  return Scaffold(
+    appBar: AppBar(title: const Text('Page Not Found')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.explore_off_rounded, size: 48),
+            const SizedBox(height: 12),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => context.go('/'),
+              child: const Text('Back to Home'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
     refreshListenable: _RouterNotifier(ref),
+    errorBuilder: (context, state) =>
+        _invalidRouteScreen(context, 'Route not found: ${state.uri.path}'),
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       if (authState.isLoading) return null;
 
       final isAuth = authState.valueOrNull != null;
       final isAuthRoute = state.uri.path.startsWith('/auth');
+      final role = authState.valueOrNull?['role'] as String? ?? 'student';
+      final roleHome = _homeRouteForRole(role);
 
       if (!isAuth && !isAuthRoute) return '/auth/login';
 
       if (state.uri.path == '/') {
         if (!isAuth) return '/auth/login';
-        if (authState.valueOrNull?['role'] == 'admin') return '/admin';
-        return '/courses';
+        return roleHome;
       }
 
       if (isAuth &&
           isAuthRoute &&
           !state.uri.path.contains('verify-email') &&
           !state.uri.path.contains('reset-password')) {
-        if (authState.valueOrNull?['role'] == 'admin') {
-          return '/admin';
-        }
-        return '/courses';
+        return roleHome;
       }
 
-      // Restrict /courses/new to admin only
-      if (isAuth && state.uri.path == '/courses/new') {
-        final role = authState.valueOrNull?['role'] as String?;
-        if (role != 'admin') return '/courses';
+      // Role-based route guards
+      if (isAuth) {
+        final path = state.uri.path;
+        if (path == '/dashboard' && role != 'student') {
+          return roleHome;
+        }
+        if (path == '/courses/new' && role != 'admin') {
+          return '/courses';
+        }
+        if (path.startsWith('/admin') && role != 'admin') {
+          return '/courses';
+        }
+        if (path == '/ta-dashboard' && role != 'ta' && role != 'admin') {
+          return '/courses';
+        }
+        if (RegExp(r'^/courses/\d+/(edit|assignments/new)$').hasMatch(path) &&
+            role != 'professor' &&
+            role != 'admin') {
+          return '/courses';
+        }
+        if (RegExp(r'^/courses/\d+/analytics$').hasMatch(path) &&
+            role == 'student') {
+          return '/courses';
+        }
       }
 
       return null;
     },
     routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        ),
+      ),
       GoRoute(
           path: '/auth/login',
           builder: (context, state) => const LoginScreen()),
@@ -109,9 +172,16 @@ final routerProvider = Provider<GoRouter>((ref) {
                   builder: (context, state) => const CreateCourseScreen()),
               GoRoute(
                 path: ':id',
-                builder: (context, state) => CourseDetailScreen(
-                    key: ValueKey('course_${state.pathParameters['id']}'),
-                    courseId: int.parse(state.pathParameters['id']!)),
+                builder: (context, state) {
+                  final id = int.tryParse(state.pathParameters['id'] ?? '');
+                  if (id == null) {
+                    return _invalidRouteScreen(context, 'Invalid course ID.');
+                  }
+                  return CourseDetailScreen(
+                    key: ValueKey('course_$id'),
+                    courseId: id,
+                  );
+                },
                 routes: [
                   GoRoute(
                       path: 'edit',
@@ -119,22 +189,40 @@ final routerProvider = Provider<GoRouter>((ref) {
                           courseId: state.pathParameters['id']!)),
                   GoRoute(
                       path: 'analytics',
-                      builder: (context, state) => AnalyticsDashboardScreen(
-                          courseId: int.parse(state.pathParameters['id']!))),
+                      builder: (context, state) {
+                        final id = int.tryParse(state.pathParameters['id'] ?? '');
+                        if (id == null) {
+                          return _invalidRouteScreen(context, 'Invalid course ID.');
+                        }
+                        return AnalyticsDashboardScreen(courseId: id);
+                      }),
                   GoRoute(
                       path: 'assignments/new',
-                      builder: (context, state) => AssignmentCreationWizard(
-                          key: ValueKey(
-                              'assignment_new_${state.pathParameters['id']}'),
-                          courseId: int.parse(state.pathParameters['id']!))),
+                      builder: (context, state) {
+                        final id = int.tryParse(state.pathParameters['id'] ?? '');
+                        if (id == null) {
+                          return _invalidRouteScreen(context, 'Invalid course ID.');
+                        }
+                        return AssignmentCreationWizard(
+                          key: ValueKey('assignment_new_$id'),
+                          courseId: id,
+                        );
+                      }),
                   GoRoute(
                     path: 'assignments/:aid',
-                    builder: (context, state) => AssignmentDetailScreen(
-                      key: ValueKey(
-                          'assignment_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
-                      courseId: int.parse(state.pathParameters['id']!),
-                      assignmentId: int.parse(state.pathParameters['aid']!),
-                    ),
+                    builder: (context, state) {
+                      final cid = int.tryParse(state.pathParameters['id'] ?? '');
+                      final aid = int.tryParse(state.pathParameters['aid'] ?? '');
+                      if (cid == null || aid == null) {
+                        return _invalidRouteScreen(
+                            context, 'Invalid assignment route.');
+                      }
+                      return AssignmentDetailScreen(
+                        key: ValueKey('assignment_${cid}_$aid'),
+                        courseId: cid,
+                        assignmentId: aid,
+                      );
+                    },
                   ),
                 ],
               ),
@@ -152,12 +240,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/courses/:id/assignments/:aid/exam',
         builder: (context, state) {
+          final cid = int.tryParse(state.pathParameters['id'] ?? '');
+          final aid = int.tryParse(state.pathParameters['aid'] ?? '');
+          if (cid == null || aid == null) {
+            return _invalidRouteScreen(context, 'Invalid exam route.');
+          }
           final extra = state.extra as Map<String, dynamic>?;
           return ExamScreen(
-            key: ValueKey(
-                'exam_${state.pathParameters['id']}_${state.pathParameters['aid']}'),
-            courseId: int.parse(state.pathParameters['id']!),
-            assignmentId: int.parse(state.pathParameters['aid']!),
+            key: ValueKey('exam_${cid}_$aid'),
+            courseId: cid,
+            assignmentId: aid,
             assignmentTitle: extra?['title'] ?? 'Exam',
             assignmentType: extra?['type'] ?? 'text',
             description: extra?['description'],
@@ -165,6 +257,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             timeLimitMinutes: extra?['time_limit_minutes'] as int?,
             randomizeQuestions: extra?['randomize_questions'] as bool? ?? false,
             showResultsAfter: extra?['show_results_after'] as bool? ?? true,
+            fullscreenRequired: extra?['fullscreen_required'] as bool? ?? true,
+            blockClipboard: extra?['block_copy_paste'] as bool? ?? true,
+            unsupportedBrowserPolicy:
+                extra?['unsupported_browser_policy']?.toString() ??
+                    'warn_allow',
           );
         },
       ),

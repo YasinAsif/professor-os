@@ -26,6 +26,9 @@ import re
 _STUDENT_SECRET_KEYS = (
     "teacher_reference_answer",
     "reference_answer",
+    "reference_solution",
+    "solution_code",
+    "hidden_test_cases",
     "answer_key",
     "rubric_guidelines",
     "ground_truth",
@@ -40,6 +43,17 @@ _STUDENT_SECRET_KEYS = (
 def _strip_question_secrets(item: dict) -> None:
     for secret in _STUDENT_SECRET_KEYS:
         item.pop(secret, None)
+    raw_cases = item.get("test_cases")
+    if isinstance(raw_cases, list):
+        visible_cases = []
+        hidden_count = 0
+        for tc in raw_cases:
+            if isinstance(tc, dict) and (tc.get("is_hidden") or tc.get("hidden")):
+                hidden_count += 1
+            else:
+                visible_cases.append(tc)
+        item["test_cases"] = visible_cases
+        item["hidden_test_cases_count"] = hidden_count
     raw_opts = item.get("options")
     if isinstance(raw_opts, list):
         clean_opts = []
@@ -128,6 +142,7 @@ async def list_assignments(
             is_proc = is_assignment_proctored(a)
             resp = AssignmentResponse.model_validate(a)
             resp.clo_ids = [c.id for c in a.clos] if a.clos else []
+            resp.clo_codes = [c.code for c in a.clos] if a.clos else []
             resp.has_rubric = a.rubric is not None
             resp.is_proctored = is_proc
             resp.pending_appeals_count = appeal_counts.get(a.id, 0)
@@ -146,7 +161,7 @@ async def list_assignments(
 @router.post("/courses/{course_id}/assignments", response_model=AssignmentResponse, status_code=201)
 async def create_assignment(
     course_id: int, body: AssignmentCreate,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     course_svc = CourseService(db)
@@ -158,6 +173,7 @@ async def create_assignment(
         assignment = await svc.create_assignment(course_id, body)
         resp = AssignmentResponse.model_validate(assignment)
         resp.clo_ids = [c.id for c in assignment.clos] if assignment.clos else []
+        resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         return resp
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else 400
@@ -167,7 +183,7 @@ async def create_assignment(
 @router.put("/courses/{course_id}/assignments/{aid}", response_model=AssignmentResponse)
 async def update_assignment(
     course_id: int, aid: int, body: AssignmentUpdate,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     course_svc = CourseService(db)
@@ -184,6 +200,7 @@ async def update_assignment(
         assignment = await svc.update_assignment(aid, body)
         resp = AssignmentResponse.model_validate(assignment)
         resp.clo_ids = [c.id for c in assignment.clos] if assignment.clos else []
+        resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         return resp
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else 404
@@ -193,7 +210,7 @@ async def update_assignment(
 @router.post("/courses/{course_id}/assignments/{aid}/publish", response_model=AssignmentResponse)
 async def publish_assignment(
     course_id: int, aid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     course_svc = CourseService(db)
@@ -210,6 +227,7 @@ async def publish_assignment(
         assignment = await svc.publish_assignment(aid)
         resp = AssignmentResponse.model_validate(assignment)
         resp.clo_ids = [c.id for c in assignment.clos] if assignment.clos else []
+        resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         return resp
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else (422 if "options" in str(e).lower() else 400)
@@ -230,6 +248,7 @@ async def get_assignment(
         is_proc = is_assignment_proctored(assignment)
         resp = AssignmentResponse.model_validate(assignment)
         resp.clo_ids = [c.id for c in assignment.clos] if assignment.clos else []
+        resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         resp.has_rubric = assignment.rubric is not None
         resp.is_proctored = is_proc
         role = getattr(user.role, "value", user.role)
@@ -245,15 +264,17 @@ async def get_assignment(
                 if not att_res.scalar_one_or_none():
                     resp.description = None
             if resp.description:
-                # Check if student has submitted and show_results_after allows answer key
+                # Only reveal answer keys once the student's submission is graded and results are released
+                from app.models.submission import SubmissionStatus
                 sub_res = await db.execute(
                     select(Submission).where(
                         Submission.assignment_id == aid,
                         Submission.student_id == user.id,
-                    ).limit(1)
+                    ).order_by(Submission.submitted_at.desc(), Submission.id.desc()).limit(1)
                 )
-                has_submitted = sub_res.scalars().first() is not None
-                show_answers = has_submitted and bool(getattr(assignment, "show_results_after", True))
+                latest_sub = sub_res.scalars().first()
+                is_graded = latest_sub is not None and latest_sub.status == SubmissionStatus.GRADED.value
+                show_answers = is_graded and bool(getattr(assignment, "show_results_after", True))
                 if not show_answers:
                     resp.description = _sanitize_mcq_description(resp.description)
         return resp
@@ -412,9 +433,23 @@ async def delete_assignment(
         if assignment.course_id != course_id:
             raise PermissionError("Assignment not found in this course.")
 
+        sub_chk = await db.execute(
+            select(Submission.id).where(Submission.assignment_id == aid).limit(1)
+        )
+        att_chk = await db.execute(
+            select(ExamAttempt.id).where(ExamAttempt.assignment_id == aid).limit(1)
+        )
+        if sub_chk.first() or att_chk.first():
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot permanently delete an assignment with existing student submissions or exam attempts.",
+            )
+
         await db.delete(assignment)
         await db.commit()
         return {"message": "Assignment deleted."}
+    except HTTPException:
+        raise
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else 404
         raise HTTPException(status_code=code, detail=str(e))
@@ -493,7 +528,10 @@ async def create_or_update_assignment_rubric(
     """Create or update rubric for an assignment directly by assignment ID."""
     svc = AssignmentService(db)
     course_svc = CourseService(db)
-    assignment = await svc.get_assignment(aid)
+    try:
+        assignment = await svc.get_assignment(aid)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
@@ -516,7 +554,10 @@ async def delete_assignment_rubric(
     """Delete rubric from an assignment directly by assignment ID."""
     svc = AssignmentService(db)
     course_svc = CourseService(db)
-    assignment = await svc.get_assignment(aid)
+    try:
+        assignment = await svc.get_assignment(aid)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:

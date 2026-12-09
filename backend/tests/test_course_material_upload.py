@@ -1,7 +1,7 @@
 import io
 import pytest
 import httpx
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, patch, MagicMock
 from app.main import app
 from app.core.security import create_access_token
 from app.models.course import Course
@@ -38,6 +38,7 @@ async def test_course_material_upload_resilience():
 
         try:
             with patch("app.services.course_service.CourseService.get_course_with_access_check", return_value=mock_course), \
+                 patch("app.api.v1.quizzes.verify_course_staff_access", new=AsyncMock(return_value=True)), \
                  patch("app.api.v1.quizzes._process_course_document_background") as mock_bg, \
                  patch("app.services.document_ingestion.ingest_course_document_task.delay", side_effect=Exception("Redis offline")):
 
@@ -85,6 +86,7 @@ async def test_course_material_upload_uses_one_indexing_worker_path():
 
         try:
             with patch("app.services.course_service.CourseService.get_course_with_access_check", return_value=mock_course), \
+                 patch("app.api.v1.quizzes.verify_course_staff_access", new=AsyncMock(return_value=True)), \
                  patch("app.api.v1.quizzes._process_course_document_background") as mock_bg, \
                  patch("app.services.document_ingestion.ingest_course_document_task.delay", return_value=celery_result):
                 files = {"file": ("lecture_02.md", io.BytesIO(b"# Lecture 2"), "text/markdown")}

@@ -1,12 +1,16 @@
 /// ProfessorOS – Admin User Management Screen.
 
+import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/avatar_helper.dart';
 import '../../../core/utils/error_parser.dart';
+import '../../courses/utils/web_window_listener.dart';
 import '../../../shared/widgets/prof_badge.dart';
 import '../../../shared/widgets/prof_card.dart';
 import '../../../shared/widgets/prof_confirm_sheet.dart';
@@ -100,9 +104,17 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
     try {
       final bytes = await AdminRepository()
           .exportUsersCsv(role: _filter, search: _search);
+      final csvText = utf8.decode(bytes);
+      if (kIsWeb) {
+        triggerBrowserDownload(csvText, 'users_export.csv');
+      } else {
+        await Clipboard.setData(ClipboardData(text: csvText));
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Exported ${bytes.length} bytes CSV.'),
+          content: Text(kIsWeb
+              ? 'Downloaded users_export.csv (${bytes.length} bytes).'
+              : 'Exported ${bytes.length} bytes CSV (copied to clipboard).'),
           backgroundColor: AppColors.successGreen,
         ));
       }

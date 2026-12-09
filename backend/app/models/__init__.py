@@ -7,6 +7,7 @@ from app.models.rubric import Rubric, RubricCriterion, RubricLevel
 from app.models.submission import Submission, SubmissionStatus, GradeAppeal, AppealStatus
 from app.models.analytics import AnalyticsSnapshot, AtRiskRecord
 from app.models.exam_attempt import ExamAttempt, ExamViolation, ExamAuditLog
+from app.models.code_execution import CodeExecutionRun
 from app.models.quiz_obe import (
     CLODefinition,
     QuizConfig,
@@ -38,6 +39,7 @@ __all__ = [
     "ExamAttempt",
     "ExamViolation",
     "ExamAuditLog",
+    "CodeExecutionRun",
     "CLODefinition",
     "QuizConfig",
     "QuestionBankItem",

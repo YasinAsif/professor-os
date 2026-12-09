@@ -57,6 +57,7 @@ class AssignmentUpdate(BaseModel):
     max_attempts: Optional[int] = Field(default=None, ge=1)
     randomize_questions: Optional[bool] = None
     show_results_after: Optional[bool] = None
+    status: Optional[str] = Field(None, pattern="^(published|closed)$")
     clo_ids: Optional[List[int]] = None
 
 
@@ -79,6 +80,7 @@ class AssignmentResponse(BaseModel):
     randomize_questions: bool = False
     show_results_after: bool = True
     clo_ids: List[int] = []
+    clo_codes: List[str] = Field(default_factory=list)
     has_rubric: bool = False
     is_proctored: bool = False
     strike_limit_flag: Optional[int] = 3

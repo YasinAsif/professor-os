@@ -28,6 +28,91 @@ def compute_hec_grade(average_score: float) -> tuple:
     return "Z", "Below Standard"
 
 
+def compute_student_course_grade(
+    assignments,
+    submissions,
+    *,
+    midterm_weight: float = 20.0,
+    final_weight: float = 50.0,
+    internal_cap: float = 30.0,
+) -> dict:
+    """Single unified HEC course grade calculator.
+
+    Produces Midterm (/20), Final (/50), Internal (/30), Total (/100),
+    HEC letter grade, and pass status from graded submissions.
+    """
+    latest_sub_by_aid = {}
+    for s in submissions:
+        status_val = getattr(getattr(s, "status", None), "value", getattr(s, "status", None))
+        if status_val != "graded" or getattr(s, "score", None) is None:
+            continue
+        aid = getattr(s, "assignment_id", None)
+        if aid is None:
+            continue
+        prev = latest_sub_by_aid.get(aid)
+        if prev is None:
+            latest_sub_by_aid[aid] = s
+        else:
+            prev_ts = getattr(prev, "submitted_at", None) or datetime.min.replace(tzinfo=timezone.utc)
+            cur_ts = getattr(s, "submitted_at", None) or datetime.min.replace(tzinfo=timezone.utc)
+            if prev_ts.tzinfo is None:
+                prev_ts = prev_ts.replace(tzinfo=timezone.utc)
+            if cur_ts.tzinfo is None:
+                cur_ts = cur_ts.replace(tzinfo=timezone.utc)
+            if (cur_ts, getattr(s, "id", 0) or 0) >= (prev_ts, getattr(prev, "id", 0) or 0):
+                latest_sub_by_aid[aid] = s
+
+    midterm_score = 0.0
+    final_score = 0.0
+    weighted_internal_sum = 0.0
+    weighted_internal_budget = 0.0
+    unweighted_internal_pcts: List[float] = []
+
+    for a in assignments:
+        aid = getattr(a, "id", None)
+        sub = latest_sub_by_aid.get(aid)
+        if sub is None:
+            continue
+        max_m = float(getattr(a, "max_marks", None) or 100.0)
+        if max_m <= 0:
+            max_m = 100.0
+        earned = float(getattr(sub, "score", 0.0) or 0.0)
+        pct = min(1.0, max(0.0, earned / max_m))
+        cat = (getattr(a, "category", None) or "assignment").lower()
+
+        if cat == "midterm":
+            midterm_score = max(midterm_score, round(pct * midterm_weight, 1))
+        elif cat == "final":
+            final_score = max(final_score, round(pct * final_weight, 1))
+        else:
+            w = float(getattr(a, "weightage", None) or 0.0)
+            if w > 0:
+                weighted_internal_sum += pct * w
+                weighted_internal_budget += w
+            else:
+                unweighted_internal_pcts.append(pct)
+
+    remaining_budget = max(0.0, internal_cap - weighted_internal_budget)
+    if unweighted_internal_pcts:
+        internal_raw = weighted_internal_sum + (
+            (sum(unweighted_internal_pcts) / len(unweighted_internal_pcts)) * remaining_budget
+        )
+    else:
+        internal_raw = weighted_internal_sum
+
+    internal_score = min(round(internal_raw, 1), internal_cap)
+    total_score = round(midterm_score + final_score + internal_score, 1)
+    letter_grade, _ = compute_hec_grade(total_score)
+    return {
+        "midterm_score": midterm_score,
+        "final_score": final_score,
+        "internal_score": internal_score,
+        "total_score": total_score,
+        "letter_grade": letter_grade,
+        "is_passing": total_score >= 50.0,
+    }
+
+
 class AnalyticsService:
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -97,6 +182,8 @@ class AnalyticsService:
     async def detect_at_risk_students(
         self, course_id: int, threshold: float,
         student_scores: Dict[int, float],
+        *,
+        reason_overrides: Optional[Dict[int, str]] = None,
     ) -> List[AtRiskRecord]:
         """Flag students below the at-risk threshold."""
         records = []
@@ -107,7 +194,9 @@ class AnalyticsService:
         )
         for student_id, avg_score in student_scores.items():
             reasons = []
-            if avg_score < threshold:
+            if reason_overrides and student_id in reason_overrides:
+                reasons.append(reason_overrides[student_id])
+            elif avg_score < threshold:
                 reasons.append("Low Average")
             if reasons:
                 record = AtRiskRecord(
@@ -193,10 +282,49 @@ class AnalyticsService:
         }
 
         from app.models.course import Course, DEFAULT_AT_RISK_THRESHOLD
+        from app.models.assignment import Assignment
         course = await self.db.get(Course, course_id)
         threshold = (course.at_risk_threshold if course else None) or DEFAULT_AT_RISK_THRESHOLD
+
+        # Also flag enrolled students with 0 graded submissions when at least one
+        # published assignment deadline has already passed.
+        reason_overrides: Dict[int, str] = {}
+        try:
+            now = datetime.now(timezone.utc)
+            past_res = await self.db.execute(
+                select(Assignment.id).where(
+                    Assignment.course_id == course_id,
+                    Assignment.status != "draft",
+                    Assignment.deadline.is_not(None),
+                    Assignment.deadline < now,
+                ).limit(1)
+            )
+            has_past_deadline = (
+                hasattr(past_res, "scalar_one_or_none")
+                and past_res.scalar_one_or_none() is not None
+            )
+            if has_past_deadline:
+                enroll_res = await self.db.execute(
+                    select(Enrollment.user_id).where(
+                        Enrollment.course_id == course_id,
+                        Enrollment.role == "student",
+                    )
+                )
+                if hasattr(enroll_res, "scalars"):
+                    for enrolled_sid in enroll_res.scalars().all():
+                        if enrolled_sid not in student_scores:
+                            student_scores[enrolled_sid] = 0.0
+                            reason_overrides[enrolled_sid] = "No Submissions / Low Participation"
+        except Exception:
+            pass
+
         if student_scores:
-            await self.detect_at_risk_students(course_id, threshold, student_scores)
+            if reason_overrides:
+                await self.detect_at_risk_students(
+                    course_id, threshold, student_scores, reason_overrides=reason_overrides
+                )
+            else:
+                await self.detect_at_risk_students(course_id, threshold, student_scores)
 
         return snapshot
 

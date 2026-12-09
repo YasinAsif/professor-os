@@ -44,10 +44,21 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   final _formKey = GlobalKey<FormState>();
   final _titleCtrl = TextEditingController();
   final _codeCtrl = TextEditingController();
-  final List<String> _availableSemesters = [
-    'Fall 2026',
-    'Spring 2027',
-  ];
+  late final List<String> _availableSemesters = _buildSemesterOptions();
+
+  static List<String> _buildSemesterOptions() {
+    final nowYear = DateTime.now().year;
+    final base = <String>{
+      'Fall 2026',
+      'Spring 2027',
+      'Summer $nowYear',
+      'Fall $nowYear',
+      'Spring ${nowYear + 1}',
+      'Summer ${nowYear + 1}',
+      'Fall ${nowYear + 1}',
+    };
+    return base.toList();
+  }
   final List<String> _availableSections = [
     'Section A',
     'Section B',
@@ -130,6 +141,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       _codeCtrl.text = _existing!['code'] ?? '';
       _sectionCtrl.text = _existing!['section'] ?? 'Section A';
       _semCtrl.text = _existing!['semester'] ?? 'Spring 2027';
+      if (_semCtrl.text.isNotEmpty &&
+          !_availableSemesters.contains(_semCtrl.text)) {
+        _availableSemesters.insert(0, _semCtrl.text);
+      }
       _descCtrl.text = _existing!['description'] ?? '';
       _atRisk = (_existing!['at_risk_threshold'] as num?)?.toDouble() ?? 40;
       _selectedProfessorId = _existing!['professor_id'] as int?;
@@ -145,6 +160,13 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         if (cat.nameCtrl.text == 'Assignments') cat.weight = a;
         if (cat.nameCtrl.text == 'Midterm') cat.weight = m;
         if (cat.nameCtrl.text == 'Final Exam') cat.weight = f;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: AppColors.feedbackRed,
+        ));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -234,6 +256,12 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
 
       if (mounted) {
         ref.invalidate(courseListProvider);
+        if (widget.courseId != null) {
+          final cid = int.tryParse(widget.courseId!);
+          if (cid != null) {
+            ref.invalidate(courseDetailProvider(cid));
+          }
+        }
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_existing != null
               ? 'Course updated successfully.'
@@ -248,6 +276,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         }
       }
     } catch (e) {
+      if (!mounted) return;
       final parsedErr = ErrorParser.parse(e);
       final errorMsg = parsedErr.trim().isNotEmpty
           ? parsedErr
@@ -936,134 +965,137 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           ),
         const SizedBox(height: 18),
 
-        // Course Code (Read-Only) & Section & Semester
-        Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Course Code (Locked)',
-                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                  ),
-                  const SizedBox(height: 6),
-                  TextFormField(
-                    controller: _codeCtrl,
-                    readOnly: true,
-                    validator: Validators.required,
-                    textCapitalization: TextCapitalization.characters,
-                    style: GoogleFonts.ibmPlexMono(fontSize: 14, color: inkPrimary, fontWeight: FontWeight.w600),
-                    decoration: InputDecoration(
-                      hintText: 'Auto-fills code',
-                      hintStyle: GoogleFonts.ibmPlexMono(fontSize: 12, color: inkSecondary.withOpacity(0.5)),
-                      helperText: 'Auto-synced with master course',
-                      helperStyle: GoogleFonts.ibmPlexSans(fontSize: 11, color: inkSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF0F172A).withOpacity(0.6) : const Color(0xFFF1F5F9),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: ruleColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: ruleColor),
-                      ),
+        // Course Code & Section & Semester (responsive for mobile & desktop)
+        LayoutBuilder(
+          builder: (ctx, box) {
+            final narrow = box.maxWidth < 680;
+            final codeField = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _masterCourses.isEmpty ? 'Course Code *' : 'Course Code (Locked)',
+                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                TextFormField(
+                  controller: _codeCtrl,
+                  readOnly: _masterCourses.isNotEmpty && _selectedMasterCourseId != null,
+                  validator: Validators.required,
+                  textCapitalization: TextCapitalization.characters,
+                  style: GoogleFonts.ibmPlexMono(fontSize: 14, color: inkPrimary, fontWeight: FontWeight.w600),
+                  decoration: InputDecoration(
+                    hintText: _masterCourses.isEmpty ? 'e.g. CS-301' : 'Auto-fills code',
+                    hintStyle: GoogleFonts.ibmPlexMono(fontSize: 12, color: inkSecondary.withOpacity(0.5)),
+                    helperText: _masterCourses.isEmpty ? 'Enter course code' : 'Auto-synced with master course',
+                    helperStyle: GoogleFonts.ibmPlexSans(fontSize: 11, color: inkSecondary),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    filled: true,
+                    fillColor: (_masterCourses.isNotEmpty && _selectedMasterCourseId != null)
+                        ? (isDark ? const Color(0xFF0F172A).withOpacity(0.6) : const Color(0xFFF1F5F9))
+                        : (isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: ruleColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: ruleColor),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Section Offering *',
-                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    value: _availableSections.contains(_sectionCtrl.text)
-                        ? _sectionCtrl.text
-                        : _availableSections.first,
-                    items: [
-                      ..._availableSections.map((sec) => DropdownMenuItem(
-                            value: sec,
-                            child: Text(sec,
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 14, color: inkPrimary)),
-                          )),
-                      DropdownMenuItem(
-                        value: '__custom__',
-                        child: Text('+ Custom Section...',
-                            style: GoogleFonts.ibmPlexSans(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF2648C8))),
-                      ),
-                    ],
-                    onChanged: (val) {
-                      if (val == '__custom__') {
-                        _promptCustomSection(context);
-                      } else if (val != null) {
-                        setState(() => _sectionCtrl.text = val);
-                      }
-                    },
-                    decoration: InputDecoration(
-                      helperText: 'Enables multi-teacher offerings',
-                      helperStyle: GoogleFonts.ibmPlexSans(
-                          fontSize: 11, color: inkSecondary),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: ruleColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(
-                            color: Color(0xFF2648C8), width: 1.5),
-                      ),
+                ),
+              ],
+            );
+            final sectionField = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Section Offering *',
+                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: _availableSections.contains(_sectionCtrl.text)
+                      ? _sectionCtrl.text
+                      : _availableSections.first,
+                  items: [
+                    ..._availableSections.map((sec) => DropdownMenuItem(
+                          value: sec,
+                          child: Text(sec,
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 14, color: inkPrimary)),
+                        )),
+                    DropdownMenuItem(
+                      value: '__custom__',
+                      child: Text('+ Custom Section...',
+                          style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF2648C8))),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == '__custom__') {
+                      _promptCustomSection(context);
+                    } else if (val != null) {
+                      setState(() => _sectionCtrl.text = val);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    helperText: 'Enables multi-teacher offerings',
+                    helperStyle: GoogleFonts.ibmPlexSans(
+                        fontSize: 11, color: inkSecondary),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 12),
+                    filled: true,
+                    fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: ruleColor),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                          color: Color(0xFF2648C8), width: 1.5),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Semester *',
-                    style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                  ),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    value: _availableSemesters.contains(_semCtrl.text)
-                        ? _semCtrl.text
-                        : _availableSemesters.first,
-                    items: [
-                      ..._availableSemesters.map((sem) => DropdownMenuItem(
-                            value: sem,
-                            child: Text(sem,
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 14, color: inkPrimary)),
-                          )),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _semCtrl.text = val);
-                      }
-                    },
+                ),
+              ],
+            );
+            final semField = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Semester *',
+                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: _availableSemesters.contains(_semCtrl.text)
+                      ? _semCtrl.text
+                      : _availableSemesters.first,
+                  items: [
+                    ..._availableSemesters.map((sem) => DropdownMenuItem(
+                          value: sem,
+                          child: Text(sem,
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 14, color: inkPrimary)),
+                        )),
+                    DropdownMenuItem(
+                      value: '__custom_sem__',
+                      child: Text('+ Custom Semester...',
+                          style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF2648C8))),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == '__custom_sem__') {
+                      _promptCustomSemester(context);
+                    } else if (val != null) {
+                      setState(() => _semCtrl.text = val);
+                    }
+                  },
                     decoration: InputDecoration(
                       helperText: 'Active academic period',
                       helperStyle: GoogleFonts.ibmPlexSans(
@@ -1084,9 +1116,30 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
+              );
+            if (narrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  codeField,
+                  const SizedBox(height: 12),
+                  sectionField,
+                  const SizedBox(height: 12),
+                  semField,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: codeField),
+                const SizedBox(width: 12),
+                Expanded(flex: 3, child: sectionField),
+                const SizedBox(width: 12),
+                Expanded(flex: 3, child: semField),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 18),
 

@@ -110,7 +110,9 @@ def validate_assessment_rules(
         if abs(total_q_marks - target) > 0.01:
             raise ValueError(f"Sum of question and sub-part marks for {cat.title()} must equal {int(target)} marks (currently {total_q_marks:.1f}).")
 
-    # 4. Answer key validation (Requirement C)
+    # 4. Answer key / test case validation (Requirement C)
+    allowed_langs_set = {"python", "c", "cpp", "java"}
+    allowed_profiles_set = {"standard", "data_science", "systems_os"}
     for qi, q in enumerate(questions, 1):
         q_text = (q.get("question") or "").strip()
         q_type = (q.get("type") or a_type).lower()
@@ -122,6 +124,24 @@ def validate_assessment_rules(
             correct = q.get("correct")
             if correct is None or not (0 <= int(correct) < len(options)):
                 raise ValueError(f"Question {qi}: MCQ must have a selected correct option.")
+        elif q_type in ("coding", "programming"):
+            q_langs = q.get("allowed_languages")
+            if q_langs is not None:
+                if not isinstance(q_langs, list) or not q_langs:
+                    raise ValueError(f"Question {qi}: select at least one allowed programming language.")
+                unknown = [str(l) for l in q_langs if str(l).lower() not in allowed_langs_set]
+                if unknown:
+                    raise ValueError(f"Question {qi}: unsupported languages {', '.join(unknown)}.")
+            q_prof = str(q.get("execution_profile") or "standard").lower()
+            if q_prof not in allowed_profiles_set:
+                raise ValueError(f"Question {qi}: unsupported execution profile '{q_prof}'.")
+            test_cases = q.get("test_cases") or []
+            valid_cases = [tc for tc in test_cases if isinstance(tc, dict) and str(tc.get("expected_output", "")).strip() != ""]
+            ref_sol = q.get("reference_solution")
+            has_ref_sol = isinstance(ref_sol, dict) and bool(str(ref_sol.get("code") or "").strip())
+            has_ref_ans = bool((q.get("reference_answer") or "").strip())
+            if not valid_cases and not has_ref_sol and not has_ref_ans:
+                raise ValueError(f"Question {qi}: coding question needs at least one test case or a reference solution.")
         else:
             # Short / Long question
             parts = q.get("parts") or []
@@ -148,6 +168,44 @@ def validate_assessment_rules(
                 current_internal_sum += (other.weightage or 0.0)
         if current_internal_sum + target_w > 30.01:
             raise ValueError("Internal assessment weightage cannot exceed 30 marks.")
+
+
+def _is_auto_graded_coding_without_rubric(assignment: Assignment) -> bool:
+    """Return True if an assessment is pure test-case coding with 0% manual/AI rubric weight."""
+    atype = str(getattr(assignment.type, "value", assignment.type) or "").lower()
+    desc = getattr(assignment, "description", "") or ""
+    if not desc.strip().startswith("{"):
+        return False
+    try:
+        data = json.loads(desc)
+    except Exception:
+        return False
+    if not isinstance(data, dict):
+        return False
+    questions = data.get("questions") or []
+    if not isinstance(questions, list) or not questions:
+        if atype == "programming":
+            tc = data.get("test_cases") or []
+            g_cfg = data.get("grading_config") or {}
+            rubric_pct = float(g_cfg.get("rubric_weight_pct", 0) or 0)
+            return bool(tc) and rubric_pct <= 0.0
+        return False
+
+    has_coding = False
+    for q in questions:
+        if not isinstance(q, dict):
+            continue
+        q_type = str(q.get("type") or atype).lower()
+        if q_type not in ("coding", "programming"):
+            return False
+        has_coding = True
+        tc = q.get("test_cases") or []
+        if not tc:
+            return False
+        g_cfg = q.get("grading_config") or {}
+        if float(g_cfg.get("rubric_weight_pct", 0) or 0) > 0.0:
+            return False
+    return has_coding
 
 
 class AssignmentService:
@@ -383,13 +441,25 @@ class AssignmentService:
         )
 
         clo_ids = update_data.pop("clo_ids", None)
+        new_status = update_data.pop("status", None)
+        if new_status is not None:
+            current_status = str(getattr(assignment.status, "value", assignment.status) or "").lower()
+            if current_status == "draft":
+                raise ValueError("Draft assignments must be published via the publish endpoint.")
+            if new_status not in ("published", "closed"):
+                raise ValueError("Status can only be toggled between 'published' and 'closed'.")
+            assignment.status = new_status
         for key, value in update_data.items():
             setattr(assignment, key, value)
         if clo_ids is not None:
+            valid_clo_res = await self.db.execute(
+                select(CLO.id).where(CLO.course_id == assignment.course_id, CLO.id.in_(clo_ids))
+            )
+            valid_clo_ids = list(valid_clo_res.scalars().all())
             await self.db.execute(
                 assignment_clo_table.delete().where(assignment_clo_table.c.assignment_id == assignment_id)
             )
-            for clo_id in clo_ids:
+            for clo_id in valid_clo_ids:
                 await self.db.execute(
                     assignment_clo_table.insert().values(assignment_id=assignment_id, clo_id=clo_id)
                 )
@@ -401,9 +471,9 @@ class AssignmentService:
         assignment = await self.get_assignment(assignment_id)
         errors = []
 
-        # 1. Must have a rubric (not required for auto-graded MCQs)
+        # 1. Must have a rubric (not required for auto-graded MCQs or pure test-case coding assessments)
         atype = str(getattr(assignment.type, "value", assignment.type) or "").lower()
-        if atype != "mcq":
+        if atype != "mcq" and not _is_auto_graded_coding_without_rubric(assignment):
             if not assignment.rubric:
                 errors.append("A rubric is required before publishing.")
             else:

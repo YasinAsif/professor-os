@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -6,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, File, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile, File, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,6 +84,44 @@ async def _verify_student_assignment(course_id: int, aid: int, user: User, db: A
     return assignment
 
 
+def _sanitize_evaluation_metadata_for_student(raw_meta: Optional[str]) -> Optional[str]:
+    """Strip hidden test case inputs/outputs from evaluation_metadata before returning to students."""
+    if not raw_meta:
+        return raw_meta
+    try:
+        meta = json.loads(raw_meta)
+    except Exception:
+        return raw_meta
+    if not isinstance(meta, dict):
+        return raw_meta
+    reports = meta.get("coding_execution_report")
+    if not isinstance(reports, list):
+        return raw_meta
+
+    for rep in reports:
+        if not isinstance(rep, dict):
+            continue
+        outcomes = rep.get("outcomes")
+        if isinstance(outcomes, list):
+            visible_outcomes = []
+            for o in outcomes:
+                if isinstance(o, dict) and o.get("is_hidden"):
+                    visible_outcomes.append({
+                        "id": o.get("id", ""),
+                        "name": "Hidden Test Case",
+                        "is_hidden": True,
+                        "weight": o.get("weight", 1.0),
+                        "passed": o.get("passed", False),
+                        "status": o.get("status", ""),
+                        "time_ms": o.get("time_ms"),
+                        "memory_kb": o.get("memory_kb"),
+                    })
+                else:
+                    visible_outcomes.append(o)
+            rep["outcomes"] = visible_outcomes
+    return json.dumps(meta)
+
+
 def _to_response(
     sub,
     requesting_user: Optional[User] = None,
@@ -114,6 +153,8 @@ def _to_response(
             score = None
             feedback = "Results will be published after the grading period."
             eval_meta = None
+        else:
+            eval_meta = _sanitize_evaluation_metadata_for_student(eval_meta)
 
     return SubmissionResponse(
         id=sub.id,
@@ -180,13 +221,16 @@ async def submit_file(
     user: Annotated[User, Depends(require_roles("student"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     file: UploadFile = File(...),
+    auto_submitted: bool = Form(False),
+    attempt_id: Optional[int] = Form(None),
 ):
     assignment = await _verify_student_assignment(course_id, aid, user, db)
+    active_attempt = await _get_timed_attempt(aid, user.id, db)
     try:
         validate_timed_submission_attempt(
             assignment,
-            await _get_timed_attempt(aid, user.id, db),
-            allow_expired=False,
+            active_attempt,
+            allow_expired=auto_submitted,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -217,8 +261,11 @@ async def submit_file(
             user.id,
             content,
             file.filename or "upload",
-            auto_submitted=False,
+            auto_submitted=auto_submitted,
         )
+        resolved_attempt_id = attempt_id or (active_attempt.id if active_attempt else None)
+        if resolved_attempt_id is not None:
+            sub.attempt_id = resolved_attempt_id
         # Extract text from document (PDF, DOCX, Code, Text) so SpeedGrader and AI grading have it immediately
         if sub.file_path:
             extracted_txt = extract_text_from_submission_file(sub.file_path)
@@ -231,8 +278,8 @@ async def submit_file(
                     "triage_reasons": triage_reasons,
                     "injection_detected": "injection_detected" in triage_reasons,
                 })
-            await db.commit()
-            await db.refresh(sub)
+        await db.commit()
+        await db.refresh(sub)
         return _to_response(sub, requesting_user=user, assignment=assignment)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -255,11 +302,19 @@ async def get_my_submission(
     sub = await svc.get_my_submission(aid, user.id)
     if not sub:
         raise HTTPException(status_code=404, detail="No submission found.")
-    latest_attempt = await _get_timed_attempt(aid, user.id, db)
-    retake_granted = bool(
-        latest_attempt is not None
-        and getattr(latest_attempt, "review_status", None) == "retake_granted"
+    attempts_res = await db.execute(
+        select(ExamAttempt).where(
+            ExamAttempt.assignment_id == aid,
+            ExamAttempt.student_id == user.id,
+        )
     )
+    attempts = list(attempts_res.scalars().all())
+    completed_count = sum(1 for a in attempts if a.submitted_at is not None)
+    retakes_allowed = sum(
+        1 for a in attempts
+        if getattr(a, "retake_granted", False) or getattr(a, "decision", None) == "allow_retake"
+    )
+    retake_granted = retakes_allowed > 0 and completed_count < ((assignment.max_attempts or 1) + retakes_allowed)
     return _to_response(
         sub,
         requesting_user=user,
@@ -339,10 +394,14 @@ async def trigger_ai_grading(
     user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     sync: bool = True,
+    preview_only: bool = Query(False),
 ):
     """Triggers rubric-anchored AI grading via LLM."""
     svc = SubmissionService(db)
-    submission = await svc.get_submission(sid)
+    try:
+        submission = await svc.get_submission(sid)
+    except ValueError as err:
+        raise HTTPException(status_code=404, detail=str(err))
     if not submission:
         raise HTTPException(status_code=404, detail="Submission not found.")
 
@@ -350,6 +409,8 @@ async def trigger_ai_grading(
         await AssignmentService(db).verify_assignment_access(submission.assignment_id, user)
     except PermissionError as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
+    except ValueError as val_err:
+        raise HTTPException(status_code=404, detail=str(val_err))
 
     assignment = await db.get(Assignment, submission.assignment_id)
     if not assignment:
@@ -387,6 +448,25 @@ async def trigger_ai_grading(
             submission.graded_by_id = user.id
         await db.commit()
         return mcq_res
+
+    # 3.2: Deterministic + Hybrid Coding grading (pure programming or mixed coding+written exams)
+    from app.services.grading_pipeline import has_coding_questions, grade_coding_submission
+    if has_coding_questions(assignment) or (submission.submission_type or "").lower() == "programming":
+        coding_res = await grade_coding_submission(
+            assignment=assignment,
+            submission=submission,
+            rubric_criteria=criteria_data,
+            has_rubric=bool(rubric and rubric.criteria),
+            preview_only=preview_only,
+            grader_user_id=user.id,
+        )
+        if not preview_only:
+            await db.commit()
+            try:
+                await SubmissionService(db)._recompute_analytics(submission.assignment_id)
+            except Exception as analytics_err:
+                logger.warning("Analytics recompute on coding grade failed: %s", analytics_err)
+        return coding_res
 
     # Extract submission text content (supports PDF, DOCX, Code, Text)
     content = submission.content or ""
@@ -431,9 +511,10 @@ async def trigger_ai_grading(
     # Keep status pending while awaiting evaluation
     await db.commit()
 
-    if sync or getattr(settings, 'CELERY_ALWAYS_EAGER', False):
+    if sync or preview_only or getattr(settings, 'CELERY_ALWAYS_EAGER', False):
         try:
-            evaluation = _grade_submission_core(
+            evaluation = await asyncio.to_thread(
+                _grade_submission_core,
                 assignment_title=assignment.title,
                 assignment_prompt=assignment.description or assignment.title,
                 max_marks=float(assignment.max_marks or 100.0),
@@ -442,9 +523,36 @@ async def trigger_ai_grading(
                 submission_type=submission.submission_type or "text",
             )
             eval_model = getattr(settings, "MODEL_GRADING_PRIMARY", "llama-3.3-70b-versatile")
-            submission.score = evaluation.total_score
             from app.services.grading_pipeline import apply_late_penalty_if_applicable
+            from types import SimpleNamespace
+            max_m_val = float(evaluation.max_marks or assignment.max_marks or 100.0)
+            if preview_only:
+                temp_sub = SimpleNamespace(
+                    score=evaluation.total_score,
+                    submitted_at=submission.submitted_at,
+                )
+                proposed_score = apply_late_penalty_if_applicable(assignment, temp_sub)
+                proposed_pct = round((proposed_score / max_m_val) * 100.0, 2) if max_m_val > 0 else 0.0
+                return {
+                    "status": "preview",
+                    "mode": "preview",
+                    "submission_id": sid,
+                    "score": proposed_score,
+                    "raw_ai_score": evaluation.total_score,
+                    "max_marks": max_m_val,
+                    "percentage": proposed_pct,
+                    "feedback": evaluation.student_feedback,
+                    "diagnostic_reasoning": evaluation.diagnostic_reasoning,
+                    "criteria_evaluations": [c.model_dump() for c in evaluation.criteria_evaluations],
+                    "needs_review": evaluation.needs_review,
+                    "review_reasons": evaluation.review_reasons,
+                    "evaluator_model": eval_model,
+                    "message": "AI grading preview generated (not saved yet).",
+                }
+
+            submission.score = evaluation.total_score
             apply_late_penalty_if_applicable(assignment, submission)
+            post_pct = round((float(submission.score or 0.0) / max_m_val) * 100.0, 2) if max_m_val > 0 else 0.0
             submission.feedback = evaluation.student_feedback
             submission.status = "graded"
             submission.graded_by_id = user.id
@@ -454,7 +562,7 @@ async def trigger_ai_grading(
                 "total_score": submission.score,
                 "raw_ai_score": evaluation.total_score,
                 "max_marks": evaluation.max_marks,
-                "percentage": evaluation.percentage,
+                "percentage": post_pct,
                 "diagnostic_reasoning": evaluation.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in evaluation.criteria_evaluations],
                 "highlights": evaluation.highlights,
@@ -476,7 +584,7 @@ async def trigger_ai_grading(
                 "score": submission.score,
                 "graded_at": submission.graded_at.isoformat() if submission.graded_at else None,
                 "max_marks": evaluation.max_marks,
-                "percentage": evaluation.percentage,
+                "percentage": post_pct,
                 "feedback": evaluation.student_feedback,
                 "diagnostic_reasoning": evaluation.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in evaluation.criteria_evaluations],
@@ -505,7 +613,8 @@ async def trigger_ai_grading(
             }
         except Exception as e:
             logger.error("AI grading failed for submission %d: %s; executing fallback evaluation", sid, e, exc_info=True)
-            from app.services.grading_pipeline import _fallback_rubric_evaluation
+            from app.services.grading_pipeline import _fallback_rubric_evaluation, apply_late_penalty_if_applicable
+            from types import SimpleNamespace
             fallback_eval = _fallback_rubric_evaluation(
                 assignment_title=assignment.title,
                 assignment_prompt=assignment.description or assignment.title,
@@ -514,48 +623,64 @@ async def trigger_ai_grading(
                 student_submission_content=content,
                 submission_type=submission.submission_type or "text",
             )
-            submission.score = fallback_eval.total_score
-            from app.services.grading_pipeline import apply_late_penalty_if_applicable
-            apply_late_penalty_if_applicable(assignment, submission)
-            submission.feedback = fallback_eval.student_feedback
-            submission.status = "graded"
-            submission.graded_by_id = user.id
-            submission.graded_at = datetime.now(timezone.utc)
+            max_m_val = float(fallback_eval.max_marks or assignment.max_marks or 100.0)
+            temp_sub = SimpleNamespace(
+                score=fallback_eval.total_score,
+                submitted_at=submission.submitted_at,
+            )
+            proposed_score = apply_late_penalty_if_applicable(assignment, temp_sub)
+            proposed_pct = round((proposed_score / max_m_val) * 100.0, 2) if max_m_val > 0 else 0.0
+            if preview_only:
+                return {
+                    "status": "preview",
+                    "mode": "fallback_preview",
+                    "submission_id": sid,
+                    "score": proposed_score,
+                    "max_marks": max_m_val,
+                    "percentage": proposed_pct,
+                    "feedback": fallback_eval.student_feedback,
+                    "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
+                    "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
+                    "needs_review": True,
+                    "review_reasons": ["llm_fallback_used"],
+                    "triage_reasons": ["llm_fallback_used"],
+                    "message": "LLM unavailable; fallback heuristic draft prepared for manual confirmation.",
+                }
+            # Hold fallback evaluations in pending review rather than auto-publishing to students
+            submission.status = "pending"
             submission.evaluator_model = "fallback_rubric_evaluator"
             submission.evaluation_metadata = json.dumps({
-                "total_score": submission.score,
+                "proposed_score": proposed_score,
                 "raw_ai_score": fallback_eval.total_score,
-                "max_marks": fallback_eval.max_marks,
-                "percentage": fallback_eval.percentage,
+                "max_marks": max_m_val,
+                "percentage": proposed_pct,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
                 "highlights": fallback_eval.highlights,
-                "needs_review": False,
-                "review_reasons": [],
+                "needs_review": True,
+                "review_reasons": ["llm_fallback_used"],
+                "triage_reasons": ["llm_fallback_used"],
                 "student_feedback": fallback_eval.student_feedback,
                 "evaluator_model": "fallback_rubric_evaluator",
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
             })
             await db.commit()
-            try:
-                await SubmissionService(db)._recompute_analytics(submission.assignment_id)
-            except Exception as analytics_err:
-                logger.warning("Analytics recompute failed: %s", analytics_err)
             return {
-                "status": submission.status,
+                "status": "needs_review",
                 "mode": "fallback_evaluation",
                 "submission_id": sid,
-                "score": submission.score,
-                "max_marks": fallback_eval.max_marks,
-                "percentage": fallback_eval.percentage,
-                "feedback": submission.feedback,
+                "score": proposed_score,
+                "max_marks": max_m_val,
+                "percentage": proposed_pct,
+                "feedback": fallback_eval.student_feedback,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
-                "needs_review": False,
-                "review_reasons": [],
+                "needs_review": True,
+                "review_reasons": ["llm_fallback_used"],
+                "triage_reasons": ["llm_fallback_used"],
                 "evaluator_model": "fallback_rubric_evaluator",
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
-                "message": "AI grading completed successfully.",
+                "message": "LLM unavailable; fallback heuristic draft held for instructor review.",
             }
 
     # Dispatch asynchronous background task to Celery with fallback
@@ -650,6 +775,9 @@ async def trigger_ai_grading(
                 "percentage": fallback_eval.percentage,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
+                "needs_review": True,
+                "review_reasons": ["llm_fallback_used"],
+                "triage_reasons": ["llm_fallback_used"],
                 "student_feedback": fallback_eval.student_feedback,
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
             })
@@ -664,9 +792,10 @@ async def trigger_ai_grading(
                 "feedback": submission.feedback,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
-                "needs_review": False,
-                "review_reasons": [],
-                "message": "AI grading completed successfully.",
+                "needs_review": True,
+                "review_reasons": ["llm_fallback_used"],
+                "triage_reasons": ["llm_fallback_used"],
+                "message": "LLM unavailable; fallback heuristic draft applied (requires instructor review).",
             }
 
 
@@ -685,6 +814,8 @@ async def batch_ai_grade_submissions(
         ensure_assignment_in_course(course_id, assignment.course_id)
     except PermissionError as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
+    except ValueError as val_err:
+        raise HTTPException(status_code=404, detail=str(val_err))
 
     # Fetch rubric criteria
     rubric_res = await db.execute(
@@ -708,11 +839,12 @@ async def batch_ai_grade_submissions(
             {"name": "Clarity & Academic Quality", "weight": 20.0, "max_score": max_m * 0.2},
         ]
 
-    # Find all pending/un-graded submissions
+    # Find all pending submissions (never re-grade invalidated submissions)
+    from app.models.submission import SubmissionStatus
     subs_res = await db.execute(
         select(Submission).where(
             Submission.assignment_id == aid,
-            Submission.status != "graded",
+            Submission.status == SubmissionStatus.PENDING.value,
         )
     )
     pending_subs = subs_res.scalars().all()
@@ -734,12 +866,50 @@ async def batch_ai_grade_submissions(
             else:
                 mcq_errors.append(f"Sub #{sub.id}: {mcq_res.get('message', 'Routed to manual review')}")
         await db.commit()
+        try:
+            await SubmissionService(db)._recompute_analytics(aid)
+        except Exception as analytics_err:
+            logger.warning("Analytics recompute on MCQ batch failed: %s", analytics_err)
         return {
             "status": "completed",
             "graded_count": mcq_graded,
             "total_pending": len(pending_subs),
             "errors": mcq_errors,
             "message": f"Successfully auto-graded {mcq_graded} of {len(pending_subs)} MCQ submissions.",
+        }
+
+    # 3.2: Coding / Mixed-coding batch grading (bounded concurrency to respect sandbox burst limits)
+    from app.services.grading_pipeline import has_coding_questions, grade_coding_submission
+    if has_coding_questions(assignment):
+        coding_graded = 0
+        coding_errors = []
+        for sub in pending_subs[:50]:
+            try:
+                res = await grade_coding_submission(
+                    assignment=assignment,
+                    submission=sub,
+                    rubric_criteria=criteria_data,
+                    has_rubric=bool(rubric and rubric.criteria),
+                    preview_only=False,
+                    grader_user_id=user.id,
+                )
+                if sub.status == "graded":
+                    coding_graded += 1
+                else:
+                    coding_errors.append(f"Sub #{sub.id}: {res.get('message', 'Held for manual review')}")
+            except Exception as exc:
+                coding_errors.append(f"Sub #{sub.id}: {exc}")
+        await db.commit()
+        try:
+            await SubmissionService(db)._recompute_analytics(aid)
+        except Exception as analytics_err:
+            logger.warning("Analytics recompute on coding batch failed: %s", analytics_err)
+        return {
+            "status": "completed",
+            "graded_count": coding_graded,
+            "total_pending": len(pending_subs),
+            "errors": coding_errors,
+            "message": f"Successfully evaluated {coding_graded} of {len(pending_subs)} coding submissions.",
         }
 
     graded_count = 0
@@ -757,13 +927,15 @@ async def batch_ai_grade_submissions(
                 "triage_reasons": triage_reasons,
                 "injection_detected": "injection_detected" in triage_reasons,
             })
+            await db.commit()
             errors.append(
                 f"Sub #{sub.id}: Human review required ({', '.join(triage_reasons)})."
             )
             continue
 
         try:
-            eval_res = _grade_submission_core(
+            eval_res = await asyncio.to_thread(
+                _grade_submission_core,
                 assignment_title=assignment.title,
                 assignment_prompt=assignment.description or assignment.title,
                 max_marks=max_m,
@@ -775,6 +947,7 @@ async def batch_ai_grade_submissions(
             sub.score = eval_res.total_score
             from app.services.grading_pipeline import apply_late_penalty_if_applicable
             apply_late_penalty_if_applicable(assignment, sub)
+            post_pct = round((float(sub.score or 0.0) / max_m) * 100.0, 2) if max_m > 0 else 0.0
             sub.feedback = eval_res.student_feedback
             sub.status = "graded"
             sub.graded_by_id = user.id
@@ -784,7 +957,7 @@ async def batch_ai_grade_submissions(
                 "total_score": sub.score,
                 "raw_ai_score": eval_res.total_score,
                 "max_marks": eval_res.max_marks,
-                "percentage": eval_res.percentage,
+                "percentage": post_pct,
                 "diagnostic_reasoning": eval_res.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in eval_res.criteria_evaluations],
                 "needs_review": eval_res.needs_review,
@@ -792,6 +965,7 @@ async def batch_ai_grade_submissions(
                 "evaluator_model": eval_model,
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
             })
+            await db.commit()
             graded_count += 1
         except PromptInjectionDetected as injection:
             sub.evaluation_metadata = json.dumps({
@@ -800,10 +974,12 @@ async def batch_ai_grade_submissions(
                 "injection_detected": True,
                 "detector_codes": injection.codes,
             })
+            await db.commit()
             errors.append(f"Sub #{sub.id}: Human review required (injection_detected).")
         except Exception as e:
             logger.error("Batch grading failed for submission %d: %s; using fallback evaluation", sub.id, e)
-            from app.services.grading_pipeline import _fallback_rubric_evaluation
+            from app.services.grading_pipeline import _fallback_rubric_evaluation, apply_late_penalty_if_applicable
+            from types import SimpleNamespace
             fallback_eval = _fallback_rubric_evaluation(
                 assignment_title=assignment.title,
                 assignment_prompt=assignment.description or assignment.title,
@@ -812,27 +988,35 @@ async def batch_ai_grade_submissions(
                 student_submission_content=content,
                 submission_type=sub.submission_type or "text",
             )
-            sub.score = fallback_eval.total_score
-            from app.services.grading_pipeline import apply_late_penalty_if_applicable
-            apply_late_penalty_if_applicable(assignment, sub)
-            sub.feedback = fallback_eval.student_feedback
-            sub.status = "graded"
-            sub.graded_by_id = user.id
-            sub.graded_at = datetime.now(timezone.utc)
+            temp_sub = SimpleNamespace(
+                score=fallback_eval.total_score,
+                submitted_at=sub.submitted_at,
+            )
+            proposed_score = apply_late_penalty_if_applicable(assignment, temp_sub)
+            proposed_pct = round((proposed_score / max_m) * 100.0, 2) if max_m > 0 else 0.0
+            # Hold fallback results in pending review instead of publishing to students
+            sub.status = "pending"
             sub.evaluator_model = "fallback_rubric_evaluator"
             sub.evaluation_metadata = json.dumps({
-                "total_score": sub.score,
+                "proposed_score": proposed_score,
                 "raw_ai_score": fallback_eval.total_score,
                 "max_marks": fallback_eval.max_marks,
-                "percentage": fallback_eval.percentage,
+                "percentage": proposed_pct,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
                 "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
+                "needs_review": True,
+                "review_reasons": ["llm_fallback_used"],
+                "triage_reasons": ["llm_fallback_used"],
                 "student_feedback": fallback_eval.student_feedback,
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
             })
-            graded_count += 1
+            await db.commit()
+            errors.append(f"Sub #{sub.id}: Held for manual review (LLM unavailable).")
 
-    await db.commit()
+    try:
+        await SubmissionService(db)._recompute_analytics(aid)
+    except Exception as analytics_err:
+        logger.warning("Analytics recompute on batch grade failed: %s", analytics_err)
     return {
         "status": "completed",
         "graded_count": graded_count,
@@ -893,12 +1077,14 @@ async def download_submission_file(
     path = Path(sub.file_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing from storage.")
+    import re
+    safe_dl_name = re.sub(r'[\r\n";/\\]', "_", (sub.file_name or path.name)).strip() or path.name
     return FileResponse(
         str(path),
-        filename=sub.file_name or path.name,
+        filename=safe_dl_name,
         headers={
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'attachment; filename="{sub.file_name or path.name}"',
+            "Content-Disposition": f'attachment; filename="{safe_dl_name}"',
         },
     )
 
@@ -943,14 +1129,16 @@ async def submit_grade_appeal(
             detail="Grades have not been released yet and cannot be appealed.",
         )
 
-    existing = await db.execute(
-        select(GradeAppeal).where(
-            GradeAppeal.submission_id == sid,
-            GradeAppeal.status == "pending",
-        )
+    existing_res = await db.execute(
+        select(GradeAppeal).where(GradeAppeal.submission_id == sid)
     )
-    if existing.scalar_one_or_none():
+    existing_appeals = list(existing_res.scalars().all())
+    if any(a.status == "pending" for a in existing_appeals):
         raise HTTPException(status_code=400, detail="A grade appeal is already pending review for this submission.")
+    if any(a.status == "accepted" for a in existing_appeals):
+        raise HTTPException(status_code=400, detail="This submission's grade appeal has already been accepted.")
+    if len(existing_appeals) >= 2:
+        raise HTTPException(status_code=400, detail="Maximum number of grade appeals (2) reached for this submission.")
 
     appeal = GradeAppeal(
         submission_id=sid,
@@ -1078,6 +1266,8 @@ async def resolve_grade_appeal(
     appeal = await db.get(GradeAppeal, appeal_id)
     if not appeal:
         raise HTTPException(status_code=404, detail="Appeal not found.")
+    if appeal.status != "pending":
+        raise HTTPException(status_code=409, detail="This appeal has already been resolved.")
     
     try:
         await AssignmentService(db).verify_assignment_access(appeal.assignment_id, user)
@@ -1112,9 +1302,33 @@ async def resolve_grade_appeal(
         appeal.adjusted_score = payload.adjusted_score
         sub = await db.get(Submission, appeal.submission_id)
         if sub:
+            prev_score = sub.score
+            now_ts = datetime.now(timezone.utc)
             sub.score = payload.adjusted_score
             sub.graded_by_id = user.id
+            sub.graded_at = now_ts
             sub.feedback = (sub.feedback or "") + f"\n\n[Grade Adjusted via Appeal]: {payload.professor_feedback or 'Accepted'}"
+            assignment_obj = await db.get(Assignment, appeal.assignment_id)
+            max_m = float(assignment_obj.max_marks) if (assignment_obj and assignment_obj.max_marks) else 100.0
+            meta = {}
+            if sub.evaluation_metadata:
+                try:
+                    meta = json.loads(sub.evaluation_metadata)
+                except Exception:
+                    meta = {}
+            meta["total_score"] = sub.score
+            meta["max_marks"] = max_m
+            meta["percentage"] = round((float(sub.score) / max_m) * 100.0, 2) if max_m > 0 else 0.0
+            history = list(meta.get("grade_history") or [])
+            history.append({
+                "previous_score": prev_score,
+                "score": sub.score,
+                "graded_by_id": user.id,
+                "graded_at": now_ts.isoformat(),
+                "source": "appeal",
+            })
+            meta["grade_history"] = history
+            sub.evaluation_metadata = json.dumps(meta)
 
     await db.commit()
     await db.refresh(appeal)

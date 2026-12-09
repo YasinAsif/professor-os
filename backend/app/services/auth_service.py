@@ -146,6 +146,8 @@ class AuthService:
         user = await self.db.get(User, user_id)
         if not user or not user.is_active:
             raise ValueError("User not found or account suspended.")
+        if not getattr(user, "is_verified", True) or not getattr(user, "is_approved", True):
+            raise ValueError("Account is not verified or pending approval.")
 
         token_valid_after = getattr(user, "token_valid_after", None)
         if token_valid_after and payload.get("iat"):
@@ -155,7 +157,7 @@ class AuthService:
                 if isinstance(raw_iat, (int, float))
                 else raw_iat
             )
-            if iat_dt < token_valid_after:
+            if iat_dt < token_valid_after.replace(microsecond=0):
                 raise ValueError("Session has been revoked. Please sign in again.")
 
         return create_access_token(user.id, user.role)
@@ -186,7 +188,7 @@ class AuthService:
             return None  # Don't reveal whether email exists
 
         token = create_email_token(user.email, purpose="reset")
-        reset_url = f"{self.settings.BACKEND_URL}/auth/reset-password?token={token}"
+        reset_url = f"{self.settings.FRONTEND_URL}/auth/reset-password?token={token}"
         await asyncio.to_thread(send_password_reset_email, user.email, user.full_name, reset_url)
 
         return token
@@ -234,7 +236,7 @@ class AuthService:
             raise ValueError("Email is already verified.")
 
         token = create_email_token(user.email, purpose="verify")
-        verify_url = f"{self.settings.BACKEND_URL}/auth/verify-email?token={token}"
+        verify_url = f"{self.settings.FRONTEND_URL}/auth/verify-email?token={token}"
         await asyncio.to_thread(send_verification_email, user.email, user.full_name, verify_url)
         return token
 

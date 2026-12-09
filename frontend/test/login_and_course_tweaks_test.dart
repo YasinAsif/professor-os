@@ -121,7 +121,7 @@ void main() {
   });
 
   testWidgets(
-    'CreateCourseScreen locks semesters to Fall 2026 and Spring 2027',
+    'CreateCourseScreen includes Fall 2026, Spring 2027, and custom semester option',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1200, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -145,11 +145,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // In popup menu:
+      // In popup menu: Fall 2026, Spring 2027, and + Custom Semester... are available
       expect(find.text('Spring 2027'), findsWidgets);
-      expect(find.text('Spring 2026'), findsNothing);
-      expect(find.text('Summer 2026'), findsNothing);
-      expect(find.text('+ Custom Semester...'), findsNothing);
+      expect(find.text('+ Custom Semester...'), findsWidgets);
     },
   );
 

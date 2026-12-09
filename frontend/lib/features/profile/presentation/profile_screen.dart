@@ -552,7 +552,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       confirmLabel: 'Sign Out Everywhere',
                     );
                     if (confirmed == true && mounted) {
-                      await ref.read(authProvider.notifier).logout();
+                      await ref.read(authProvider.notifier).signOutAll();
                     }
                   },
                   style: OutlinedButton.styleFrom(

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/professor_tokens.dart';
+import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
+import '../../courses/data/course_repository.dart';
+import '../../courses/providers/course_providers.dart';
 import 'pending_approvals_tab.dart';
 import 'user_management_screen.dart';
 
@@ -101,101 +105,126 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
   }
 }
 
-class AdminSemestersTab extends StatefulWidget {
+class AdminSemestersTab extends ConsumerWidget {
   const AdminSemestersTab({super.key});
-  @override
-  State<AdminSemestersTab> createState() => _AdminSemestersTabState();
-}
-
-class _AdminSemestersTabState extends State<AdminSemestersTab> {
-  final List<Map<String, dynamic>> _semesters = [
-    {
-      'name': 'Fall 2026',
-      'start': 'Sep 2026',
-      'end': 'Jan 2027',
-      'active': true
-    },
-    {
-      'name': 'Spring 2027',
-      'start': 'Feb 2027',
-      'end': 'Jun 2027',
-      'active': false
-    },
-  ];
 
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEF3C7),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFFCD34D), width: 1),
-          ),
-          child: Row(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final coursesAsync = ref.watch(courseListProvider);
+    final tokens = context.t;
+
+    return coursesAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (err, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.info_outline_rounded,
-                  size: 18, color: Color(0xFFB45309)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'System Preview: Static configuration mockup. Dynamic persistence scheduled for upcoming semester lifecycle integration.',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFFB45309),
-                  ),
-                ),
+              Text(
+                'Failed to load semester summary: ${ErrorParser.parse(err)}',
+                style: GoogleFonts.ibmPlexSans(color: AppColors.feedbackRed),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () => ref.invalidate(courseListProvider),
+                child: const Text('Retry'),
               ),
             ],
           ),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      ),
+      data: (data) {
+        final courses = (data['courses'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+
+        final Map<String, List<Map<String, dynamic>>> bySemester = {};
+        for (final c in courses) {
+          final sem = (c['semester'] as String?)?.trim().isNotEmpty == true
+              ? (c['semester'] as String).trim()
+              : 'Unassigned';
+          bySemester.putIfAbsent(sem, () => []).add(c);
+        }
+        final semesters = bySemester.entries.toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(24),
           children: [
-            Text('Academic Semesters',
-                style: GoogleFonts.ibmPlexSans(
-                    fontSize: 22, fontWeight: FontWeight.w600)),
-            ElevatedButton.icon(
-              onPressed: () {
-                showDialog(
-                  context: context,
-                  builder: (context) => _AddSemesterDialog(
-                    onSave: (name, start, end) {
-                      setState(() {
-                        _semesters.insert(0, {
-                          'name': name,
-                          'start': start,
-                          'end': end,
-                          'active': false,
-                        });
-                      });
-                    },
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Academic Semesters',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Live section and enrollment totals aggregated across all offerings.',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13,
+                        color: tokens.ink2,
+                      ),
+                    ),
+                  ],
+                ),
+                ElevatedButton.icon(
+                  onPressed: () => context.go('/courses'),
+                  icon: const Icon(Icons.menu_book_rounded, size: 18),
+                  label: const Text('View Courses'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    foregroundColor: Colors.white,
                   ),
-                );
-              },
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add Semester'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primaryIndigo,
-                foregroundColor: Colors.white,
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        ..._semesters
-            .map((s) => Container(
+            const SizedBox(height: 20),
+            if (semesters.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tokens.border),
+                ),
+                child: Text(
+                  'No course offerings found yet. Create a course to initialize a semester.',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 14,
+                    color: tokens.ink2,
+                  ),
+                ),
+              )
+            else
+              ...semesters.map((entry) {
+                final semName = entry.key;
+                final list = entry.value;
+                final activeCount =
+                    list.where((c) => c['is_archived'] != true).length;
+                final archivedCount = list.length - activeCount;
+                final totalStudents = list.fold<int>(
+                  0,
+                  (sum, c) =>
+                      sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0),
+                );
+                return Container(
                   margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: AppColors.bgSurface,
+                    color: tokens.surface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: tokens.border),
                   ),
                   child: Row(
                     children: [
@@ -203,297 +232,376 @@ class _AdminSemestersTabState extends State<AdminSemestersTab> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(s['name'],
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 16, fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 4),
-                            Text('${s['start']} - ${s['end']}',
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 13,
-                                    color: AppColors.inkSecondary)),
+                            Text(
+                              semName,
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '$activeCount active sections • $archivedCount archived • $totalStudents enrolled students',
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 13,
+                                color: tokens.ink2,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                      Switch(
-                        value: s['active'],
-                        onChanged: (val) => setState(() => s['active'] = val),
-                        activeColor: AppColors.primaryIndigo,
+                      OutlinedButton(
+                        onPressed: () => context.go('/courses'),
+                        child: const Text('View Courses'),
                       ),
                     ],
                   ),
-                ))
-            .toList(),
-      ],
-    );
-  }
-}
-
-class AdminHECTab extends StatefulWidget {
-  const AdminHECTab({super.key});
-  @override
-  State<AdminHECTab> createState() => _AdminHECTabState();
-}
-
-class _AdminHECTabState extends State<AdminHECTab> {
-  double _creditLimit = 18;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEF3C7),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFFCD34D), width: 1),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.info_outline_rounded,
-                  size: 18, color: Color(0xFFB45309)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'System Preview: Static configuration mockup. Dynamic persistence scheduled for upcoming semester lifecycle integration.',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFFB45309),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Text('HEC Guidelines & Policies',
-            style:
-                GoogleFonts.ibmPlexSans(fontSize: 22, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 24),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.bgSurface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Maximum Credit Hours',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 16, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Text(
-                  'Limit the number of credits a student can take per semester.',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 13, color: AppColors.inkSecondary)),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Slider(
-                      value: _creditLimit,
-                      min: 12,
-                      max: 24,
-                      divisions: 12,
-                      label: '${_creditLimit.toInt()} Credits',
-                      onChanged: (val) => setState(() => _creditLimit = val),
-                    ),
-                  ),
-                  Text('${_creditLimit.toInt()} Credits',
-                      style: GoogleFonts.ibmPlexMono(
-                          fontWeight: FontWeight.w600)),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 24),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.bgSurface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Standard Grading Curve',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 16, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Text('Enforce university-wide grading thresholds.',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 13, color: AppColors.inkSecondary)),
-              const SizedBox(height: 16),
-              ListTile(
-                title: const Text('Absolute Grading'),
-                trailing: const Icon(Icons.check_circle,
-                    color: AppColors.successGreen),
-                tileColor: AppColors.successGreen.withOpacity(0.05),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              const SizedBox(height: 8),
-              ListTile(
-                title: const Text('Relative Grading (Bell Curve)'),
-                trailing: const Icon(Icons.radio_button_unchecked),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AddSemesterDialog extends StatefulWidget {
-  final void Function(String name, String start, String end) onSave;
-  const _AddSemesterDialog({required this.onSave});
-
-  @override
-  State<_AddSemesterDialog> createState() => _AddSemesterDialogState();
-}
-
-class _AddSemesterDialogState extends State<_AddSemesterDialog> {
-  final _nameCtrl = TextEditingController();
-  DateTime? _startDate;
-  DateTime? _endDate;
-
-  String _formatDate(DateTime d) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec'
-    ];
-    return '${months[d.month - 1]} ${d.year}';
-  }
-
-  Future<void> _pickDate(bool isStart) async {
-    final initialDate = isStart
-        ? (_startDate ?? DateTime.now())
-        : (_endDate ?? _startDate ?? DateTime.now());
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.primaryIndigo,
-              onPrimary: Colors.white,
-              onSurface: AppColors.inkPrimary,
-            ),
-          ),
-          child: child!,
+                );
+              }),
+          ],
         );
       },
     );
-    if (picked != null) {
-      setState(() {
-        if (isStart)
-          _startDate = picked;
-        else
-          _endDate = picked;
-      });
+  }
+}
+
+class AdminHECTab extends ConsumerStatefulWidget {
+  const AdminHECTab({super.key});
+  @override
+  ConsumerState<AdminHECTab> createState() => _AdminHECTabState();
+}
+
+class _AdminHECTabState extends ConsumerState<AdminHECTab> {
+  final _repo = CourseRepository();
+  bool _loadingParity = false;
+  String? _parityError;
+  List<Map<String, dynamic>> _parityReports = [];
+  bool _fetchedOnce = false;
+
+  Future<void> _loadParityReports(List<Map<String, dynamic>> courses) async {
+    if (_loadingParity) return;
+    final masterIds = <int>{};
+    final countByMaster = <int, int>{};
+    for (final c in courses) {
+      if (c['is_archived'] == true) continue;
+      final mid = (c['master_course_id'] as num?)?.toInt();
+      if (mid != null) {
+        countByMaster[mid] = (countByMaster[mid] ?? 0) + 1;
+        if ((countByMaster[mid] ?? 0) >= 2) {
+          masterIds.add(mid);
+        }
+      }
+    }
+    if (masterIds.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _parityReports = [];
+          _parityError = null;
+          _fetchedOnce = true;
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _loadingParity = true;
+      _parityError = null;
+    });
+    try {
+      final results = await Future.wait(
+        masterIds.map((id) => _repo.getMasterCourseParity(id)),
+      );
+      if (mounted) {
+        setState(() {
+          _parityReports = results;
+          _loadingParity = false;
+          _fetchedOnce = true;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _parityError =
+              'Unable to load cross-section parity: ${ErrorParser.parse(e)}';
+          _loadingParity = false;
+          _fetchedOnce = true;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Add Semester',
-          style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final tokens = context.t;
+    final coursesAsync = ref.watch(courseListProvider);
+
+    coursesAsync.whenData((data) {
+      if (!_fetchedOnce && !_loadingParity) {
+        final courses = (data['courses'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !_fetchedOnce) {
+            _loadParityReports(courses);
+          }
+        });
+      }
+    });
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text(
+          'HEC Assessment Policy & Cross-Section Parity',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+            color: tokens.ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Enforced university weightage rules, HEC quality tiers, and live multi-section grading parity.',
+          style: GoogleFonts.ibmPlexSans(fontSize: 13, color: tokens.ink2),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Enforced Weightage Split (100 Marks)',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: const [
+                  _PolicyPill(label: 'Internal (Quizzes + Assignments + Project)', value: 'Max 30%'),
+                  _PolicyPill(label: 'Midterm Exam (Short/Long, max 4 Qs)', value: '20% Fixed'),
+                  _PolicyPill(label: 'Final Exam (Short/Long, max 5 Qs)', value: '50% Fixed'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'HEC Quality Compliance Scale',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'W: 80–100% (World Class)  •  X: 60–79% (Acceptable)  •  Y: 40–59% (Needs Improvement)  •  Z: <40% (Below Standard)',
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: tokens.ink2,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Semester Name',
-                hintText: 'e.g., Fall 2026',
+            Text(
+              'Multi-Section Parity Monitor',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
               ),
             ),
-            const SizedBox(height: 16),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('Start Date',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 14, color: AppColors.inkSecondary)),
-              subtitle: Text(
-                _startDate == null ? 'Select Date' : _formatDate(_startDate!),
-                style: GoogleFonts.ibmPlexSans(
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.inkPrimary,
-                    fontSize: 16),
-              ),
-              trailing: const Icon(Icons.calendar_today_rounded,
-                  color: AppColors.primaryIndigo),
-              onTap: () => _pickDate(true),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text('End Date',
-                  style: GoogleFonts.ibmPlexSans(
-                      fontSize: 14, color: AppColors.inkSecondary)),
-              subtitle: Text(
-                _endDate == null ? 'Select Date' : _formatDate(_endDate!),
-                style: GoogleFonts.ibmPlexSans(
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.inkPrimary,
-                    fontSize: 16),
-              ),
-              trailing: const Icon(Icons.calendar_today_rounded,
-                  color: AppColors.primaryIndigo),
-              onTap: () => _pickDate(false),
+            TextButton.icon(
+              onPressed: () {
+                final data = coursesAsync.valueOrNull;
+                final courses = (data?['courses'] as List<dynamic>? ?? [])
+                    .whereType<Map<String, dynamic>>()
+                    .toList();
+                _fetchedOnce = false;
+                _loadParityReports(courses);
+              },
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Refresh Parity'),
             ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text('Cancel',
-              style: GoogleFonts.ibmPlexSans(color: AppColors.inkSecondary)),
-        ),
-        ElevatedButton(
-          onPressed:
-              (_nameCtrl.text.isEmpty || _startDate == null || _endDate == null)
-                  ? null
-                  : () {
-                      widget.onSave(_nameCtrl.text.trim(),
-                          _formatDate(_startDate!), _formatDate(_endDate!));
-                      Navigator.pop(context);
-                    },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primaryIndigo,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Save Semester'),
-        ),
+        const SizedBox(height: 10),
+        if (_loadingParity)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_parityError != null)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.feedbackRed),
+            ),
+            child: Text(
+              _parityError!,
+              style: GoogleFonts.ibmPlexSans(color: AppColors.feedbackRed),
+            ),
+          )
+        else if (_parityReports.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Text(
+              'No multi-section master courses active right now. Parity alerts appear automatically when 2+ sections share a Master Course.',
+              style: GoogleFonts.ibmPlexSans(fontSize: 13, color: tokens.ink2),
+            ),
+          )
+        else
+          ..._parityReports.map((report) {
+            final warn = report['parity_warning'] == true;
+            final spread = (report['max_mean_spread'] as num?)?.toDouble() ?? 0.0;
+            final sections = (report['sections'] as List<dynamic>? ?? [])
+                .whereType<Map<String, dynamic>>()
+                .toList();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: warn ? AppColors.feedbackRed : tokens.border,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${report['code']} – ${report['title']}',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.ink,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: warn
+                              ? const Color(0xFFFEE2E2)
+                              : const Color(0xFFDCFCE7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          warn
+                              ? 'Parity Alert: ${spread.toStringAsFixed(1)}% spread'
+                              : 'Spread: ${spread.toStringAsFixed(1)}%',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: warn
+                                ? const Color(0xFF991B1B)
+                                : const Color(0xFF166534),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ...sections.map((s) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            '${s['section']} (${s['semester']}) • ${s['professor_name']}',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.ink,
+                            ),
+                          ),
+                          Text(
+                            'Mean ${s['mean']}%  •  HEC ${s['hec_grade']}  •  ${s['at_risk_count']} at-risk',
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 12,
+                              color: tokens.ink2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          }),
       ],
+    );
+  }
+}
+
+class _PolicyPill extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _PolicyPill({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.t;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.canvas,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: tokens.ink2),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.accentInk,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

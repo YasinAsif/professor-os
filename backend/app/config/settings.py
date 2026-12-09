@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "ProfessorOS"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
+    TRUST_PROXY_HEADERS: bool = False
     BACKEND_URL: str = "http://localhost:8000"
     FRONTEND_URL: str = "http://localhost:8080"
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://localhost:8080,http://127.0.0.1:8080,https://professoros-dpcpf7bac9cxaygg.uaenorth-01.azurewebsites.net,https://professoros.azurewebsites.net"
@@ -101,10 +102,23 @@ class Settings(BaseSettings):
     QUEUE_QUESTION_GEN: str = "question_gen_queue"   # AI question generation from slides
     QUEUE_REPORTING: str = "reporting_queue"         # CLO attainment calc, HEC dossiers
 
-    # ── Judge0 Code Sandbox (Isolated Evaluation) ───────────────────────
+    # ── Code Execution Sandbox (Hosted Zero-Self-Host Providers) ─────────
+    CODE_EXECUTION_PROVIDER: str = "auto"  # "auto" | "onlinecompiler" | "e2b" | "judge0" | "mock"
+    ONLINECOMPILER_URL: str = "https://api.onlinecompiler.io"
+    ONLINECOMPILER_API_KEY: str = ""
+    E2B_API_URL: str = "https://api.e2b.dev"
+    E2B_API_KEY: str = ""
+    E2B_TEMPLATE_ID: str = "base"
+    E2B_MAX_CONCURRENT_SANDBOXES: int = 8
     JUDGE0_URL: str = "http://localhost:2358"
     JUDGE0_API_KEY: str = ""
-    JUDGE0_TIMEOUT_SECONDS: float = 5.0
+    JUDGE0_RAPIDAPI_HOST: str = ""
+    JUDGE0_TIMEOUT_SECONDS: float = 10.0
+    CODE_MAX_SOURCE_BYTES: int = 65_536
+    CODE_MAX_STDIN_BYTES: int = 16_384
+    CODE_MAX_OUTPUT_BYTES: int = 262_144
+    CODE_RUN_COOLDOWN_SECONDS: int = 3
+    CODE_RUN_HOURLY_LIMIT: int = 30
 
     # ── Field Normalization & Validators ────────────────────────────────
     @field_validator("DATABASE_URL", mode="before")
@@ -139,6 +153,8 @@ class Settings(BaseSettings):
                 raise ValueError("DEBUG must be False in production")
             if self.INITIAL_ADMIN_PASSWORD and len(self.INITIAL_ADMIN_PASSWORD) < 12:
                 raise ValueError("INITIAL_ADMIN_PASSWORD must be at least 12 characters when specified in production")
+            if self.CODE_EXECUTION_PROVIDER.lower() == "mock":
+                raise ValueError("CODE_EXECUTION_PROVIDER cannot be 'mock' in production")
         return self
 
     @property

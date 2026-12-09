@@ -190,18 +190,23 @@ def _try_smtp(to: str, subject: str, html: str) -> bool:
 import os
 
 def _send_console(to: str, subject: str, html: str) -> None:
-    """Print email metadata to console and save HTML body to a file (development mode)."""
+    """Print email metadata to console and save HTML body to a file (development mode only)."""
+    settings = get_settings()
     file_path = os.path.join(os.getcwd(), "latest_email.html")
-    try:
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(html)
-    except Exception:
-        pass
-        
+    saved = False
+    if settings.ENVIRONMENT.lower() not in {"production", "prod"}:
+        try:
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(html)
+            saved = True
+        except Exception:
+            pass
+
     print(f"\n{'='*60}")
     print(f"[EMAIL CONSOLE] To: {to}")
     print(f"   Subject: {subject}")
-    print(f"   (Saved full HTML to: {file_path})")
+    if saved:
+        print(f"   (Saved full HTML to: {file_path})")
     print(f"{'='*60}\n")
 
 

@@ -14,6 +14,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/device/device_inspector.dart';
+import '../../../shared/widgets/code_workbench_widget.dart';
 import 'widgets/exam_mobile_block_view.dart';
 import '../data/course_repository.dart';
 import '../utils/mcq_parser.dart';
@@ -117,8 +118,16 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
   final _codeCtrl = TextEditingController();
   final Map<int, int> _mcqAnswers = {};
   final Map<int, TextEditingController> _questionTextCtrls = {};
+  final Map<int, TextEditingController> _codingQuestionCtrls = {};
+  final Map<int, String> _codingQuestionLangs = {};
   String? _selectedFileName;
   List<int>? _selectedFileBytes;
+
+  TextEditingController _getCodingCtrl(int questionIndex, [String? starter]) {
+    return _codingQuestionCtrls.putIfAbsent(questionIndex, () {
+      return TextEditingController(text: starter ?? '');
+    });
+  }
 
   TextEditingController _getQuestionCtrl(int index) {
     return _questionTextCtrls.putIfAbsent(index, () {
@@ -150,10 +159,8 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
   final _localAuth = LocalAuthentication();
   final _repo = CourseRepository();
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
+  void _syncWebProctorListeners() {
+    detachWebProctorListeners();
     attachWebProctorListeners(
       onViolation: (type) {
         if (_examStarted && !_submitted) {
@@ -175,8 +182,18 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           _handleRestrictedKey(reason);
         }
       },
-      blockClipboardAndContextMenu: widget.blockClipboard,
+      blockClipboardAndContextMenu: _effectiveBlockClipboard,
     );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _serverFullscreenRequired = widget.fullscreenRequired;
+    _serverBlockClipboard = widget.blockClipboard;
+    _serverUnsupportedBrowserPolicy = widget.unsupportedBrowserPolicy;
+    WidgetsBinding.instance.addObserver(this);
+    _syncWebProctorListeners();
 
     // Security Guard: In release mode (production), testing bypasses are completely disabled.
     final effectiveBiometricPassed = kReleaseMode ? false : (widget.initialBiometricPassed ?? false);
@@ -209,6 +226,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
     _textCtrl.dispose();
     _codeCtrl.dispose();
     for (final c in _questionTextCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _codingQuestionCtrls.values) {
       c.dispose();
     }
     _exitFullscreen();
@@ -295,6 +315,8 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           }
         });
 
+        _syncWebProctorListeners();
+
         if (config.isActiveAttempt && config.attemptId != null) {
           _startHeartbeat();
           if (_remainingSeconds > 0) {
@@ -341,6 +363,14 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       if (result.code != null && result.code!.isNotEmpty) {
         _codeCtrl.text = result.code!;
       }
+      if (result.codingAnswers.isNotEmpty) {
+        result.codingAnswers.forEach((idx, entry) {
+          _getCodingCtrl(idx).text = entry['code'] ?? '';
+          if ((entry['language'] ?? '').isNotEmpty) {
+            _codingQuestionLangs[idx] = entry['language']!;
+          }
+        });
+      }
       if (result.mcqAnswers.isNotEmpty) {
         _mcqAnswers.clear();
         _mcqAnswers.addAll(result.mcqAnswers);
@@ -353,12 +383,36 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
 
   String? _getCurrentAnswersDraft() {
     _syncTextFromQuestionControllers();
+    final codingQs = parseCodingQuestions(_effectiveDescription);
+    final hasMultiCoding = codingQs.isNotEmpty || _codingQuestionCtrls.isNotEmpty;
+    Map<int, Map<String, String>>? codingPayload;
+    if (hasMultiCoding) {
+      codingPayload = {};
+      if (codingQs.isNotEmpty) {
+        for (final cq in codingQs) {
+          final qIdx = (cq['question_index'] as num?)?.toInt() ?? 0;
+          final defLang = (cq['default_language'] ?? 'python').toString();
+          codingPayload[qIdx] = {
+            'language': _codingQuestionLangs[qIdx] ?? defLang,
+            'code': _codingQuestionCtrls[qIdx]?.text ?? '',
+          };
+        }
+      } else {
+        _codingQuestionCtrls.forEach((qIdx, ctrl) {
+          codingPayload![qIdx] = {
+            'language': _codingQuestionLangs[qIdx] ?? 'python',
+            'code': ctrl.text,
+          };
+        });
+      }
+    }
     return ExamDraftSerializer.serialize(
       assignmentType: _effectiveType,
       hasOptions: _hasOptions,
       text: _textCtrl.text,
       code: _codeCtrl.text,
       mcqAnswers: _mcqAnswers,
+      codingAnswers: codingPayload,
       fileName: _selectedFileName,
     );
   }
@@ -474,6 +528,9 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
         }
       });
 
+      // Re-sync clipboard/proctor listeners with server-authoritative policy
+      _syncWebProctorListeners();
+
       // Check multi-monitor setup
       _checkScreens();
 
@@ -495,6 +552,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
   }
 
   void _startTimer() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
         t.cancel();
@@ -645,12 +703,22 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       final item = _violationQueue.peekFirst();
       if (item == null) break;
       try {
-        await _repo.reportAttemptViolation(
+        final res = await _repo.reportAttemptViolation(
           _attemptId!,
           type: item['type'] as String,
           details: item['details'] as String?,
         );
         _violationQueue.removeFirst();
+        if (mounted && res['auto_closed'] == true) {
+          _timer?.cancel();
+          _heartbeatTimer?.cancel();
+          _exitFullscreen();
+          setState(() {
+            _submitted = true;
+            _isFlagged = res['is_flagged'] == true;
+          });
+          break;
+        }
       } on DioException catch (e) {
         final code = e.response?.statusCode;
         if (code != null && code >= 400 && code < 500 && code != 408 && code != 429) {
@@ -723,8 +791,10 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
     if (!_detector.shouldRecordViolation(type, now)) return;
 
     setState(() {
-      _tabSwitchCount++;
-      if (_tabSwitchCount >= 3) _isFlagged = true;
+      if (type != 'copy_paste') {
+        _tabSwitchCount++;
+        if (_tabSwitchCount >= _serverStrikeLimitFlag) _isFlagged = true;
+      }
       if (type == 'window_blur' || type == 'tab_switch' || type == 'fullscreen_exit') {
         _fullscreenExitActive = true;
         _startReturnCountdown();
@@ -743,10 +813,6 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
       return;
     }
     _handleViolation('fullscreen_exit', details: 'Exited fullscreen mode');
-    if (mounted) {
-      setState(() => _fullscreenExitActive = true);
-      _startReturnCountdown();
-    }
   }
 
   DateTime? _lastRestrictedKeyWarning;
@@ -809,6 +875,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           _selectedFileBytes!,
           _selectedFileName!,
           autoSubmitted: autoSubmitted,
+          attemptId: _attemptId,
         );
       }
 
@@ -976,7 +1043,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              widget.unsupportedBrowserPolicy == 'block'
+                              _effectiveUnsupportedBrowserPolicy == 'block'
                                   ? 'Notice: Fullscreen is unsupported on this browser. Starting the exam will be blocked.'
                                   : 'Notice: Fullscreen is unsupported on this mobile/browser platform. Tab and focus tracking remain active.',
                               style: GoogleFonts.ibmPlexSans(
@@ -1018,7 +1085,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
                         setState(() => _error = null);
                         // Check browser fullscreen capability
                         final supported = isBrowserFullscreenSupported();
-                        if (!supported && widget.unsupportedBrowserPolicy == 'block') {
+                        if (!supported && _effectiveUnsupportedBrowserPolicy == 'block') {
                           setState(() => _error =
                               'Fullscreen is required. Please open this exam in Chrome, Edge, or Firefox on desktop.');
                           return;
@@ -1026,7 +1093,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
 
                         // Synchronously invoke fullscreen BEFORE any async network await
                         final fsEntered = await _enterFullscreen();
-                        if (widget.fullscreenRequired && supported && !fsEntered) {
+                        if (_effectiveFullscreenRequired && supported && !fsEntered) {
                           setState(() => _error =
                               'Fullscreen is required. Please allow fullscreen permission and try again.');
                           return;
@@ -1236,7 +1303,7 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
           backgroundColor: AppColors.bgPage,
           appBar: AppBar(
             automaticallyImplyLeading: false,
-            title: Text(widget.assignmentTitle,
+            title: Text(_effectiveTitle,
                 style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
             actions: [
               Padding(
@@ -1773,9 +1840,14 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
   Widget _buildAnswerSection() {
     final structured = parseStructuredExamQuestions(_effectiveDescription);
     final mcqs = parseMcqDescription(_effectiveDescription);
+    final codingQs = parseCodingQuestions(_effectiveDescription);
+    final allOrdered = parseAllExamQuestions(_effectiveDescription);
 
     if (_effectiveType == 'file') {
       return _buildFileSection();
+    }
+    if (codingQs.isNotEmpty && allOrdered.isNotEmpty) {
+      return _buildOrderedMixedExamSection(allOrdered);
     }
     if (_effectiveType == 'programming') {
       return _buildCodeSection();
@@ -2053,59 +2125,155 @@ class _ExamScreenState extends ConsumerState<ExamScreen>
     );
   }
 
-  Widget _buildCodeSection() {
+  Widget _buildOrderedMixedExamSection(List<Map<String, dynamic>> allQs) {
+    int writtenCounter = 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('Your Code',
-                style: GoogleFonts.ibmPlexSans(
-                    fontSize: 16, fontWeight: FontWeight.w600)),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.statusNeutralBg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: AppColors.border, width: 1),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.lock_outline_rounded,
-                      size: 12, color: AppColors.textMuted),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Paste disabled',
-                    style: GoogleFonts.ibmPlexSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
+        for (int i = 0; i < allQs.length; i++) ...[
+          if (allQs[i]['resolved_type'] == 'coding') ...[
+            _buildCodingQuestionCard(allQs[i], i, allQs.length),
+            const SizedBox(height: 24),
+          ] else if (allQs[i]['resolved_type'] == 'text') ...[
+            Builder(builder: (_) {
+              final wIdx = writtenCounter++;
+              return _buildSingleQuestionCard(allQs[i], wIdx, allQs.length);
+            }),
+            const SizedBox(height: 24),
           ],
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _codeCtrl,
-          maxLines: 16,
-          enableInteractiveSelection: false,
-          style: GoogleFonts.ibmPlexMono(
-              fontSize: 13, color: AppColors.inkPrimary),
-          decoration: InputDecoration(
-            hintText: '// Write your code here...\n',
-            hintStyle: GoogleFonts.ibmPlexMono(
-                fontSize: 13, color: AppColors.textMuted),
-            filled: true,
-            fillColor: const Color(0xFF0F1117),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.border),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCodingQuestionCard(
+    Map<String, dynamic> q,
+    int questionIndex,
+    int totalCount,
+  ) {
+    final qText = (q['question'] ?? q['text'] ?? 'Coding Problem ${questionIndex + 1}').toString();
+    final marks = q['marks'];
+    final allowedLangs = (q['allowed_languages'] as List?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const ['python', 'c', 'cpp', 'java'];
+    final defLang = (q['default_language'] ?? allowedLangs.first).toString();
+    final execProfile = (q['execution_profile'] ?? 'standard').toString();
+    final starters = <String, String>{};
+    if (q['starter_code'] is Map) {
+      (q['starter_code'] as Map).forEach((k, v) {
+        starters[k.toString()] = v?.toString() ?? '';
+      });
+    }
+    final sampleCases = (q['test_cases'] as List?)
+            ?.whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .where((tc) => tc['is_hidden'] != true)
+            .toList() ??
+        const <Map<String, dynamic>>[];
+    final hiddenCount = (q['hidden_test_cases_count'] as num?)?.toInt() ?? 0;
+
+    final selectedLang = _codingQuestionLangs[questionIndex] ?? defLang;
+    final ctrl = _getCodingCtrl(questionIndex, starters[selectedLang]);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.bgSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryIndigo.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                      color: AppColors.primaryIndigo.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  'Coding Question ${questionIndex + 1} of $totalCount',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryIndigo,
+                  ),
+                ),
+              ),
+              if (marks != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.statusNeutralBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    '$marks Marks',
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            qText,
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+              height: 1.45,
             ),
           ),
+          const SizedBox(height: 14),
+          CodeWorkbenchWidget(
+            courseId: widget.courseId,
+            assignmentId: widget.assignmentId,
+            questionIndex: questionIndex,
+            allowedLanguages: allowedLangs,
+            initialLanguage: selectedLang,
+            starterCodeByLanguage: starters,
+            sampleTestCases: sampleCases,
+            hiddenTestCasesCount: hiddenCount,
+            executionProfile: execProfile,
+            externalController: ctrl,
+            examMode: true,
+            onChanged: (lang, code) {
+              _codingQuestionLangs[questionIndex] = lang;
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCodeSection() {
+    _codingQuestionLangs.putIfAbsent(0, () => 'python');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CodeWorkbenchWidget(
+          courseId: widget.courseId,
+          assignmentId: widget.assignmentId,
+          questionIndex: 0,
+          initialLanguage: _codingQuestionLangs[0] ?? 'python',
+          externalController: _codeCtrl,
+          examMode: true,
+          onChanged: (lang, code) {
+            _codingQuestionLangs[0] = lang;
+            _getCodingCtrl(0).text = code;
+          },
         ),
       ],
     );

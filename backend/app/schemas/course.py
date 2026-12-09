@@ -85,6 +85,7 @@ class CourseUpdate(BaseModel):
     section: Optional[str] = Field(None, max_length=50, pattern=r"^Section\s+[A-Za-z0-9-]+$")
     semester: Optional[str] = Field(None, min_length=1, max_length=50, pattern=r"^(?:(?:Spring|Fall|Summer)(?:\s+|-)\d{4}|Semester\s+\d+(?:\.\d+)?)$")
     description: Optional[str] = Field(None, max_length=1000)
+    professor_id: Optional[int] = Field(None, description="Admin-only: reassign course professor")
     at_risk_threshold: Optional[float] = Field(None, ge=0, le=100)
     quiz_weight: Optional[int] = Field(None, ge=0, le=100)
     assignment_weight: Optional[int] = Field(None, ge=0, le=100)

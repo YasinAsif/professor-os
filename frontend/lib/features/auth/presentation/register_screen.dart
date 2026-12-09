@@ -25,6 +25,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _loading = false;
   bool _done = false;
   String? _error;
+  String? _doneMessage;
 
   int get _strength => Validators.passwordStrength(_passCtrl.text);
 
@@ -43,13 +44,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _error = null;
     });
     try {
-      await AuthRepository().register(
+      final res = await AuthRepository().register(
         _emailCtrl.text.trim(),
         _nameCtrl.text.trim(),
         _passCtrl.text,
         _role,
       );
-      if (mounted) setState(() => _done = true);
+      if (mounted) {
+        setState(() {
+          _doneMessage = res['message']?.toString();
+          _done = true;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = ErrorParser.parse(e));
     } finally {
@@ -177,7 +183,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(Icons.school_rounded,
-                    color: AppColors.inkPrimary, size: 24),
+                    color: Colors.white, size: 24),
               ),
               const SizedBox(width: 14),
               Text(
@@ -259,7 +265,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ),
         const SizedBox(height: 10),
         Text(
-          'Your $_role signup request has been submitted.\nYou cannot sign in yet — a university administrator must approve your account first. Please check back once approved.',
+          _doneMessage ??
+              'Your $_role signup request has been submitted.\nYou cannot sign in yet — a university administrator must approve your account first. Please check back once approved.',
           style: GoogleFonts.ibmPlexSans(
             fontSize: 13.5,
             color: inkSecondary,

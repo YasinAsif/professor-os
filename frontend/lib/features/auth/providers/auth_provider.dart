@@ -12,6 +12,9 @@ class AuthNotifier extends AsyncNotifier<Map<String, dynamic>?> {
   @override
   Future<Map<String, dynamic>?> build() async {
     _repo = AuthRepository();
+    DioClient.onSessionExpired = () {
+      state = const AsyncData(null);
+    };
     try {
       final hasToken = await DioClient.hasToken().timeout(
         const Duration(seconds: 3),
@@ -53,8 +56,19 @@ class AuthNotifier extends AsyncNotifier<Map<String, dynamic>?> {
   }
 
   Future<void> logout() async {
-    await _repo.logout();
-    state = const AsyncData(null);
+    try {
+      await _repo.logout();
+    } finally {
+      state = const AsyncData(null);
+    }
+  }
+
+  Future<void> signOutAll() async {
+    try {
+      await _repo.signOutAll();
+    } finally {
+      state = const AsyncData(null);
+    }
   }
 
   Future<void> refreshUser() async {

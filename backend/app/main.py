@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.db.base import engine
 
 # Import all models so SQLAlchemy knows about them
-from app.models import user, course, assignment, rubric, analytics, submission  # noqa: F401
+from app.models import user, course, assignment, rubric, analytics, submission, code_execution  # noqa: F401
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
 
@@ -79,15 +79,20 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
+_settings = get_settings()
+_is_production_env = _settings.ENVIRONMENT.lower() in {"production", "prod"}
+
 app = FastAPI(
     title="ProfessorOS API",
     description="Smart academic platform for Pakistani universities – Authentication, Course Management & Analytics.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url=None if _is_production_env else "/docs",
+    redoc_url=None if _is_production_env else "/redoc",
+    openapi_url=None if _is_production_env else "/openapi.json",
 )
 
 # ── CORS ──────────────────────────────────────────────
-_settings = get_settings()
 # ALLOWED_ORIGINS is validated to not be "*" in production
 _origins = [o.strip() for o in _settings.ALLOWED_ORIGINS.split(",")]
 # Local preview servers often choose an ephemeral port. Allow loopback origins
@@ -150,6 +155,7 @@ from app.api.v1.analytics import router as analytics_router
 from app.api.v1.submissions import router as submissions_router
 from app.api.v1.exams import router as exams_router
 from app.api.v1.quizzes import router as quizzes_router
+from app.api.v1.code_execution import router as code_execution_router
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
@@ -159,6 +165,7 @@ app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(submissions_router, prefix="/api/v1")
 app.include_router(exams_router, prefix="/api/v1")
 app.include_router(quizzes_router, prefix="/api/v1")
+app.include_router(code_execution_router, prefix="/api/v1")
 
 
 @app.get("/health")

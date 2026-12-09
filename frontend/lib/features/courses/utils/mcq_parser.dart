@@ -90,6 +90,7 @@ List<Map<String, dynamic>> parseStructuredExamQuestions(String? description) {
     if (decoded is! Map) return [];
     final rawQuestions = decoded['questions'];
     if (rawQuestions is! List) return [];
+    final topType = decoded['type']?.toString().toLowerCase() ?? '';
     final list = rawQuestions
         .whereType<Map>()
         .map((question) => Map<String, dynamic>.from(question))
@@ -98,12 +99,77 @@ List<Map<String, dynamic>> parseStructuredExamQuestions(String? description) {
             question['text']?.toString().trim().isNotEmpty == true)
         .toList();
     if (list.isEmpty) return [];
-    // Keep written / short / essay questions (no MCQ options with >= 2 items)
+    // Keep written / short / essay questions (no MCQ options >= 2 and not coding questions)
     final textOnly = list.where((q) {
+      final qType = (q['type'] ?? topType).toString().toLowerCase();
+      if (qType == 'coding' || qType == 'programming') return false;
       final opts = q['options'];
       return opts is! List || opts.length < 2;
     }).toList();
     return textOnly;
+  } catch (_) {
+    return [];
+  }
+}
+
+/// Parses JSON description containing coding questions (`type == 'coding' | 'programming'`).
+List<Map<String, dynamic>> parseCodingQuestions(String? description) {
+  if (description == null || description.trim().isEmpty) return [];
+  try {
+    final decoded = jsonDecode(description);
+    if (decoded is! Map) return [];
+    final rawQuestions = decoded['questions'];
+    if (rawQuestions is! List) return [];
+    final topType = decoded['type']?.toString().toLowerCase() ?? '';
+    final results = <Map<String, dynamic>>[];
+    for (int i = 0; i < rawQuestions.length; i++) {
+      final raw = rawQuestions[i];
+      if (raw is! Map) continue;
+      final qMap = Map<String, dynamic>.from(raw);
+      final qType = (qMap['type'] ?? topType).toString().toLowerCase();
+      if (qType == 'coding' || qType == 'programming') {
+        qMap['question_index'] = i;
+        results.add(qMap);
+      }
+    }
+    return results;
+  } catch (_) {
+    return [];
+  }
+}
+
+/// Parses all ordered structured questions (`text`, `coding`, `mcq`) from JSON description.
+List<Map<String, dynamic>> parseAllExamQuestions(String? description) {
+  if (description == null || description.trim().isEmpty) return [];
+  try {
+    final decoded = jsonDecode(description);
+    if (decoded is! Map) return [];
+    final rawQuestions = decoded['questions'];
+    if (rawQuestions is! List) return [];
+    final topType = decoded['type']?.toString().toLowerCase() ?? '';
+    final results = <Map<String, dynamic>>[];
+    for (int i = 0; i < rawQuestions.length; i++) {
+      final raw = rawQuestions[i];
+      if (raw is! Map) continue;
+      final qMap = Map<String, dynamic>.from(raw);
+      final opts = qMap['options'];
+      var qType = (qMap['type'] ?? '').toString().toLowerCase();
+      if (qType.isEmpty) {
+        if (opts is List && opts.length >= 2) {
+          qType = 'mcq';
+        } else if (topType == 'programming' || topType == 'coding') {
+          qType = 'coding';
+        } else {
+          qType = 'text';
+        }
+      } else if (qType == 'programming') {
+        qType = 'coding';
+      }
+      qMap['resolved_type'] = qType;
+      qMap['question_index'] = i;
+      results.add(qMap);
+    }
+    return results;
   } catch (_) {
     return [];
   }

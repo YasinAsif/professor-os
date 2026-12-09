@@ -6,7 +6,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/theme/professor_tokens.dart';
-import '../../core/motion.dart';
 import '../../features/auth/providers/auth_provider.dart';
 
 class _ToggleSidebarIntent extends Intent {
@@ -75,12 +74,7 @@ class JournalScaffold extends ConsumerWidget {
               ),
             ),
             drawer: _buildMobileDrawer(context, ref, isDark),
-            body: AnimatedSwitcher(
-              duration: context.motion(Dur.component),
-              switchInCurve: AppCurves.out,
-              switchOutCurve: AppCurves.inn,
-              child: KeyedSubtree(key: ValueKey(currentPath), child: workspace),
-            ),
+            body: workspace,
             bottomNavigationBar: _buildMobileBottomNav(context, ref, isDark),
           );
         }
@@ -140,13 +134,7 @@ class JournalScaffold extends ConsumerWidget {
 
                   // ── Primary Workspace ────────────────────────────
                   Expanded(
-                    child: AnimatedSwitcher(
-                      duration: context.motion(Dur.component),
-                      switchInCurve: AppCurves.out,
-                      switchOutCurve: AppCurves.inn,
-                      child: KeyedSubtree(
-                          key: ValueKey(currentPath), child: workspace),
-                    ),
+                    child: workspace,
                   ),
 
                   // ── Annotation / Right Detail Column ─

@@ -204,6 +204,8 @@ class GradingEvaluationSchema(BaseModel):
         criteria_total = sum(c.score_awarded for c in self.criteria_evaluations)
         if abs(criteria_total - self.total_score) > 0.01:
             self.total_score = round(criteria_total, 2)
+        if self.total_score > self.max_marks:
+            self.total_score = round(self.max_marks, 2)
 
         expected_percentage = (self.total_score / self.max_marks) * 100.0
         if abs(expected_percentage - self.percentage) > 0.1:
@@ -486,7 +488,9 @@ Remember:
 
     if max_marks and max_marks > 0 and abs(evaluation.max_marks - max_marks) > 0.01:
         evaluation.max_marks = float(max_marks)
-        evaluation.percentage = round((evaluation.total_score / evaluation.max_marks) * 100.0, 2)
+    if evaluation.total_score > evaluation.max_marks:
+        evaluation.total_score = round(evaluation.max_marks, 2)
+    evaluation.percentage = round((evaluation.total_score / evaluation.max_marks) * 100.0, 2) if evaluation.max_marks > 0 else 0.0
 
     return evaluation
 
@@ -560,10 +564,15 @@ def grade_submission_task(
         engine = _get_sync_engine()
 
         with engine.begin() as conn:
-            status_val = "graded"
+            status_val = "pending" if getattr(evaluation, "llm_fallback_used", False) else "graded"
             feedback_payload = json.dumps({
+                "total_score": evaluation.total_score,
+                "max_marks": evaluation.max_marks,
                 "diagnostic_reasoning": evaluation.diagnostic_reasoning,
                 "criteria": [c.model_dump() for c in evaluation.criteria_evaluations],
+                "criteria_evaluations": [c.model_dump() for c in evaluation.criteria_evaluations],
+                "highlights": evaluation.highlights,
+                "needs_review": evaluation.needs_review,
                 "review_reasons": evaluation.review_reasons,
                 "percentage": evaluation.percentage,
                 "student_feedback": evaluation.student_feedback,
@@ -575,13 +584,13 @@ def grade_submission_task(
                     SET score = :score,
                         feedback = :student_feedback,
                         status = :status,
-                        graded_at = NOW(),
+                        graded_at = CASE WHEN :status = 'graded' THEN NOW() ELSE NULL END,
                         evaluator_model = :model,
                         evaluation_metadata = :metadata
                     WHERE id = :sub_id
                 """),
                 {
-                    "score": evaluation.total_score,
+                    "score": None if status_val == "pending" else evaluation.total_score,
                     "student_feedback": evaluation.student_feedback,
                     "status": status_val,
                     "model": settings.MODEL_GRADING_PRIMARY,
@@ -830,7 +839,8 @@ def apply_late_penalty_if_applicable(assignment, submission) -> float:
     deadline = getattr(assignment, "deadline", None)
     submitted_at = getattr(submission, "submitted_at", None)
     penalty_per_day = float(getattr(assignment, "late_penalty_per_day", 0.0) or 0.0)
-    max_cap = float(getattr(assignment, "max_penalty_cap", 100.0) or 100.0)
+    raw_cap = getattr(assignment, "max_penalty_cap", None)
+    max_cap = 100.0 if raw_cap is None else float(raw_cap)
 
     if not deadline or not submitted_at or penalty_per_day <= 0:
         return float(score)
@@ -853,4 +863,436 @@ def apply_late_penalty_if_applicable(assignment, submission) -> float:
     adjusted_score = round(float(score) * penalty_factor, 2)
     submission.score = adjusted_score
     return adjusted_score
+
+
+def has_coding_questions(assignment) -> bool:
+    """Return True if assignment is programming type or contains any coding question."""
+    atype = str(getattr(assignment, "type", "") or "").lower()
+    if "." in atype:
+        atype = atype.split(".")[-1]
+    if atype == "programming":
+        return True
+    desc = getattr(assignment, "description", "") or ""
+    if desc.strip().startswith("{"):
+        try:
+            data = json.loads(desc)
+            for q in (data.get("questions") or []):
+                if isinstance(q, dict) and str(q.get("type") or "").lower() in ("coding", "programming"):
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def parse_coding_submission_answers(raw_content: Optional[str]) -> tuple[Dict[int, Dict[str, str]], str]:
+    """Decode student coding submission into ({question_index: {language, code}}, written_text)."""
+    if not raw_content:
+        return {}, ""
+    trimmed = raw_content.strip()
+    if trimmed.startswith("{") and trimmed.endswith("}"):
+        try:
+            data = json.loads(trimmed)
+            if isinstance(data, dict):
+                kind = str(data.get("kind") or "").lower()
+                if kind in ("coding_multi", "mixed") and isinstance(data.get("answers"), dict):
+                    coding_map: Dict[int, Dict[str, str]] = {}
+                    for k, v in data["answers"].items():
+                        if str(k).isdigit() and isinstance(v, dict):
+                            coding_map[int(k)] = {
+                                "language": str(v.get("language") or ""),
+                                "code": str(v.get("code") or ""),
+                            }
+                    return coding_map, str(data.get("text") or "")
+                if kind in ("programming", "code"):
+                    return {0: {"language": str(data.get("language") or ""), "code": str(data.get("data") or "")}}, ""
+        except Exception:
+            pass
+    return {0: {"language": "", "code": raw_content}}, ""
+
+
+async def grade_coding_submission(
+    assignment,
+    submission,
+    execution_service=None,
+    rubric_criteria: Optional[List[Dict[str, Any]]] = None,
+    *,
+    has_rubric: bool = False,
+    preview_only: bool = False,
+    grader_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Grade coding or mixed coding+written submissions using deterministic test cases
+    and optional rubric-anchored AI evaluation grounded in real execution results.
+    """
+    import asyncio
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.services.code_execution import CodeExecutionService, ExecutionRequest, TestCaseSpec
+
+    exec_svc = execution_service or CodeExecutionService()
+    desc = getattr(assignment, "description", "") or ""
+    max_marks = float(getattr(assignment, "max_marks", 100.0) or 100.0)
+    atype = str(getattr(assignment, "type", "") or "").lower()
+    if "." in atype:
+        atype = atype.split(".")[-1]
+
+    # 1. Extract structured questions (or synthesize 1 question for legacy programming assignments)
+    questions: List[Dict[str, Any]] = []
+    if desc.strip().startswith("{"):
+        try:
+            parsed_desc = json.loads(desc)
+            if isinstance(parsed_desc, dict) and isinstance(parsed_desc.get("questions"), list):
+                questions = [q for q in parsed_desc["questions"] if isinstance(q, dict)]
+        except Exception:
+            questions = []
+
+    if not questions:
+        questions = [{
+            "type": "coding",
+            "question": getattr(assignment, "title", "Coding Problem"),
+            "marks": max_marks,
+            "default_language": "python",
+            "execution_profile": "standard",
+            "test_cases": [],
+        }]
+
+    coding_answers, written_text = parse_coding_submission_answers(getattr(submission, "content", "") or "")
+
+    # Prompt injection check across all submitted code & written text
+    combined_student_text = "\n".join(
+        [written_text] + [v.get("code", "") for v in coding_answers.values()]
+    )
+    inj_codes = detect_prompt_injection(combined_student_text)
+    if inj_codes:
+        meta_obj = {
+            "needs_review": True,
+            "triage_reasons": ["injection_detected"],
+            "review_reasons": ["Prompt injection / adversarial instructions detected"],
+            "injection_detected": True,
+            "detector_codes": inj_codes,
+        }
+        if not preview_only:
+            submission.evaluation_metadata = json.dumps(meta_obj)
+        return {
+            "status": "needs_review",
+            "mode": "deterministic_triage",
+            "submission_id": getattr(submission, "id", None),
+            "needs_review": True,
+            "triage_reasons": ["injection_detected"],
+            "injection_detected": True,
+            "message": "Human review is required before AI grading.",
+        }
+
+    # 2. Execute test suites for all coding questions
+    question_reports: List[Dict[str, Any]] = []
+    review_reasons: List[str] = []
+    needs_review = False
+    provider_outage = False
+    total_coding_marks_possible = 0.0
+    total_coding_test_earned = 0.0
+    has_written_questions = False
+    rubric_weight_pct = 0.0
+
+    coding_question_count = sum(
+        1
+        for q in questions
+        if str(q.get("type") or ("coding" if atype == "programming" else "text")).lower()
+        in ("coding", "programming")
+    )
+
+    for idx, q in enumerate(questions):
+        q_type = str(q.get("type") or ("coding" if atype == "programming" else "text")).lower()
+        if q_type not in ("coding", "programming"):
+            has_written_questions = True
+            continue
+
+        q_marks = float(q.get("marks") or (max_marks / max(1, len(questions))))
+        total_coding_marks_possible += q_marks
+
+        g_cfg = q.get("grading_config") or {}
+        q_rubric_pct = float(g_cfg.get("rubric_weight_pct", 0.0) or 0.0)
+        if q_rubric_pct > rubric_weight_pct:
+            rubric_weight_pct = q_rubric_pct
+
+        if coding_question_count == 1:
+            ans = coding_answers.get(idx) or coding_answers.get(0) or {}
+        else:
+            ans = coding_answers.get(idx) or {}
+        allowed_langs = [str(l).lower() for l in (q.get("allowed_languages") or ["python", "c", "cpp", "java"])]
+        lang = str(ans.get("language") or q.get("default_language") or allowed_langs[0]).lower()
+        if lang not in allowed_langs:
+            lang = allowed_langs[0]
+        code = str(ans.get("code") or "")
+
+        raw_cases = q.get("test_cases") or []
+        specs = [
+            TestCaseSpec(
+                id=str(tc.get("id") or f"tc_{ti + 1}"),
+                name=str(tc.get("name") or f"Test Case {ti + 1}"),
+                stdin=str(tc.get("stdin") or ""),
+                expected_output=str(tc.get("expected_output") or ""),
+                weight=float(tc.get("weight") or 1.0),
+                is_hidden=bool(tc.get("is_hidden") or tc.get("hidden")),
+                exact_match=bool(tc.get("exact_match", False)),
+            )
+            for ti, tc in enumerate(raw_cases)
+            if isinstance(tc, dict)
+        ]
+
+        if not code.strip():
+            question_reports.append({
+                "question_index": idx,
+                "question": str(q.get("question") or f"Question {idx + 1}"),
+                "language": lang,
+                "marks": q_marks,
+                "earned_test_marks": 0.0,
+                "status": "blank",
+                "provider": "none",
+                "passed_count": 0,
+                "total_count": len(specs),
+                "weighted_score_pct": 0.0,
+                "compile_error": "",
+                "outcomes": [],
+            })
+            needs_review = True
+            review_reasons.append(f"Question {idx + 1}: blank code submission.")
+            continue
+
+        exec_req = ExecutionRequest(
+            language=lang,
+            source_code=code,
+            execution_profile=str(q.get("execution_profile") or "standard"),
+            time_limit_sec=float(q.get("time_limit_sec") or 5.0),
+            memory_limit_mb=int(q.get("memory_limit_mb") or 256),
+            compiler_flags=str(q.get("compiler_flags") or ""),
+        )
+        suite = await exec_svc.run_test_suite(exec_req, specs)
+        earned = round(q_marks * (suite.weighted_score_pct / 100.0), 2)
+        total_coding_test_earned += earned
+
+        if suite.status == "provider_error":
+            provider_outage = True
+            needs_review = True
+            review_reasons.append(f"Question {idx + 1}: sandbox provider unavailable.")
+        elif suite.status == "compile_error":
+            needs_review = True
+            review_reasons.append(f"Question {idx + 1}: compilation failed.")
+
+        pub_outcomes = [o for o in suite.outcomes if not o.is_hidden]
+        hid_outcomes = [o for o in suite.outcomes if o.is_hidden]
+        if (
+            pub_outcomes
+            and all(o.passed for o in pub_outcomes)
+            and hid_outcomes
+            and not any(o.passed for o in hid_outcomes)
+        ):
+            needs_review = True
+            review_reasons.append(
+                f"Question {idx + 1}: passed all public sample tests but 0/{len(hid_outcomes)} hidden tests (possible hardcoding)."
+            )
+
+        question_reports.append({
+            "question_index": idx,
+            "question": str(q.get("question") or f"Question {idx + 1}"),
+            "language": lang,
+            "marks": q_marks,
+            "earned_test_marks": earned,
+            "status": suite.status,
+            "provider": suite.provider,
+            "passed_count": suite.passed_count,
+            "total_count": suite.total_count,
+            "public_passed": sum(1 for o in pub_outcomes if o.passed),
+            "public_total": len(pub_outcomes),
+            "hidden_passed": sum(1 for o in hid_outcomes if o.passed),
+            "hidden_total": len(hid_outcomes),
+            "weighted_score_pct": suite.weighted_score_pct,
+            "compile_error": suite.compile_error,
+            "total_time_ms": suite.total_time_ms,
+            "max_memory_kb": suite.max_memory_kb,
+            "warning": suite.warning,
+            "outcomes": [o.model_dump() for o in suite.outcomes],
+        })
+
+    # Hold for manual review on sandbox provider outage instead of posting false 0
+    if provider_outage and not preview_only:
+        submission.status = "pending"
+        submission.evaluation_metadata = json.dumps({
+            "needs_review": True,
+            "triage_reasons": ["provider_error"],
+            "review_reasons": review_reasons,
+            "coding_execution_report": question_reports,
+        })
+        return {
+            "status": "needs_review",
+            "mode": "provider_error",
+            "submission_id": getattr(submission, "id", None),
+            "needs_review": True,
+            "review_reasons": review_reasons,
+            "coding_execution_report": question_reports,
+            "message": "Code sandbox unavailable; submission held for manual grading or retry.",
+        }
+
+    # 3. Determine Pure Deterministic vs Hybrid Rubric + AI Review
+    use_hybrid_ai = bool(has_written_questions or (has_rubric and rubric_weight_pct > 0.0))
+    total_passed = sum(r["passed_count"] for r in question_reports)
+    total_cases = sum(r["total_count"] for r in question_reports)
+
+    if not use_hybrid_ai:
+        raw_score = round(min(max_marks, total_coding_test_earned), 2)
+        pct = round((raw_score / max_marks) * 100.0, 2) if max_marks > 0 else 0.0
+        if 48.0 <= pct <= 52.0:
+            needs_review = True
+            review_reasons.append("Borderline pass/fail score (48%-52%).")
+        feedback_text = (
+            f"Automated Coding Evaluation: {total_passed}/{total_cases} test cases passed "
+            f"({raw_score}/{max_marks})."
+        )
+        criteria_evals = []
+        diagnostic_reasoning = (
+            f"Deterministic test-suite execution across {len(question_reports)} coding question(s): "
+            f"{total_passed}/{total_cases} cases passed."
+        )
+        eval_model = "deterministic_code_runner"
+        mode_str = "deterministic_coding"
+    else:
+        # Hybrid: ground the XAI LLM with verified execution report
+        report_summary = json.dumps([
+            {k: v for k, v in r.items() if k != "outcomes"}
+            for r in question_reports
+        ], indent=2)
+        code_dump = "\n\n".join(
+            f"--- Question {idx + 1} ({ans.get('language', '')}) ---\n{ans.get('code', '')}"
+            for idx, ans in sorted(coding_answers.items())
+        )
+        grounded_submission = (
+            f"<verified_execution_report>\n{report_summary}\n</verified_execution_report>\n\n"
+            f"<student_code>\n{code_dump}\n</student_code>\n\n"
+            f"<written_answers>\n{written_text}\n</written_answers>"
+        )
+        crits = rubric_criteria or [
+            {"name": "Correctness & Test Coverage", "weight": 50.0, "max_score": max_marks * 0.5},
+            {"name": "Algorithmic Efficiency & Code Quality", "weight": 30.0, "max_score": max_marks * 0.3},
+            {"name": "Structure & Readability", "weight": 20.0, "max_score": max_marks * 0.2},
+        ]
+        try:
+            llm_eval = await asyncio.to_thread(
+                _grade_submission_core,
+                assignment_title=getattr(assignment, "title", "Coding Assessment"),
+                assignment_prompt=desc or getattr(assignment, "title", ""),
+                max_marks=max_marks,
+                rubric_criteria=crits,
+                student_submission_content=grounded_submission,
+                submission_type="programming",
+            )
+            llm_score = float(llm_eval.total_score)
+            if not has_written_questions and total_coding_marks_possible > 0:
+                test_ratio = max(0.0, min(1.0, (100.0 - rubric_weight_pct) / 100.0))
+                rubric_ratio = 1.0 - test_ratio
+                raw_score = round(
+                    min(max_marks, (test_ratio * total_coding_test_earned) + (rubric_ratio * llm_score)),
+                    2,
+                )
+            else:
+                # Mixed exam: keep deterministic test-case score for coding marks + proportional LLM share for written marks
+                written_possible = max(0.0, max_marks - total_coding_marks_possible)
+                llm_written_share = (
+                    (llm_score / max_marks) * written_possible if max_marks > 0 else 0.0
+                )
+                raw_score = round(min(max_marks, total_coding_test_earned + llm_written_share), 2)
+
+            pct = round((raw_score / max_marks) * 100.0, 2) if max_marks > 0 else 0.0
+            if llm_eval.needs_review:
+                needs_review = True
+                review_reasons.extend(llm_eval.review_reasons)
+            if 48.0 <= pct <= 52.0:
+                needs_review = True
+                review_reasons.append("Borderline pass/fail score (48%-52%).")
+            feedback_text = (
+                f"Tests: {total_passed}/{total_cases} passed. {llm_eval.student_feedback}"
+            )
+            criteria_evals = [c.model_dump() for c in llm_eval.criteria_evaluations]
+            diagnostic_reasoning = llm_eval.diagnostic_reasoning
+            eval_model = getattr(settings, "MODEL_GRADING_PRIMARY", "hybrid_coding_evaluator")
+            mode_str = "hybrid_coding"
+        except Exception as llm_exc:
+            logger.warning("Hybrid LLM code review failed (%s); using deterministic test score", llm_exc)
+            raw_score = round(min(max_marks, total_coding_test_earned), 2)
+            pct = round((raw_score / max_marks) * 100.0, 2) if max_marks > 0 else 0.0
+            needs_review = True
+            review_reasons.append("llm_fallback_used")
+            feedback_text = (
+                f"Automated Coding Evaluation (LLM review unavailable): "
+                f"{total_passed}/{total_cases} test cases passed ({raw_score}/{max_marks})."
+            )
+            criteria_evals = []
+            diagnostic_reasoning = "Fallback to deterministic test-case score due to LLM error."
+            eval_model = "deterministic_code_runner"
+            mode_str = "deterministic_coding_fallback"
+
+    temp_sub = SimpleNamespace(
+        score=raw_score,
+        submitted_at=getattr(submission, "submitted_at", None),
+    )
+    final_score = apply_late_penalty_if_applicable(assignment, temp_sub)
+    final_pct = round((final_score / max_marks) * 100.0, 2) if max_marks > 0 else 0.0
+
+    meta_payload = {
+        "mode": mode_str,
+        "total_score": final_score,
+        "raw_ai_score": raw_score,
+        "max_marks": max_marks,
+        "percentage": final_pct,
+        "diagnostic_reasoning": diagnostic_reasoning,
+        "criteria_evaluations": criteria_evals,
+        "coding_execution_report": question_reports,
+        "needs_review": needs_review,
+        "review_reasons": list(dict.fromkeys(review_reasons)),
+        "triage_reasons": list(dict.fromkeys(review_reasons)),
+        "student_feedback": feedback_text,
+        "evaluator_model": eval_model,
+        "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    if preview_only:
+        return {
+            "status": "preview",
+            "mode": mode_str,
+            "submission_id": getattr(submission, "id", None),
+            "score": final_score,
+            "raw_ai_score": raw_score,
+            "max_marks": max_marks,
+            "percentage": final_pct,
+            "feedback": feedback_text,
+            "diagnostic_reasoning": diagnostic_reasoning,
+            "criteria_evaluations": criteria_evals,
+            "coding_execution_report": question_reports,
+            "needs_review": needs_review,
+            "review_reasons": meta_payload["review_reasons"],
+            "evaluator_model": eval_model,
+            "message": "Coding grading preview generated (not saved yet).",
+        }
+
+    submission.score = final_score
+    submission.feedback = feedback_text
+    submission.status = "graded"
+    submission.graded_at = datetime.now(timezone.utc)
+    if grader_user_id is not None:
+        submission.graded_by_id = grader_user_id
+    submission.evaluator_model = eval_model
+    submission.evaluation_metadata = json.dumps(meta_payload)
+
+    return {
+        "status": "graded",
+        "mode": mode_str,
+        "submission_id": getattr(submission, "id", None),
+        "score": final_score,
+        "max_marks": max_marks,
+        "percentage": final_pct,
+        "feedback": feedback_text,
+        "diagnostic_reasoning": diagnostic_reasoning,
+        "criteria_evaluations": criteria_evals,
+        "coding_execution_report": question_reports,
+        "needs_review": needs_review,
+        "review_reasons": meta_payload["review_reasons"],
+        "evaluator_model": eval_model,
+    }
 

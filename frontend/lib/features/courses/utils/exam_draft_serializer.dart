@@ -2,10 +2,11 @@ import 'dart:convert';
 
 /// Tagged draft answer result decoded from server draft or envelope.
 class ExamDraftResult {
-  final String kind; // 'text' | 'programming' | 'mcq' | 'file'
+  final String kind; // 'text' | 'programming' | 'coding_multi' | 'mcq' | 'file'
   final String? text;
   final String? code;
   final Map<int, int> mcqAnswers;
+  final Map<int, Map<String, String>> codingAnswers;
   final String? fileName;
 
   ExamDraftResult({
@@ -13,8 +14,10 @@ class ExamDraftResult {
     this.text,
     this.code,
     Map<int, int>? mcqAnswers,
+    Map<int, Map<String, String>>? codingAnswers,
     this.fileName,
-  }) : mcqAnswers = mcqAnswers ?? {};
+  })  : mcqAnswers = mcqAnswers ?? {},
+        codingAnswers = codingAnswers ?? {};
 }
 
 /// Canonical tagged envelope serializer & compatibility reader (Item 1.1).
@@ -26,19 +29,38 @@ class ExamDraftSerializer {
     String? text,
     String? code,
     Map<int, int>? mcqAnswers,
+    Map<int, Map<String, String>>? codingAnswers,
     String? fileName,
   }) {
+    if (codingAnswers != null && codingAnswers.isNotEmpty) {
+      final answersMap = <String, dynamic>{};
+      codingAnswers.forEach((idx, entry) {
+        answersMap[idx.toString()] = {
+          'type': 'coding',
+          'language': entry['language'] ?? 'python',
+          'code': entry['code'] ?? '',
+        };
+      });
+      final payload = <String, dynamic>{
+        'v': 2,
+        'kind': 'coding_multi',
+        'answers': answersMap,
+      };
+      if (text != null && text.trim().isNotEmpty) {
+        payload['text'] = text;
+      }
+      return jsonEncode(payload);
+    }
+
     String kind = assignmentType;
     dynamic data;
 
     if (assignmentType == 'mcq') {
       if (!hasOptions) {
-        // Fallback for MCQ without options: treat input as text
         kind = 'text';
         data = text ?? '';
       } else {
         kind = 'mcq';
-        // Map integer keys to string keys for JSON serialization
         final map = <String, int>{};
         if (mcqAnswers != null) {
           mcqAnswers.forEach((k, v) => map[k.toString()] = v);
@@ -56,11 +78,15 @@ class ExamDraftSerializer {
       data = text ?? '';
     }
 
-    return jsonEncode({
+    final payload = <String, dynamic>{
       'v': 1,
       'kind': kind,
       'data': data,
-    });
+    };
+    if (kind == 'mcq' && text != null && text.trim().isNotEmpty) {
+      payload['text'] = text;
+    }
+    return jsonEncode(payload);
   }
 
   /// Compatibility reader for tagged envelope and legacy drafts.
@@ -75,12 +101,38 @@ class ExamDraftSerializer {
 
     final trimmed = raw.trim();
 
-    // 1. Attempt JSON decoding
     if ((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
         (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
       try {
         final decoded = jsonDecode(trimmed);
         if (decoded is Map) {
+          // Multi-question coding / mixed envelope (v: 2)
+          if (decoded['kind'] == 'coding_multi' ||
+              decoded['kind'] == 'mixed') {
+            final rawAnswers = decoded['answers'];
+            final codingMap = <int, Map<String, String>>{};
+            if (rawAnswers is Map) {
+              rawAnswers.forEach((k, v) {
+                final idx = int.tryParse(k.toString());
+                if (idx != null && v is Map) {
+                  final vType = v['type']?.toString() ?? 'coding';
+                  if (vType == 'coding' || v.containsKey('code')) {
+                    codingMap[idx] = {
+                      'language': v['language']?.toString() ?? 'python',
+                      'code': v['code']?.toString() ?? '',
+                    };
+                  }
+                }
+              });
+            }
+            return ExamDraftResult(
+              kind: 'coding_multi',
+              codingAnswers: codingMap,
+              text: decoded['text']?.toString(),
+              code: codingMap[0]?['code'],
+            );
+          }
+
           // Tagged envelope format: {"v": 1, "kind": "...", "data": ...}
           if (decoded.containsKey('v') && decoded.containsKey('kind')) {
             final kind = decoded['kind']?.toString() ?? assignmentType;
@@ -95,13 +147,20 @@ class ExamDraftSerializer {
                   answers[intKey] = intVal;
                 }
               });
-              return ExamDraftResult(kind: 'mcq', mcqAnswers: answers);
+              return ExamDraftResult(
+                kind: 'mcq',
+                mcqAnswers: answers,
+                text: decoded['text']?.toString(),
+              );
             } else if (kind == 'programming') {
-              return ExamDraftResult(kind: 'programming', code: data?.toString() ?? '');
+              return ExamDraftResult(
+                  kind: 'programming', code: data?.toString() ?? '');
             } else if (kind == 'file') {
-              return ExamDraftResult(kind: 'file', fileName: data?.toString());
+              return ExamDraftResult(
+                  kind: 'file', fileName: data?.toString());
             } else {
-              return ExamDraftResult(kind: 'text', text: data?.toString() ?? '');
+              return ExamDraftResult(
+                  kind: 'text', text: data?.toString() ?? '');
             }
           }
 
@@ -123,7 +182,6 @@ class ExamDraftSerializer {
             }
           }
 
-          // If student typed "{}" on text or MCQ with no options, treat as text
           if (!hasOptions || assignmentType != 'mcq') {
             return ExamDraftResult(kind: 'text', text: raw);
           }
@@ -133,7 +191,6 @@ class ExamDraftSerializer {
       }
     }
 
-    // 2. Raw string fallback
     if (assignmentType == 'mcq') {
       if (!hasOptions) {
         return ExamDraftResult(kind: 'text', text: raw);

@@ -45,6 +45,7 @@ class ApiConstants {
   // ── Users ──────────────────────────────────────────
   static const String me = '/users/me';
   static const String studentDashboard = '/users/me/student-dashboard';
+  static const String taDashboard = '/users/me/ta-dashboard';
   static const String changePassword = '/users/me/password';
   static const String signOutAll = '/users/me/sessions';
   static const String adminUsers = '/admin/users';
@@ -154,4 +155,12 @@ class ApiConstants {
       '/courses/$courseId/assignments/$aid/export-csv';
   static String courseGradebookCsv(int courseId) =>
       '/courses/$courseId/gradebook/csv';
+
+  // ── Code Execution & Compiler ─────────────────────────
+  static const String codeLanguages = '/code/languages';
+  static const String codeVerifyDraft = '/code/verify-draft';
+  static String runCode(int courseId, int aid) =>
+      '/courses/$courseId/assignments/$aid/code/run';
+  static String verifySolution(int courseId, int aid) =>
+      '/courses/$courseId/assignments/$aid/code/verify-solution';
 }

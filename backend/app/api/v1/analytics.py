@@ -6,6 +6,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth_guards import verify_course_staff_access
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
 from app.models.course import DEFAULT_AT_RISK_THRESHOLD
@@ -14,7 +15,9 @@ from app.schemas.analytics import (
     AnalyticsDashboardResponse, AtRiskStudentResponse,
     CohortTrendPoint, DistributionBucket,
 )
-from app.services.analytics_service import AnalyticsService, compute_hec_grade
+from app.services.analytics_service import (
+    AnalyticsService, compute_hec_grade, compute_student_course_grade,
+)
 from app.services.cache_service import cache_get, cache_set
 from app.services.course_service import CourseService
 
@@ -27,15 +30,22 @@ async def get_analytics(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Get full analytics dashboard for a course (Redis-cached, 5-min TTL)."""
+    """Get full analytics dashboard for a course (Redis-cached, 5-min TTL). Staff only."""
+    caller_role = getattr(user.role, "value", user.role)
+    if caller_role == "student":
+        raise HTTPException(
+            status_code=403,
+            detail="Analytics dashboard is restricted to course instructors and administrators.",
+        )
+
     cache_key = f"analytics:{course_id}"
 
-    # Get course info
-    course_svc = CourseService(db)
-    try:
-        course = await course_svc.get_course_with_access_check(course_id, user)
-    except (ValueError, PermissionError):
-        raise HTTPException(status_code=404, detail="Course not found or access denied.")
+    # Verify staff access (admin, course professor owner, or enrolled course TA)
+    await verify_course_staff_access(db, course_id, user, allow_ta=True)
+    from app.models.course import Course
+    course = await db.get(Course, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found.")
 
     # Try cache first
     cached = await cache_get(cache_key)
@@ -96,42 +106,49 @@ async def get_analytics(
     except Exception:
         pass
 
-    # Requirement E: Compute 4 separate scores: Midterm (/20), Final (/50), Internal (/30), Total (/100)
+    # Compute unified cohort breakdown: Midterm (/20), Final (/50), Internal (/30), Total (/100)
     midterm_score = 0.0
     final_score = 0.0
     internal_score = 0.0
+    total_score = 0.0
     try:
-        from sqlalchemy import text
-        breakdown_res = await db.execute(
-            text("""
-                SELECT COALESCE(a.category, 'assignment') as cat,
-                       AVG(s.score) as avg_score,
-                       AVG(a.max_marks) as avg_max
-                FROM submissions s
-                JOIN assignments a ON a.id = s.assignment_id
-                WHERE a.course_id = :cid AND s.status = 'graded' AND s.score IS NOT NULL
-                GROUP BY COALESCE(a.category, 'assignment')
-            """),
-            {"cid": course_id}
+        from sqlalchemy import select
+        from app.models.assignment import Assignment
+        from app.models.submission import Submission
+
+        assign_res = await db.execute(
+            select(Assignment).where(Assignment.course_id == course_id, Assignment.status != "draft")
         )
-        for r in breakdown_res.fetchall():
-            cat = (r[0] or "").lower()
-            avg_s = float(r[1] or 0.0)
-            avg_m = float(r[2] or 100.0) if float(r[2] or 100.0) > 0 else 100.0
-            pct = avg_s / avg_m
-            if cat == "midterm":
-                midterm_score = round(pct * 20.0, 1)
-            elif cat == "final":
-                final_score = round(pct * 50.0, 1)
-            else:
-                internal_score += round(pct * 10.0, 1)
-        internal_score = min(internal_score, 30.0)
+        assignments = list(assign_res.scalars().all())
+        aids = [a.id for a in assignments]
+        if aids:
+            subs_res = await db.execute(
+                select(Submission).where(
+                    Submission.assignment_id.in_(aids),
+                    Submission.status == "graded",
+                    Submission.score.is_not(None),
+                )
+            )
+            subs_by_student: dict[int, list[Submission]] = {}
+            for s in subs_res.scalars().all():
+                subs_by_student.setdefault(s.student_id, []).append(s)
+
+            if subs_by_student:
+                grades = [
+                    compute_student_course_grade(assignments, s_list)
+                    for s_list in subs_by_student.values()
+                ]
+                n_stu = len(grades)
+                midterm_score = round(sum(g["midterm_score"] for g in grades) / n_stu, 1)
+                final_score = round(sum(g["final_score"] for g in grades) / n_stu, 1)
+                internal_score = round(sum(g["internal_score"] for g in grades) / n_stu, 1)
+                total_score = round(sum(g["total_score"] for g in grades) / n_stu, 1)
     except Exception:
         pass
-    total_score = round(midterm_score + final_score + internal_score, 1)
 
     response = AnalyticsDashboardResponse(
         course_id=course_id,
+        semester=course.semester,
         total_students=snapshot.total_students if snapshot else 0,
         mean=snapshot.mean if snapshot else 0.0,
         median=snapshot.median if snapshot else 0.0,
@@ -196,9 +213,11 @@ async def get_at_risk(
 ):
     course_svc = CourseService(db)
     try:
-        await course_svc.get_course_with_access_check(course_id, user)
-    except (ValueError, PermissionError):
-        raise HTTPException(status_code=404, detail="Course not found or access denied.")
+        await course_svc.verify_course_management_access(course_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     svc = AnalyticsService(db)
     records = await svc.get_at_risk_students(course_id)
@@ -225,9 +244,11 @@ async def export_analytics_pdf(
     """Generate and export a beautiful HEC compliance & cohort analytics report PDF."""
     course_svc = CourseService(db)
     try:
-        course = await course_svc.get_course_with_access_check(course_id, user)
-    except (ValueError, PermissionError):
-        raise HTTPException(status_code=404, detail="Course not found or access denied.")
+        course = await course_svc.verify_course_management_access(course_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     analytics_svc = AnalyticsService(db)
     snapshot = await analytics_svc.get_latest_snapshot(course_id)
@@ -480,3 +501,87 @@ async def export_analytics_pdf(
             media_type="text/html",
             headers={"Content-Disposition": f"attachment; filename=HEC_Report_{clean_code}.html"},
         )
+
+
+@router.get("/courses/master/{master_course_id}/parity")
+async def get_master_course_parity(
+    master_course_id: int,
+    user: Annotated[User, Depends(require_roles("admin"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    semester: Optional[str] = Query(None),
+):
+    """Admin only: Compare mean, median, HEC grade, and at-risk counts across sections of a MasterCourse."""
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import selectinload
+    from app.models.course import Course, Enrollment, MasterCourse
+
+    mc = await db.get(MasterCourse, master_course_id)
+    if not mc:
+        raise HTTPException(status_code=404, detail="Master course not found.")
+
+    stmt = (
+        select(Course)
+        .options(selectinload(Course.professor))
+        .where(
+            Course.master_course_id == master_course_id,
+            Course.is_archived.isnot(True),
+        )
+        .order_by(Course.semester.desc(), Course.section.asc())
+    )
+    if semester and semester.strip():
+        stmt = stmt.where(func.lower(Course.semester) == semester.strip().lower())
+
+    sec_res = await db.execute(stmt)
+    offerings = list(sec_res.scalars().unique().all())
+
+    analytics_svc = AnalyticsService(db)
+    sections_payload = []
+    means_with_data = []
+
+    for c in offerings:
+        snap = await analytics_svc.get_latest_snapshot(c.id)
+        if not snap:
+            snap = await analytics_svc.compute_analytics_from_db(c.id)
+        at_risk = await analytics_svc.get_at_risk_students(c.id)
+
+        stu_cnt_res = await db.execute(
+            select(func.count(Enrollment.id)).where(
+                Enrollment.course_id == c.id,
+                Enrollment.role == "student",
+            )
+        )
+        enrolled_students = int(stu_cnt_res.scalar() or 0)
+        mean_val = round(float(snap.mean or 0.0), 2) if snap else 0.0
+        median_val = round(float(snap.median or 0.0), 2) if snap else 0.0
+        has_data = bool(snap and snap.total_students > 0)
+        if has_data:
+            means_with_data.append(mean_val)
+
+        sections_payload.append({
+            "course_id": c.id,
+            "section": c.section,
+            "semester": c.semester,
+            "professor_id": c.professor_id,
+            "professor_name": c.professor.full_name if c.professor else "Instructor",
+            "enrolled_students": enrolled_students,
+            "graded_students": snap.total_students if snap else 0,
+            "mean": mean_val,
+            "median": median_val,
+            "hec_grade": snap.hec_grade if has_data else "—",
+            "at_risk_count": len(at_risk),
+        })
+
+    max_mean_spread = (
+        round(max(means_with_data) - min(means_with_data), 2)
+        if len(means_with_data) >= 2
+        else 0.0
+    )
+    return {
+        "master_course_id": mc.id,
+        "code": mc.code,
+        "title": mc.title,
+        "semester": semester,
+        "sections": sections_payload,
+        "max_mean_spread": max_mean_spread,
+        "parity_warning": len(means_with_data) >= 2 and max_mean_spread > 15.0,
+    }

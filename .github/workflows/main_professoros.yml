@@ -11,7 +11,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run backend test suite
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest tests -q
+          python -m compileall -q app services
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+      - name: Run frontend analyze & test suite
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test --concurrency=1
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read #This is required for actions/checkout
@@ -58,7 +83,12 @@ jobs:
           path: |
             .
             !antenv/
-            !frontend/build/
+            !frontend/
+            !selenium_tests/
+            !*.docx
+            !*.pdf
+            !docs/
+            !.git/
 
       # 🚫 Opting Out of Oryx Build
       # If you prefer to disable the Oryx build process during deployment, follow these steps:

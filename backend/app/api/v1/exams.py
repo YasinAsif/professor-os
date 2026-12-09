@@ -150,6 +150,9 @@ def unpack_draft_answers(raw_draft: Any, assignment_type: str = "text") -> tuple
             return ("file", str(val or ""), str(val or ""))
         elif kind in ("programming", "code"):
             return ("programming", str(val or ""), None)
+        elif kind in ("coding_multi", "mixed"):
+            sub_t = "programming" if assignment_type == "programming" else "text"
+            return (sub_t, json.dumps(data_dict), None)
         elif kind == "mcq":
             mcq_content = json.dumps(val) if isinstance(val, (dict, list)) else str(val or "")
             return ("mcq", mcq_content, None)
@@ -266,6 +269,16 @@ async def record_violation(
 
     now = datetime.now(timezone.utc)
     details = sanitize_plain_text(details)
+
+    if attempt.submitted_at is not None:
+        return {
+            "attempt_id": attempt.id,
+            "tab_switch_count": attempt.tab_switch_count,
+            "strike_count": attempt.tab_switch_count,
+            "is_flagged": attempt.is_flagged,
+            "auto_closed": bool(attempt.auto_submitted),
+            "message": "Attempt already submitted.",
+        }
 
     # 1. Server-side expiration check on attempt requests
     if is_attempt_expired(attempt, assignment, now=now):
@@ -440,6 +453,7 @@ def _make_attempt_payload(
         "last_heartbeat_at": last_hb.isoformat() if last_hb else None,
         "seconds_since_heartbeat": elapsed_hb,
         "is_live": is_live,
+        "is_active": (not is_submitted) and (not attempt.auto_submitted),
         "status": status_str,
         # Server-enforced proctoring settings
         "strike_limit_flag": getattr(assignment, "strike_limit_flag", DEFAULT_STRIKE_LIMIT_FLAG) or DEFAULT_STRIKE_LIMIT_FLAG,
@@ -800,12 +814,18 @@ async def submit_exam(
             }
 
     assignment = attempt.assignment or await db.get(Assignment, assignment_id)
+    if not assignment or assignment.course_id != course_id:
+        raise HTTPException(status_code=404, detail="Exam assignment not found in this course.")
 
     # Enforce server-side exam time limit + grace period before accepting client body
     if attempt.submitted_at is None and assignment and is_attempt_expired(
         attempt, assignment, now=now, grace_seconds=DEFAULT_GRACE_SECONDS
     ):
-        auto_sub = await auto_close_attempt(attempt, assignment, db, reason="time_expired")
+        await auto_close_attempt(attempt, assignment, db, reason="time_expired")
+        sub_check = await db.execute(
+            select(Submission).where(Submission.attempt_id == attempt.id)
+        )
+        auto_sub = sub_check.scalar_one_or_none()
         await db.commit()
         return {
             "message": "Time expired. Your saved answers were auto-submitted.",
@@ -846,10 +866,29 @@ async def submit_exam(
         .with_for_update()
     )
     submission = sub_res.scalar_one_or_none()
+    if not submission and sub_type == "file":
+        # Reuse existing uploaded file submission for this assignment/student
+        # instead of creating a duplicate row with file_path=None.
+        file_sub_res = await db.execute(
+            select(Submission)
+            .where(
+                Submission.assignment_id == assignment.id,
+                Submission.student_id == attempt.student_id,
+                Submission.submission_type == "file",
+                Submission.file_path.is_not(None),
+            )
+            .order_by(Submission.submitted_at.desc(), Submission.id.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        submission = file_sub_res.scalar_one_or_none()
+        if submission:
+            submission.attempt_id = attempt.id
     if submission:
-        submission.content = sub_content
+        if not (submission.submission_type == "file" and submission.file_path):
+            submission.content = sub_content
         submission.submission_type = sub_type
-        if sub_file:
+        if sub_file and not submission.file_name:
             submission.file_name = sub_file
     else:
         submission = Submission(
@@ -890,10 +929,8 @@ async def list_exam_attempts(
     assignment = await db.get(Assignment, assignment_id)
     if not assignment or assignment.course_id != course_id:
         raise HTTPException(status_code=404, detail="Assignment not found.")
-    try:
-        await CourseService(db).verify_course_management_access(course_id, user)
-    except (ValueError, PermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from app.core.auth_guards import verify_course_staff_access
+    await verify_course_staff_access(db, course_id, user, allow_ta=True, assignment_id=assignment_id)
 
     result = await db.execute(
         select(ExamAttempt)
@@ -998,7 +1035,7 @@ async def update_exam_attempt_decision(
     assignment_id: int,
     attempt_id: int,
     payload: ExamDecisionRequest,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Professor/admin: Record review decision (accept, invalidate, allow_retake, clear)."""
@@ -1039,12 +1076,15 @@ async def update_exam_attempt_decision(
         attempt.flag_reason = f"[DISQUALIFIED] {reason}"
         if not attempt.submitted_at:
             attempt.submitted_at = now
-        # Update linked submission status to invalidated and zero out score
+        # Update linked submission status to invalidated and zero out score.
+        # Scope strictly to this attempt_id (only fall back to unlinked legacy rows
+        # where attempt_id IS NULL) so invalidating Attempt 1 never wipes Attempt 2.
         sub_res = await db.execute(
             select(Submission).where(
                 (Submission.attempt_id == attempt.id)
                 | (
-                    (Submission.assignment_id == assignment_id)
+                    (Submission.attempt_id.is_(None))
+                    & (Submission.assignment_id == assignment_id)
                     & (Submission.student_id == attempt.student_id)
                 )
             )
@@ -1080,6 +1120,12 @@ async def update_exam_attempt_decision(
     db.add(audit_entry)
 
     await db.flush()
+    if action == "invalidate":
+        try:
+            from app.services.submission_service import SubmissionService
+            await SubmissionService(db)._recompute_analytics(assignment_id)
+        except Exception as analytics_err:
+            logger.warning("Analytics recompute after invalidate failed: %s", analytics_err)
     return {
         "message": f"Exam attempt decision '{action}' recorded successfully.",
         "attempt_id": attempt.id,
@@ -1105,10 +1151,8 @@ async def export_exam_attempts_csv(
     assignment = await db.get(Assignment, assignment_id)
     if not assignment or assignment.course_id != course_id:
         raise HTTPException(status_code=404, detail="Assignment not found.")
-    try:
-        await CourseService(db).verify_course_management_access(course_id, user)
-    except (ValueError, PermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from app.core.auth_guards import verify_course_staff_access
+    await verify_course_staff_access(db, course_id, user, allow_ta=True, assignment_id=assignment_id)
 
     result = await db.execute(
         select(ExamAttempt)

@@ -21,11 +21,16 @@ import '../../../shared/widgets/prof_card.dart';
 import '../../../shared/widgets/prof_shimmer.dart';
 import '../../../shared/widgets/prof_stat_card.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
+import '../../../shared/widgets/prof_confirm_sheet.dart';
 import '../../../shared/widgets/marginalia_strip.dart';
 import '../../../shared/widgets/submission_triage.dart';
+import '../../../shared/widgets/code_workbench_widget.dart';
+import '../../../shared/widgets/code_syntax_controller.dart';
 import '../data/course_repository.dart';
+import '../providers/course_providers.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../utils/mcq_parser.dart';
+import '../utils/exam_draft_serializer.dart';
 import '../utils/exam_route.dart';
 import '../utils/proctor_attempts.dart';
 import '../utils/web_window_listener.dart';
@@ -87,6 +92,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   static const int _examAttemptPageSize = 25;
   Timer? _proctorRefreshTimer;
   String? _proctorError;
+  bool _showAnswerKey = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -112,6 +118,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     _textSubmissionCtrl.dispose();
     _codeSubmissionCtrl.dispose();
     for (final c in _structuredQuestionCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _codingSubmissionCtrls.values) {
       c.dispose();
     }
     super.dispose();
@@ -150,6 +159,15 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   int? _mcqSelectedValue;
   final Map<int, int> _mcqAnswers = {};
   final Map<int, TextEditingController> _structuredQuestionCtrls = {};
+  final Map<int, TextEditingController> _codingSubmissionCtrls = {};
+  final Map<int, String> _codingSubmissionLangs = {};
+
+  TextEditingController _getCodingSubmissionCtrl(int index, [String? starter]) {
+    return _codingSubmissionCtrls.putIfAbsent(
+      index,
+      () => TextEditingController(text: starter ?? ''),
+    );
+  }
 
   TextEditingController _getStructuredQuestionCtrl(int index) {
     return _structuredQuestionCtrls.putIfAbsent(
@@ -395,11 +413,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: AppColors.border),
                       ),
-                      child: sub['submission_type'] == 'programming'
-                          ? Text(
-                              sub['content'] ?? '',
-                              style: GoogleFonts.ibmPlexMono(
-                                  fontSize: 12, color: AppColors.inkPrimary),
+                      child: (sub['submission_type'] == 'programming' ||
+                              (sub['content']?.toString().contains('"coding_multi"') ?? false))
+                          ? _CodingSubmissionDisplay(
+                              rawContent: sub['content']?.toString() ?? '',
+                              rawEvalMetadata: sub['evaluation_metadata'],
+                              isStudentView: false,
                             )
                           : sub['submission_type'] == 'file'
                               ? Row(
@@ -1713,6 +1732,430 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     );
   }
 
+  Future<void> _showEditAssignmentDialog(Map<String, dynamic> a) async {
+    final titleCtrl = TextEditingController(text: a['title']?.toString() ?? '');
+    DateTime? deadline = a['deadline'] != null
+        ? DateTime.tryParse(a['deadline'].toString())?.toLocal()
+        : null;
+    bool allowLate = a['allow_late'] == true;
+    final penaltyCtrl = TextEditingController(
+        text: ((a['late_penalty_per_day'] as num?)?.toDouble() ?? 0.0)
+            .toString());
+    final capCtrl = TextEditingController(
+        text: ((a['max_penalty_cap'] as num?)?.toDouble() ?? 100.0).toString());
+    int maxAttempts = (a['max_attempts'] as num?)?.toInt() ?? 1;
+    bool randomize = a['randomize_questions'] == true;
+    bool showResults = a['show_results_after'] != false;
+    bool saving = false;
+    String? dialogError;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Assessment',
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Assessment Title *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final today = DateUtils.dateOnly(now);
+                      final pickedDate = await showDatePicker(
+                        context: ctx,
+                        initialDate:
+                            deadline != null && !deadline!.isBefore(today)
+                                ? deadline!
+                                : today.add(const Duration(days: 7)),
+                        firstDate: today,
+                        lastDate: DateUtils.dateOnly(
+                            now.add(const Duration(days: 365))),
+                      );
+                      if (pickedDate != null && ctx.mounted) {
+                        final pickedTime = await showTimePicker(
+                          context: ctx,
+                          initialTime: deadline != null
+                              ? TimeOfDay(
+                                  hour: deadline!.hour,
+                                  minute: deadline!.minute)
+                              : const TimeOfDay(hour: 23, minute: 59),
+                        );
+                        if (pickedTime != null) {
+                          setDialogState(() {
+                            deadline = DateTime(
+                              pickedDate.year,
+                              pickedDate.month,
+                              pickedDate.day,
+                              pickedTime.hour,
+                              pickedTime.minute,
+                            );
+                          });
+                        }
+                      }
+                    },
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Due Date & Time',
+                        border: const OutlineInputBorder(),
+                        suffixIcon: deadline != null
+                            ? IconButton(
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                onPressed: () =>
+                                    setDialogState(() => deadline = null),
+                              )
+                            : const Icon(Icons.calendar_today_rounded, size: 18),
+                      ),
+                      child: Text(
+                        deadline == null
+                            ? 'No deadline'
+                            : '${deadline!.year}-${deadline!.month.toString().padLeft(2, '0')}-${deadline!.day.toString().padLeft(2, '0')} ${deadline!.hour.toString().padLeft(2, '0')}:${deadline!.minute.toString().padLeft(2, '0')}',
+                        style: GoogleFonts.ibmPlexSans(fontSize: 13.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: maxAttempts.clamp(1, 5),
+                    decoration: const InputDecoration(
+                      labelText: 'Max Attempts',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [1, 2, 3, 4, 5]
+                        .map((n) => DropdownMenuItem(
+                              value: n,
+                              child: Text('$n ${n == 1 ? 'Attempt' : 'Attempts'}'),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => maxAttempts = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    title: const Text('Randomize Question Order'),
+                    value: randomize,
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (v) => setDialogState(() => randomize = v),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Release Results to Students'),
+                    value: showResults,
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (v) => setDialogState(() => showResults = v),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Allow Late Submissions'),
+                    value: allowLate,
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (v) => setDialogState(() => allowLate = v),
+                  ),
+                  if (allowLate) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: penaltyCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Penalty % / day',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: capCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Max Cap %',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(dialogError!,
+                        style: GoogleFonts.ibmPlexSans(
+                            color: AppColors.dangerRose, fontSize: 12.5)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (titleCtrl.text.trim().isEmpty) {
+                        setDialogState(
+                            () => dialogError = 'Title cannot be empty.');
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await CourseRepository().updateAssignment(
+                          widget.courseId,
+                          widget.assignmentId,
+                          {
+                            'title': titleCtrl.text.trim(),
+                            if (deadline != null)
+                              'deadline': deadline!.toUtc().toIso8601String(),
+                            'allow_late': allowLate,
+                            'late_penalty_per_day':
+                                double.tryParse(penaltyCtrl.text.trim()) ?? 0.0,
+                            'max_penalty_cap':
+                                double.tryParse(capCtrl.text.trim()) ?? 100.0,
+                            'max_attempts': maxAttempts,
+                            'randomize_questions': randomize,
+                            'show_results_after': showResults,
+                          },
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Assessment updated!'),
+                              backgroundColor: AppColors.successGreen,
+                            ),
+                          );
+                          _load();
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          dialogError = ErrorParser.parse(e);
+                          saving = false;
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save Changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    penaltyCtrl.dispose();
+    capCtrl.dispose();
+  }
+
+  Future<void> _toggleAssignmentStatus(Map<String, dynamic> a) async {
+    final current = (a['status']?.toString() ?? 'published').toLowerCase();
+    final target = current == 'closed' ? 'published' : 'closed';
+    final confirmed = await ProfConfirmSheet.show(
+      context,
+      title: target == 'closed' ? 'Close Submissions?' : 'Reopen Submissions?',
+      body: target == 'closed'
+          ? 'Students will no longer be able to start or submit new work for "${a['title']}".'
+          : 'Students will be able to submit work for "${a['title']}" again.',
+      confirmLabel: target == 'closed' ? 'Close' : 'Reopen',
+      isDangerous: target == 'closed',
+    );
+    if (confirmed != true) return;
+    try {
+      await CourseRepository().updateAssignment(
+        widget.courseId,
+        widget.assignmentId,
+        {'status': target},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(target == 'closed'
+              ? 'Submissions closed.'
+              : 'Submissions reopened.'),
+          backgroundColor: AppColors.successGreen,
+        ));
+        _load();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: AppColors.dangerRose,
+        ));
+      }
+    }
+  }
+
+  Future<void> _showDelegateTaDialog() async {
+    final repo = CourseRepository();
+    List<Map<String, dynamic>> courseTas = [];
+    Set<int> assignedIds = {};
+    String? loadErr;
+    try {
+      final results = await Future.wait([
+        repo.listEnrollments(widget.courseId),
+        repo.listAssignmentTAs(widget.courseId, widget.assignmentId),
+      ]);
+      courseTas = (results[0])
+          .whereType<Map<String, dynamic>>()
+          .where((e) => (e['role']?.toString().toLowerCase() ?? '') == 'ta')
+          .toList();
+      assignedIds = (results[1])
+          .whereType<Map<String, dynamic>>()
+          .map((t) => (t['user_id'] as num?)?.toInt())
+          .whereType<int>()
+          .toSet();
+    } catch (e) {
+      loadErr = ErrorParser.parse(e);
+    }
+    if (!mounted) return;
+    final initialAssigned = Set<int>.from(assignedIds);
+    final selectedIds = Set<int>.from(assignedIds);
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Delegate TAs',
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: loadErr != null
+                ? Text(loadErr,
+                    style: const TextStyle(color: AppColors.dangerRose))
+                : courseTas.isEmpty
+                    ? const Text(
+                        'No TAs are enrolled in this course yet. Enroll a TA in the course Students Roster first.')
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: courseTas.map((ta) {
+                          final uid = (ta['user_id'] as num?)?.toInt();
+                          if (uid == null) return const SizedBox.shrink();
+                          final name = ta['user_name']?.toString() ?? 'TA #$uid';
+                          final email = ta['user_email']?.toString() ?? '';
+                          return CheckboxListTile(
+                            value: selectedIds.contains(uid),
+                            title: Text(name),
+                            subtitle: email.isNotEmpty ? Text(email) : null,
+                            onChanged: (checked) {
+                              setDialogState(() {
+                                if (checked == true) {
+                                  selectedIds.add(uid);
+                                } else {
+                                  selectedIds.remove(uid);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+            if (loadErr == null && courseTas.isNotEmpty)
+              ElevatedButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() => saving = true);
+                        try {
+                          for (final id in selectedIds.difference(initialAssigned)) {
+                            await repo.assignTA(
+                                widget.courseId, widget.assignmentId, id);
+                          }
+                          for (final id in initialAssigned.difference(selectedIds)) {
+                            await repo.removeTA(
+                                widget.courseId, widget.assignmentId, id);
+                          }
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('TA delegation updated!'),
+                                backgroundColor: AppColors.successGreen,
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() => saving = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ErrorParser.parse(e)),
+                              backgroundColor: AppColors.dangerRose,
+                            ));
+                          }
+                        }
+                      },
+                child: const Text('Save TAs'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteAssignment(Map<String, dynamic> a) async {
+    final confirmed = await ProfConfirmSheet.show(
+      context,
+      title: 'Delete Assessment?',
+      body:
+          'Permanently delete "${a['title']}"? Assessments with existing submissions or exam attempts cannot be deleted.',
+      confirmLabel: 'Delete',
+      isDangerous: true,
+    );
+    if (confirmed != true) return;
+    try {
+      await CourseRepository()
+          .deleteAssignment(widget.courseId, widget.assignmentId);
+      if (mounted) {
+        ref.invalidate(assignmentListProvider(widget.courseId));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Assessment deleted.'),
+            backgroundColor: AppColors.successGreen,
+          ),
+        );
+        context.go('/courses/${widget.courseId}');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: AppColors.dangerRose,
+        ));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading)
@@ -1748,7 +2191,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         actions: [
           if (canManageAssignment && a['status'] == 'draft')
             Padding(
-              padding: const EdgeInsets.only(right: 16),
+              padding: const EdgeInsets.only(right: 8),
               child: ElevatedButton(
                 onPressed: () async {
                   try {
@@ -1775,6 +2218,49 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     foregroundColor: Colors.white),
                 child: const Text('Publish'),
               ),
+            ),
+          if (canManageAssignment)
+            PopupMenuButton<String>(
+              tooltip: 'Manage Assessment',
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (action) {
+                switch (action) {
+                  case 'edit':
+                    _showEditAssignmentDialog(a);
+                  case 'toggle_status':
+                    _toggleAssignmentStatus(a);
+                  case 'delegate_ta':
+                    _showDelegateTaDialog();
+                  case 'delete':
+                    _deleteAssignment(a);
+                }
+              },
+              itemBuilder: (ctx) {
+                final st = (a['status']?.toString() ?? '').toLowerCase();
+                return [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Edit Assessment'),
+                  ),
+                  if (st == 'published' || st == 'closed')
+                    PopupMenuItem(
+                      value: 'toggle_status',
+                      child: Text(
+                          st == 'closed' ? 'Reopen Submissions' : 'Close Submissions'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'delegate_ta',
+                    child: Text('Delegate TAs'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      'Delete Assessment',
+                      style: TextStyle(color: AppColors.dangerRose),
+                    ),
+                  ),
+                ];
+              },
             ),
         ],
       ),
@@ -1807,16 +2293,19 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     color: AppColors.primaryIndigo,
                   ),
                 ],
-                if (a['clo_ids'] != null &&
-                    (a['clo_ids'] as List).isNotEmpty) ...[
+                if ((a['clo_codes'] is List &&
+                        (a['clo_codes'] as List).isNotEmpty) ||
+                    (a['clo_ids'] != null &&
+                        (a['clo_ids'] as List).isNotEmpty)) ...[
                   ProfBadge(
-                      label: 'CLOs: ${(a['clo_ids'] as List).join(", ")}',
+                      label:
+                          'CLOs: ${((a['clo_codes'] is List && (a['clo_codes'] as List).isNotEmpty) ? (a['clo_codes'] as List) : (a['clo_ids'] as List)).join(", ")}',
                       color: AppColors.primaryIndigo),
                 ],
               ],
             ),
             const SizedBox(height: 24),
-            _buildAssessmentOverviewCard(a),
+            _buildAssessmentOverviewCard(a, isStaff: isProf),
             // Stats Row
             if (isProf) ...[
               Builder(
@@ -1834,12 +2323,19 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           .length;
                   final gradedScores = _submissions
                       .where(
-                          (s) => s['status'] == 'graded' && s['score'] != null)
-                      .map((s) => s['score'] as double)
+                          (s) => s['status'] == 'graded' && s['score'] is num)
+                      .map((s) => (s['score'] as num).toDouble())
                       .toList();
+                  final maxMarks = (a['max_marks'] as num?)?.toDouble() ?? 100.0;
+                  final avgRaw = gradedScores.isNotEmpty
+                      ? gradedScores.reduce((x, y) => x + y) /
+                          gradedScores.length
+                      : 0.0;
+                  final avgPct =
+                      maxMarks > 0 ? (avgRaw / maxMarks) * 100.0 : 0.0;
                   final avgScoreStr = gradedScores.isNotEmpty
-                      ? '${(gradedScores.reduce((a, b) => a + b) / gradedScores.length).toStringAsFixed(1)}%'
-                      : '0.0%';
+                      ? '${avgRaw.toStringAsFixed(1)} / ${maxMarks.toStringAsFixed(0)} (${avgPct.toStringAsFixed(1)}%)'
+                      : '—';
 
                   return Wrap(
                     spacing: 16,
@@ -1881,6 +2377,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     ? _buildSubmissionsList()
                     : _buildStudentSubmissionView(studentEmail);
 
+                final rightSideCard =
+                    (a['type']?.toString().toLowerCase() == 'mcq' &&
+                            a['has_rubric'] != true)
+                        ? _buildMcqPolicySummaryCard(a)
+                        : _buildRubric(a['has_rubric'] == true);
+
                 if (constraints.maxWidth > 920) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1891,7 +2393,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         constraints: const BoxConstraints(minWidth: 360),
                         child: SizedBox(
                           width: constraints.maxWidth * 0.38,
-                          child: _buildRubric(a['has_rubric'] == true),
+                          child: rightSideCard,
                         ),
                       ),
                     ],
@@ -1900,7 +2402,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildRubric(a['has_rubric'] == true),
+                    rightSideCard,
                     const SizedBox(height: 24),
                     submissionWidget,
                   ],
@@ -1909,6 +2411,61 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildMcqPolicySummaryCard(Map<String, dynamic> a) {
+    final maxAttempts = (a['max_attempts'] as num?)?.toInt() ?? 1;
+    final randomize = a['randomize_questions'] == true;
+    final showResults = a['show_results_after'] != false;
+    final allowLate = a['allow_late'] == true;
+    final deadlineStr = _formatSubmissionDate(a['deadline']);
+
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(label,
+                    style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13, color: AppColors.textSecondary)),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(value,
+                    textAlign: TextAlign.end,
+                    style: GoogleFonts.ibmPlexMono(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary)),
+              ),
+            ],
+          ),
+        );
+
+    return ProfCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Assessment Policy & Grading',
+              style: GoogleFonts.ibmPlexSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkPrimary)),
+          const SizedBox(height: 12),
+          row('Grading Mode', 'Deterministic Auto-Graded MCQ'),
+          row('Max Marks', '${a['max_marks'] ?? 100}'),
+          row('Course Weightage', '${a['weightage'] ?? 0}%'),
+          row('Max Attempts', '$maxAttempts'),
+          row('Randomize Questions', randomize ? 'Enabled' : 'Fixed Order'),
+          row('Results Visibility',
+              showResults ? 'Immediate Release' : 'Held Until Released'),
+          row('Deadline', deadlineStr.isNotEmpty ? deadlineStr : 'Open'),
+          row('Late Submissions',
+              allowLate ? '${a['late_penalty_per_day'] ?? 0}% / day' : 'Not Allowed'),
+        ],
       ),
     );
   }
@@ -2004,10 +2561,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final pendingCount =
         _submissions.where((s) => s['status'] == 'pending').length;
     final filteredSubmissions = _submissions.where((submission) {
-      final isGraded = submission['status'] == 'graded';
-      final needsReview = !isGraded &&
-          (submission['needs_review'] == true ||
-              _triageReasons(submission).isNotEmpty);
+      final needsReview = submission['needs_review'] == true ||
+          _triageReasons(submission).isNotEmpty;
       switch (_submissionFilter) {
         case 'flagged_anticheat':
           final att = _attemptForStudent(submission['student_id']);
@@ -3057,18 +3612,23 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     );
   }
 
-  Widget _buildAssessmentOverviewCard(Map<String, dynamic> a) {
+  Widget _buildAssessmentOverviewCard(
+    Map<String, dynamic> a, {
+    bool isStaff = false,
+  }) {
     final descRaw = a['description']?.toString();
     final instructions = parseExamInstructions(descRaw);
     final structuredQuestions = parseStructuredExamQuestions(descRaw);
+    final mcqQuestions = parseMcqDescription(descRaw);
     final isRawPlaintext = descRaw != null &&
         descRaw.trim().isNotEmpty &&
         !descRaw.trim().startsWith('{') &&
-        !descRaw.trim().startsWith('[');
+        !descRaw.trim().startsWith('[') &&
+        mcqQuestions.isEmpty;
+    final hasAnyQuestions =
+        structuredQuestions.isNotEmpty || mcqQuestions.isNotEmpty;
 
-    if (instructions.isEmpty &&
-        structuredQuestions.isEmpty &&
-        !isRawPlaintext) {
+    if (instructions.isEmpty && !hasAnyQuestions && !isRawPlaintext) {
       return const SizedBox.shrink();
     }
 
@@ -3089,14 +3649,36 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               const Icon(Icons.description_outlined,
                   size: 20, color: AppColors.primaryIndigo),
               const SizedBox(width: 8),
-              Text(
-                'Assessment Overview & Questions',
-                style: GoogleFonts.ibmPlexSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  'Assessment Overview & Questions',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              if (isStaff && hasAnyQuestions)
+                ActionChip(
+                  avatar: Icon(
+                    _showAnswerKey
+                        ? Icons.visibility_off_outlined
+                        : Icons.key_outlined,
+                    size: 16,
+                    color: AppColors.primaryIndigo,
+                  ),
+                  label: Text(
+                    _showAnswerKey ? 'Hide Answer Key' : 'Show Answer Key',
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primaryIndigo,
+                    ),
+                  ),
+                  onPressed: () =>
+                      setState(() => _showAnswerKey = !_showAnswerKey),
+                ),
             ],
           ),
           if (instructions.isNotEmpty) ...[
@@ -3134,62 +3716,206 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
             ),
             const SizedBox(height: 10),
             for (var i = 0; i < structuredQuestions.length; i++) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      margin: const EdgeInsets.only(top: 2, right: 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryIndigo.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'Q${i + 1}',
-                        style: GoogleFonts.ibmPlexMono(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryIndigo,
+              Builder(builder: (context) {
+                final q = structuredQuestions[i];
+                final parts = (q['parts'] as List<dynamic>? ?? [])
+                    .whereType<Map>()
+                    .map((p) => Map<String, dynamic>.from(p))
+                    .toList();
+                final refAns =
+                    (q['reference_answer'] ?? q['teacher_reference_answer'] ?? '')
+                        .toString()
+                        .trim();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        margin: const EdgeInsets.only(top: 2, right: 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryIndigo.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          'Q${i + 1}',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryIndigo,
+                          ),
                         ),
                       ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            (structuredQuestions[i]['question'] ??
-                                    structuredQuestions[i]['text'] ??
-                                    '')
-                                .toString(),
-                            style: GoogleFonts.ibmPlexSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
-                              height: 1.4,
-                            ),
-                          ),
-                          if (structuredQuestions[i]['marks'] != null)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(
-                                '[${structuredQuestions[i]['marks']} Marks]',
-                                style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textMuted,
-                                ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              (q['question'] ?? q['text'] ?? '').toString(),
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textPrimary,
+                                height: 1.4,
                               ),
                             ),
-                        ],
+                            if (q['marks'] != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  '[${q['marks']} Marks]',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                            if (parts.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8, left: 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: parts.asMap().entries.map((pe) {
+                                    final p = pe.value;
+                                    final label = (p['part'] ??
+                                            p['part_label'] ??
+                                            String.fromCharCode(97 + pe.key))
+                                        .toString();
+                                    final pRef = (p['reference_answer'] ?? '')
+                                        .toString()
+                                        .trim();
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '($label) ${p['question'] ?? ''}  [${p['marks'] ?? 0} Marks]',
+                                            style: GoogleFonts.ibmPlexSans(
+                                              fontSize: 12.5,
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                          if (isStaff &&
+                                              _showAnswerKey &&
+                                              pRef.isNotEmpty)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                  top: 3, left: 12),
+                                              child: Text(
+                                                'Reference Answer: $pRef',
+                                                style: GoogleFonts.ibmPlexSans(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: AppColors.successGreen,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            if (parts.isEmpty &&
+                                isStaff &&
+                                _showAnswerKey &&
+                                refAns.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'Reference Answer: $refAns',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.successGreen,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ],
+          if (mcqQuestions.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(color: AppColors.border, height: 1),
+            const SizedBox(height: 14),
+            Text(
+              'MCQ Questions (${mcqQuestions.length}):',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
               ),
+            ),
+            const SizedBox(height: 10),
+            for (var i = 0; i < mcqQuestions.length; i++) ...[
+              Builder(builder: (context) {
+                final q = mcqQuestions[i];
+                final opts = (q['options'] as List<dynamic>? ?? [])
+                    .map((o) => o.toString())
+                    .toList();
+                final correctIdx = q['correct'] is int
+                    ? q['correct'] as int
+                    : int.tryParse(q['correct']?.toString() ?? '');
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Q${i + 1}. ${q['question'] ?? ''}',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ...opts.asMap().entries.map((oe) {
+                        final isCorrect = isStaff &&
+                            _showAnswerKey &&
+                            correctIdx != null &&
+                            oe.key == correctIdx;
+                        final letter = String.fromCharCode(65 + oe.key);
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 12, bottom: 3),
+                          child: Row(
+                            children: [
+                              Text(
+                                '$letter) ${oe.value}',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 12.5,
+                                  fontWeight: isCorrect
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                  color: isCorrect
+                                      ? AppColors.successGreen
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                              if (isCorrect) ...[
+                                const SizedBox(width: 6),
+                                const Icon(Icons.check_circle_rounded,
+                                    size: 14, color: AppColors.successGreen),
+                              ],
+                            ],
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                );
+              }),
             ],
           ],
         ],
@@ -3210,6 +3936,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final structuredQuestions =
         parseStructuredExamQuestions(_assignment?['description']?.toString());
     final hasStructuredQuestions = structuredQuestions.isNotEmpty;
+    final codingQuestions =
+        parseCodingQuestions(_assignment?['description']?.toString());
+    final allOrderedQuestions =
+        parseAllExamQuestions(_assignment?['description']?.toString());
     final timeLimitMinutes = _assignment?['time_limit_minutes'] as int?;
     final isQuizOrExam = assignmentType == 'mcq' ||
         assignmentType == 'exam' ||
@@ -3534,20 +4264,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               ),
                             ],
                           )
-                        : sub['submission_type'] == 'programming'
-                            ? Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.canvas,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: AppColors.rule),
-                                ),
-                                child: Text(
-                                  sub['content'] ?? '',
-                                  style: GoogleFonts.ibmPlexMono(
-                                      fontSize: 12,
-                                      color: AppColors.inkPrimary),
-                                ),
+                        : (sub['submission_type'] == 'programming' ||
+                                (sub['content']?.toString().contains('"coding_multi"') ?? false))
+                            ? _CodingSubmissionDisplay(
+                                rawContent: sub['content']?.toString() ?? '',
+                                isStudentView: true,
                               )
                             : Builder(
                                 builder: (context) {
@@ -3613,15 +4334,32 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             as Map<String, dynamic>;
                       } catch (_) {}
                     }
-                    if (metadata != null &&
+                    final hasCodingReport = metadata != null &&
+                        metadata['coding_execution_report'] is List &&
+                        (metadata['coding_execution_report'] as List).isNotEmpty;
+                    final hasDiagnostic = metadata != null &&
                         (metadata['criteria_evaluations'] is List ||
-                            metadata['diagnostic_reasoning'] != null)) {
-                      return Padding(
-                        padding: const EdgeInsets.only(top: 16),
-                        child: _buildStudentDiagnosticCard(metadata, sub),
-                      );
+                            metadata['diagnostic_reasoning'] != null);
+                    if (!hasCodingReport && !hasDiagnostic) {
+                      return const SizedBox.shrink();
                     }
-                    return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (hasCodingReport) ...[
+                          const SizedBox(height: 16),
+                          _CodingExecutionReportCard(
+                            reports: metadata['coding_execution_report'] as List,
+                            isStudentView: true,
+                          ),
+                        ],
+                        if (hasDiagnostic)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: _buildStudentDiagnosticCard(metadata, sub),
+                          ),
+                      ],
+                    );
                   }),
                   const SizedBox(height: 16),
                   if (isGraded)
@@ -3900,71 +4638,257 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                       ),
                       child: const Text('Submit Assignment'),
                     ),
-                  ] else if (assignmentType == 'programming') ...[
-                    Text('Paste Source Code Submission',
-                        style: GoogleFonts.ibmPlexSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary)),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _codeSubmissionCtrl,
-                      maxLines: 8,
-                      style: const TextStyle(
-                          fontFamily: 'monospace', fontSize: 13),
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. def my_solution():\n    return True',
-                        alignLabelWithHint: true,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _submissionLoading
-                          ? null
-                          : () async {
-                              final code = _codeSubmissionCtrl.text.trim();
-                              if (code.isEmpty) return;
-                              setState(() => _submissionLoading = true);
-                              try {
-                                await CourseRepository().submitAssignment(
-                                  widget.courseId,
-                                  widget.assignmentId,
-                                  {
-                                    'submission_type': 'programming',
-                                    'content': code
-                                  },
-                                );
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(const SnackBar(
-                                    content:
-                                        Text('Code submitted successfully!'),
-                                    backgroundColor: Colors.green,
-                                  ));
-                                  _codeSubmissionCtrl.clear();
-                                  await _loadSubmissions();
-                                }
-                              } catch (e) {
-                                if (mounted)
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(
-                                    content: Text(ErrorParser.parse(e)),
-                                    backgroundColor: Colors.red,
-                                  ));
-                              } finally {
-                                if (mounted)
-                                  setState(() => _submissionLoading = false);
+                  ] else if (assignmentType == 'programming' ||
+                      codingQuestions.isNotEmpty) ...[
+                    Builder(builder: (context) {
+                      final ordered = allOrderedQuestions.isNotEmpty
+                          ? allOrderedQuestions
+                          : [
+                              {
+                                'resolved_type': 'coding',
+                                'question_index': 0,
+                                'question': _assignment?['title'] ?? 'Coding Problem',
                               }
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF2648C8),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(double.infinity, 48),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                      child: const Text('Submit Code'),
-                    ),
+                            ];
+                      int writtenIdx = 0;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            ordered.length > 1
+                                ? 'Coding & Assessment Workbench'
+                                : 'Coding Workbench',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          for (int i = 0; i < ordered.length; i++) ...[
+                            if (ordered[i]['resolved_type'] == 'coding') ...[
+                              Builder(builder: (_) {
+                                final q = ordered[i];
+                                final qIdx =
+                                    (q['question_index'] as num?)?.toInt() ?? i;
+                                final allowedLangs = (q['allowed_languages'] as List?)
+                                        ?.map((e) => e.toString())
+                                        .toList() ??
+                                    const ['python', 'c', 'cpp', 'java'];
+                                final defLang =
+                                    (q['default_language'] ?? allowedLangs.first)
+                                        .toString();
+                                final execProfile =
+                                    (q['execution_profile'] ?? 'standard')
+                                        .toString();
+                                final starters = <String, String>{};
+                                if (q['starter_code'] is Map) {
+                                  (q['starter_code'] as Map).forEach((k, v) {
+                                    starters[k.toString()] = v?.toString() ?? '';
+                                  });
+                                }
+                                final sampleCases = (q['test_cases'] as List?)
+                                        ?.whereType<Map>()
+                                        .map((e) => Map<String, dynamic>.from(e))
+                                        .where((tc) => tc['is_hidden'] != true)
+                                        .toList() ??
+                                    const <Map<String, dynamic>>[];
+                                final hiddenCount =
+                                    (q['hidden_test_cases_count'] as num?)
+                                            ?.toInt() ??
+                                        0;
+                                final lang =
+                                    _codingSubmissionLangs[qIdx] ?? defLang;
+                                final ctrl = _getCodingSubmissionCtrl(
+                                    qIdx, starters[lang]);
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 18),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (ordered.length > 1 ||
+                                          (q['question'] ?? '')
+                                              .toString()
+                                              .trim()
+                                              .isNotEmpty) ...[
+                                        Text(
+                                          'Question ${i + 1}: ${(q['question'] ?? '').toString()}',
+                                          style: GoogleFonts.ibmPlexSans(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                      ],
+                                      CodeWorkbenchWidget(
+                                        courseId: widget.courseId,
+                                        assignmentId: widget.assignmentId,
+                                        questionIndex: qIdx,
+                                        allowedLanguages: allowedLangs,
+                                        initialLanguage: lang,
+                                        starterCodeByLanguage: starters,
+                                        sampleTestCases: sampleCases,
+                                        hiddenTestCasesCount: hiddenCount,
+                                        executionProfile: execProfile,
+                                        externalController: ctrl,
+                                        onChanged: (selectedLang, code) {
+                                          _codingSubmissionLangs[qIdx] =
+                                              selectedLang;
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ] else ...[
+                              Builder(builder: (_) {
+                                final wIdx = writtenIdx++;
+                                final q = ordered[i];
+                                final qCtrl = _getStructuredQuestionCtrl(wIdx);
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 16),
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.bgSurface,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: AppColors.border),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Question ${i + 1}: ${(q['question'] ?? q['text'] ?? '').toString()}',
+                                        style: GoogleFonts.ibmPlexSans(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      TextField(
+                                        controller: qCtrl,
+                                        maxLines: 4,
+                                        decoration: InputDecoration(
+                                          hintText:
+                                              'Enter your answer for Question ${i + 1}...',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                            ],
+                          ],
+                          ElevatedButton(
+                            onPressed: _submissionLoading
+                                ? null
+                                : () async {
+                                    final codingMap =
+                                        <int, Map<String, String>>{};
+                                    bool hasContent = false;
+                                    for (int i = 0; i < ordered.length; i++) {
+                                      if (ordered[i]['resolved_type'] ==
+                                          'coding') {
+                                        final qIdx = (ordered[i]
+                                                    ['question_index'] as num?)
+                                                ?.toInt() ??
+                                            i;
+                                        final code =
+                                            _getCodingSubmissionCtrl(qIdx)
+                                                .text
+                                                .trim();
+                                        if (code.isNotEmpty) hasContent = true;
+                                        codingMap[qIdx] = {
+                                          'language':
+                                              _codingSubmissionLangs[qIdx] ??
+                                                  (ordered[i]['default_language'] ??
+                                                          'python')
+                                                      .toString(),
+                                          'code': _getCodingSubmissionCtrl(qIdx)
+                                              .text,
+                                        };
+                                      }
+                                    }
+                                    final writtenBuf = StringBuffer();
+                                    int wIdx = 0;
+                                    for (int i = 0; i < ordered.length; i++) {
+                                      if (ordered[i]['resolved_type'] !=
+                                          'coding') {
+                                        final ans =
+                                            _getStructuredQuestionCtrl(wIdx++)
+                                                .text
+                                                .trim();
+                                        if (ans.isNotEmpty) hasContent = true;
+                                        writtenBuf.writeln(
+                                            'Question ${i + 1}: ${ordered[i]['question'] ?? ''}');
+                                        writtenBuf.writeln(ans);
+                                        writtenBuf.writeln();
+                                      }
+                                    }
+                                    if (!hasContent) return;
+
+                                    final payloadContent =
+                                        ExamDraftSerializer.serialize(
+                                      assignmentType: assignmentType,
+                                      hasOptions: false,
+                                      text: writtenBuf.toString().trim(),
+                                      codingAnswers: codingMap,
+                                    );
+                                    final subType =
+                                        (codingQuestions.length == ordered.length ||
+                                                assignmentType == 'programming')
+                                            ? 'programming'
+                                            : 'text';
+
+                                    setState(() => _submissionLoading = true);
+                                    try {
+                                      await CourseRepository().submitAssignment(
+                                        widget.courseId,
+                                        widget.assignmentId,
+                                        {
+                                          'submission_type': subType,
+                                          'content': payloadContent,
+                                        },
+                                      );
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(const SnackBar(
+                                          content: Text(
+                                              'Code submitted successfully!'),
+                                          backgroundColor: Colors.green,
+                                        ));
+                                        await _loadSubmissions();
+                                      }
+                                    } catch (e) {
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(SnackBar(
+                                          content: Text(ErrorParser.parse(e)),
+                                          backgroundColor: Colors.red,
+                                        ));
+                                      }
+                                    } finally {
+                                      if (mounted) {
+                                        setState(
+                                            () => _submissionLoading = false);
+                                      }
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF2648C8),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(double.infinity, 48),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            child: const Text('Submit Code'),
+                          ),
+                        ],
+                      );
+                    }),
                   ] else if (assignmentType == 'mcq' || hasMcqQuestions) ...[
                     Builder(builder: (context) {
                       final questions = parseMcqDescription(
@@ -4256,14 +5180,18 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Question & Answer Submission',
-                                style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
+                              Flexible(
+                                child: Text(
+                                  'Question & Answer Submission',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               OutlinedButton.icon(
                                 onPressed: () {
                                   context
@@ -4937,6 +5865,22 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   height: 1.4),
             ),
           ],
+          if (status == 'rejected') ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primaryIndigo,
+                side: const BorderSide(color: AppColors.primaryIndigo),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              icon: const Icon(Icons.rate_review_outlined, size: 16),
+              label: const Text('Submit Second Appeal'),
+              onPressed: () => _openSubmitAppealDialog(sub),
+            ),
+          ],
         ],
       ),
     );
@@ -5220,7 +6164,14 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                       fontSize: 12,
                                       color: AppColors.inkSecondary)),
                             ],
-                            if (isPending) ...[
+                            if (isPending &&
+                                ((ref
+                                            .read(authProvider)
+                                            .valueOrNull?['role']
+                                            ?.toString()
+                                            .toLowerCase() ??
+                                        '') !=
+                                    'ta')) ...[
                               const SizedBox(height: 14),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
@@ -5518,6 +6469,13 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     _loadSubmission();
   }
 
+  @override
+  void dispose() {
+    _scoreCtrl.dispose();
+    _feedbackCtrl.dispose();
+    super.dispose();
+  }
+
   void _loadSubmission() {
     final sub = widget.submissions[_currentIndex];
     _scoreCtrl.text = sub['score']?.toString() ?? '';
@@ -5552,8 +6510,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
         ),
       );
       if (shouldSave == true) {
-        await _onSaveCurrent();
-        return true;
+        return await _onSaveCurrent();
       } else if (shouldSave == false) {
         return true;
       }
@@ -5562,7 +6519,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     return true;
   }
 
-  Future<void> _onSaveCurrent() async {
+  Future<bool> _onSaveCurrent() async {
     final score = double.tryParse(_scoreCtrl.text);
     final validationError = validateMark(_scoreCtrl.text, widget.maxMarks);
     if (validationError != null) {
@@ -5571,7 +6528,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
         content: Text('Enter a valid mark within the assignment maximum.'),
         backgroundColor: AppColors.dangerRose,
       ));
-      return;
+      return false;
     }
     setState(() => _scoreError = null);
     final feedback = _feedbackCtrl.text.trim();
@@ -5615,6 +6572,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
           backgroundColor: AppColors.successGreen,
         ));
       }
+      return true;
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -5622,6 +6580,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
           backgroundColor: AppColors.dangerRose,
         ));
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _savingCurrent = false);
@@ -5662,16 +6621,11 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     setState(() => _aiGrading = true);
     try {
       final res = await CourseRepository()
-          .aiGradeSubmission(sub['id'] as int, sync: true);
+          .aiGradeSubmission(sub['id'] as int, sync: true, previewOnly: true);
       final score = (res['score'] as num?)?.toDouble();
       final feedback = res['feedback']?.toString() ??
           res['diagnostic_reasoning']?.toString();
-      if (res['graded_at'] != null) {
-        sub['graded_at'] = res['graded_at'];
-      }
-      if (res['status'] != null) {
-        sub['status'] = res['status'];
-      }
+      if (!mounted) return;
       setState(() {
         _aiSuggestedScore = score;
         _isAiAccepted = false;
@@ -5683,7 +6637,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
-              '✓ AI evaluated: ${score?.toStringAsFixed(1) ?? ''} pts proposed. Review suggestion below.'),
+              '✓ AI proposed ${score?.toStringAsFixed(1) ?? ''} pts. Tap suggestion to apply and Save Grade to finalize.'),
           backgroundColor: AppColors.statusPassInk,
         ));
       }
@@ -5781,73 +6735,36 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     );
   }
 
-  Widget _buildCodeViewer(String code) {
-    final lines = code.split('\n');
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.04),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: ListView.builder(
-        shrinkWrap: true,
-        physics: const ClampingScrollPhysics(),
-        itemCount: lines.length,
-        itemBuilder: (context, i) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 36,
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 8),
-                  decoration: const BoxDecoration(
-                    border: Border(right: BorderSide(color: AppColors.border)),
-                  ),
-                  child: Text(
-                    '${i + 1}',
-                    style: GoogleFonts.ibmPlexMono(
-                        fontSize: 11, color: AppColors.textMuted),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Text(
-                      lines[i],
-                      style: GoogleFonts.ibmPlexMono(
-                          fontSize: 12, color: AppColors.inkPrimary),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final sub = widget.submissions[_currentIndex];
     final rubricAsync = ref.watch(rubricProvider(widget.assignmentId));
 
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      appBar: AppBar(
-        title: Text('SpeedGrader',
-            style:
-                GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500, fontSize: 16)),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final canLeave = await _checkUnsavedAndProceed();
+        if (canLeave && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.canvas,
+        appBar: AppBar(
+          title: Text('SpeedGrader',
+              style:
+                  GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500, fontSize: 16)),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () async {
+              final canLeave = await _checkUnsavedAndProceed();
+              if (canLeave && context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
         ),
-      ),
       body: Column(
         children: [
           // Carousel Nav Header
@@ -5948,7 +6865,11 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                   const Icon(Icons.insert_drive_file,
                                       size: 56, color: Color(0xFF2648C8)),
                                   const SizedBox(height: 12),
-                                  Text(sub['content'] ?? '',
+                                  Text(
+                                      sub['file_name'] ??
+                                          (sub['content']?.toString().isNotEmpty == true
+                                              ? 'Submitted File'
+                                              : 'Uploaded File'),
                                       style: GoogleFonts.ibmPlexSans(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w600,
@@ -5970,8 +6891,13 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                   ),
                                 ],
                               )
-                            : sub['submission_type'] == 'programming'
-                                ? _buildCodeViewer(sub['content'] ?? '')
+                            : (sub['submission_type'] == 'programming' ||
+                                    (sub['content']?.toString().contains('"coding_multi"') ?? false))
+                                ? _CodingSubmissionDisplay(
+                                    rawContent: sub['content']?.toString() ?? '',
+                                    rawEvalMetadata: sub['evaluation_metadata'],
+                                    isStudentView: false,
+                                  )
                                 : _buildStructuredSubmissionViewer(
                                     sub['content'] ?? ''),
                       ),
@@ -6340,6 +7266,385 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
           ),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class _CodingSubmissionDisplay extends StatelessWidget {
+  final String rawContent;
+  final dynamic rawEvalMetadata;
+  final bool isStudentView;
+
+  const _CodingSubmissionDisplay({
+    required this.rawContent,
+    this.rawEvalMetadata,
+    required this.isStudentView,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final decoded = ExamDraftSerializer.deserialize(
+      rawContent,
+      assignmentType: 'programming',
+      hasOptions: false,
+    );
+
+    Map<String, dynamic>? meta;
+    if (rawEvalMetadata is Map<String, dynamic>) {
+      meta = rawEvalMetadata;
+    } else if (rawEvalMetadata is String && rawEvalMetadata.trim().isNotEmpty) {
+      try {
+        final p = jsonDecode(rawEvalMetadata);
+        if (p is Map<String, dynamic>) meta = p;
+      } catch (_) {}
+    }
+    final reports = meta?['coding_execution_report'] as List?;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (decoded.codingAnswers.isEmpty)
+          _syntaxBlock(context, rawContent, language: 'python')
+        else
+          for (final qIdx in (decoded.codingAnswers.keys.toList()..sort())) ...[
+            Builder(builder: (_) {
+              final entry = decoded.codingAnswers[qIdx]!;
+              final lang = entry['language'] ?? 'python';
+              final code = entry['code'] ?? '';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Question ${qIdx + 1}',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryIndigo,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryIndigo.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            kLanguageLabels[lang] ?? lang.toUpperCase(),
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryIndigo,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    _syntaxBlock(context, code, language: lang),
+                  ],
+                ),
+              );
+            }),
+          ],
+        if (decoded.text != null && decoded.text!.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Written Answers:',
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          SelectableText(
+            decoded.text!,
+            style: GoogleFonts.ibmPlexSans(fontSize: 13.5, height: 1.5),
+          ),
+        ],
+        if (reports != null && reports.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _CodingExecutionReportCard(
+            reports: reports,
+            isStudentView: isStudentView,
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _syntaxBlock(
+    BuildContext context,
+    String code, {
+    required String language,
+  }) {
+    final ctrl = CodeSyntaxController(
+      text: code,
+      language: language,
+      fontSize: 12.5,
+    );
+    final span = ctrl.buildTextSpan(context: context, withComposing: false);
+    ctrl.dispose();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0D1117),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF30363D)),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SelectableText.rich(span),
+      ),
+    );
+  }
+}
+
+class _CodingExecutionReportCard extends StatelessWidget {
+  final List<dynamic> reports;
+  final bool isStudentView;
+
+  const _CodingExecutionReportCard({
+    required this.reports,
+    required this.isStudentView,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Automated Test Execution Matrix',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final rawRep in reports.whereType<Map>()) ...[
+          Builder(builder: (_) {
+            final rep = Map<String, dynamic>.from(rawRep);
+            final qIdx = (rep['question_index'] as num?)?.toInt() ?? 0;
+            final passed = (rep['passed_count'] as num?)?.toInt() ?? 0;
+            final total = (rep['total_count'] as num?)?.toInt() ?? 0;
+            final hidPassed = (rep['hidden_passed'] as num?)?.toInt() ?? 0;
+            final hidTotal = (rep['hidden_total'] as num?)?.toInt() ?? 0;
+            final pct = (rep['weighted_score_pct'] as num?)?.toDouble() ?? 0.0;
+            final compileErr = (rep['compile_error'] ?? '').toString();
+            final provider = (rep['provider'] ?? '').toString();
+            final outcomes = (rep['outcomes'] as List?) ?? [];
+            final allOk = total > 0 && passed == total;
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.bgSurface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: allOk
+                      ? AppColors.successGreen.withValues(alpha: 0.4)
+                      : AppColors.border,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'Q${qIdx + 1} (${(rep['language'] ?? '').toString().toUpperCase()})',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: allOk
+                              ? AppColors.statusPassBg
+                              : AppColors.statusCriticalBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '$passed/$total Passed (${pct.toStringAsFixed(0)}%)',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: allOk
+                                ? AppColors.statusPassInk
+                                : AppColors.statusCriticalInk,
+                          ),
+                        ),
+                      ),
+                      if (hidTotal > 0)
+                        Text(
+                          'Hidden Tests: $hidPassed/$hidTotal passed',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 11.5,
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      if (provider.isNotEmpty && provider != 'none')
+                        Text(
+                          'Sandbox: $provider',
+                          style: GoogleFonts.ibmPlexMono(
+                            fontSize: 11,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (compileErr.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppColors.statusCriticalBg,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: SelectableText(
+                        compileErr,
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 11.5,
+                          color: AppColors.statusCriticalInk,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (outcomes.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    for (final rawO in outcomes.whereType<Map>()) ...[
+                      Builder(builder: (_) {
+                        final o = Map<String, dynamic>.from(rawO);
+                        final oPassed = o['passed'] == true;
+                        final isHidden = o['is_hidden'] == true;
+                        return ExpansionTile(
+                          tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                          dense: true,
+                          leading: Icon(
+                            oPassed
+                                ? Icons.check_circle_rounded
+                                : Icons.cancel_rounded,
+                            size: 16,
+                            color: oPassed
+                                ? AppColors.successGreen
+                                : AppColors.dangerRose,
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (o['name'] ?? 'Test Case').toString(),
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (isHidden)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accentAmber
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'HIDDEN',
+                                    style: GoogleFonts.ibmPlexMono(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFFB45309),
+                                    ),
+                                  ),
+                                ),
+                              if (o['time_ms'] != null) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${o['time_ms']}ms',
+                                  style: GoogleFonts.ibmPlexMono(
+                                    fontSize: 11,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          children: [
+                            if (isHidden && isStudentView)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  'Hidden test case details are private to instructors.',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                        'Input: ${(o['stdin'] ?? '(empty)').toString()}',
+                                        style: GoogleFonts.ibmPlexMono(
+                                            fontSize: 11.5)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                        'Expected: ${(o['expected_output'] ?? '').toString()}',
+                                        style: GoogleFonts.ibmPlexMono(
+                                            fontSize: 11.5,
+                                            color: AppColors.successGreen)),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                        'Actual: ${(o['actual_output'] ?? '').toString()}',
+                                        style: GoogleFonts.ibmPlexMono(
+                                            fontSize: 11.5,
+                                            color: oPassed
+                                                ? AppColors.successGreen
+                                                : AppColors.dangerRose)),
+                                    if ((o['stderr'] ?? '')
+                                        .toString()
+                                        .isNotEmpty) ...[
+                                      const SizedBox(height: 3),
+                                      Text('Stderr: ${o['stderr']}',
+                                          style: GoogleFonts.ibmPlexMono(
+                                              fontSize: 11.5,
+                                              color: AppColors.dangerRose)),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ],
+                        );
+                      }),
+                    ],
+                  ],
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 }

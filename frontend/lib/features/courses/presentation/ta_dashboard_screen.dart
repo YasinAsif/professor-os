@@ -11,7 +11,6 @@ import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_shimmer.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../../shared/widgets/prof_empty_state.dart';
-import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 
 class TADashboardScreen extends ConsumerStatefulWidget {
@@ -22,108 +21,7 @@ class TADashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
-  // Live workload items: {courseId, courseCode, assignmentId, assignmentTitle, pendingCount, dueDate}
-  List<Map<String, dynamic>> _gradingTasks = [];
-  int _totalPending = 0;
-  int _totalGraded = 0;
-  bool _loadingWorkload = false;
   String _queueFilter = 'all';
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadWorkload());
-  }
-
-  Future<void> _loadWorkload() async {
-    setState(() => _loadingWorkload = true);
-    try {
-      final repo = CourseRepository();
-      final coursesRes = await repo.listCourses();
-      final courses =
-          (coursesRes['courses'] as List<dynamic>).cast<Map<String, dynamic>>();
-
-      final tasks = <Map<String, dynamic>>[];
-      int pending = 0;
-      int graded = 0;
-
-      // Fetch assignments across all courses in parallel instead of serially.
-      final courseAssignments = await Future.wait(
-        courses.map((course) async {
-          final courseId = course['id'] as int;
-          try {
-            final res = await repo.listAssignments(courseId, status: 'published');
-            final list = (res['assignments'] as List<dynamic>)
-                .cast<Map<String, dynamic>>();
-            return (course, list);
-          } catch (_) {
-            return (course, <Map<String, dynamic>>[]);
-          }
-        }),
-      );
-
-      final submissionFutures = <Future<void>>[];
-      for (final (course, assignments) in courseAssignments) {
-        final courseId = course['id'] as int;
-        for (final a in assignments) {
-          final aid = a['id'] as int;
-          submissionFutures.add(() async {
-            try {
-              final subsRes = await repo.listSubmissions(courseId, aid);
-              final submissions =
-                  (subsRes['submissions'] as List<dynamic>? ?? [])
-                      .whereType<Map<String, dynamic>>()
-                      .toList();
-              final reviewCount = submissions
-                  .where((submission) => submission['needs_review'] == true)
-                  .length;
-              final promptCount = submissions.where((submission) {
-                final reasons = submission['triage_reasons'];
-                return reasons is List &&
-                    reasons.contains('injection_detected');
-              }).length;
-              final unreadableCount = submissions.where((submission) {
-                final reasons = submission['triage_reasons'];
-                return reasons is List &&
-                    reasons.any((reason) =>
-                        reason == 'blank_or_unreadable' ||
-                        reason == 'scanned_or_image_only');
-              }).length;
-              final p = subsRes['pending_count'] as int? ?? 0;
-              final g = subsRes['graded_count'] as int? ?? 0;
-              pending += p;
-              graded += g;
-              if (p > 0) {
-                tasks.add({
-                  'course_id': courseId,
-                  'course_name': '${course['code']} – ${course['title']}',
-                  'assignment_id': aid,
-                  'assignment_title': a['title'],
-                  'pending_count': p,
-                  'review_count': reviewCount,
-                  'prompt_count': promptCount,
-                  'unreadable_count': unreadableCount,
-                  'deadline': a['deadline'],
-                });
-              }
-            } catch (_) {}
-          }());
-        }
-      }
-      await Future.wait(submissionFutures);
-
-      if (mounted) {
-        setState(() {
-          _gradingTasks = tasks;
-          _totalPending = pending;
-          _totalGraded = graded;
-          _loadingWorkload = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _loadingWorkload = false);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -131,7 +29,7 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
     final bgPage = context.t.canvas;
     final surfaceColor = context.t.surface;
 
-    final coursesAsync = ref.watch(courseListProvider);
+    final taAsync = ref.watch(taDashboardProvider);
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -152,7 +50,7 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
           ),
         ),
       ),
-      body: coursesAsync.when(
+      body: taAsync.when(
         loading: () => ListView(
           padding: const EdgeInsets.all(24),
           children: List.generate(
@@ -183,7 +81,7 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                         fontSize: 13, color: AppColors.feedbackRed)),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _loadWorkload,
+                  onPressed: () => ref.invalidate(taDashboardProvider),
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Try Again'),
                 ),
@@ -192,22 +90,47 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
           ),
         ),
         data: (data) {
+          final tasks = (data['pending_assignments'] as List<dynamic>? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
+          final stats = (data['stats'] as Map<String, dynamic>?) ?? const {};
+          final totalPending = (stats['pending_submissions'] as num?)?.toInt() ?? 0;
+          final totalCourses = (stats['total_courses'] as num?)?.toInt() ?? 0;
+          final filteredTasks = _filterTasks(tasks);
+
           return ListView(
             padding: const EdgeInsets.fromLTRB(28, 28, 28, 32),
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('GRADING DESK', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1, color: context.t.accentInk)),
-                    const SizedBox(height: 10),
-                    Text('The queue.', style: GoogleFonts.ibmPlexSans(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.6, color: context.t.ink)),
-                    const SizedBox(height: 6),
-                    Text('Open work across your assigned courses.', style: GoogleFonts.ibmPlexSans(fontSize: 14, color: context.t.ink2)),
-                  ])),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('GRADING DESK',
+                            style: GoogleFonts.ibmPlexMono(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1,
+                                color: context.t.accentInk)),
+                        const SizedBox(height: 10),
+                        Text('The queue.',
+                            style: GoogleFonts.ibmPlexSans(
+                                fontSize: 40,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.6,
+                                color: context.t.ink)),
+                        const SizedBox(height: 6),
+                        Text('Open work across your assigned courses.',
+                            style: GoogleFonts.ibmPlexSans(
+                                fontSize: 14, color: context.t.ink2)),
+                      ],
+                    ),
+                  ),
                   IconButton.filledTonal(
                     tooltip: 'Refresh workload',
-                    onPressed: _loadWorkload,
+                    onPressed: () => ref.invalidate(taDashboardProvider),
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                 ],
@@ -232,10 +155,10 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                           setState(() => _queueFilter = filter.$1),
                     ),
                   OutlinedButton.icon(
-                    onPressed: _filteredTasks.isEmpty
+                    onPressed: filteredTasks.isEmpty
                         ? null
                         : () {
-                            final task = _filteredTasks.first;
+                            final task = filteredTasks.first;
                             context.go(
                                 '/courses/${task['course_id']}/assignments/${task['assignment_id']}');
                           },
@@ -246,23 +169,38 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
               ),
               const SizedBox(height: 24),
 
-              // Workload appears as a single reading line rather than a row of tiles.
-              _loadingWorkload
-                  ? ProfShimmer.lines(count: 1)
-                  : Row(children: [
-                      Text('$_totalPending', style: GoogleFonts.ibmPlexMono(fontSize: 28, fontWeight: FontWeight.w700, color: context.t.accentInk)),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('$totalPending',
+                          style: GoogleFonts.ibmPlexMono(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                              color: context.t.accentInk)),
                       const SizedBox(width: 8),
-                      Text('to review', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
-                      const SizedBox(width: 18),
-                      Container(width: 1, height: 22, color: context.t.border),
-                      const SizedBox(width: 18),
-                      Text('$_totalGraded graded', style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: context.t.ink)),
-                      const SizedBox(width: 8),
-                      Text('across ${_gradingTasks.length} assignments', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.ink2)),
-                    ]),
+                      Text('to review',
+                          style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13, color: context.t.ink2)),
+                    ],
+                  ),
+                  Container(width: 1, height: 22, color: context.t.border),
+                  Text('$totalCourses assigned courses',
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: context.t.ink)),
+                  Text('across ${tasks.length} assignments',
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13, color: context.t.ink2)),
+                ],
+              ),
               const SizedBox(height: 26),
 
-              // Needs Grading Queue
               Text('Needs Grading',
                   style: GoogleFonts.ibmPlexSans(
                       fontSize: 18,
@@ -270,16 +208,14 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                       color: AppColors.inkPrimary)),
               const SizedBox(height: 8),
 
-              if (_loadingWorkload)
-                ProfShimmer.lines(count: 3)
-              else if (_gradingTasks.isEmpty)
+              if (tasks.isEmpty)
                 const ProfEmptyState(
                   icon: Icons.check_circle_outline_rounded,
                   title: 'All caught up!',
                   subtitle: 'No pending submissions to grade right now.',
                   actionLabel: null,
                 )
-              else if (_filteredTasks.isEmpty)
+              else if (filteredTasks.isEmpty)
                 const ProfEmptyState(
                   icon: Icons.filter_alt_off_rounded,
                   title: 'No matching queue items',
@@ -287,15 +223,18 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                   actionLabel: null,
                 )
               else
-                ..._filteredTasks.map((task) => Padding(
+                ...filteredTasks.map((task) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: _buildGradingTask(
                         context: context,
                         courseId: task['course_id'] as int,
                         assignmentId: task['assignment_id'] as int,
-                        courseName: task['course_name'] as String,
-                        assignmentName: task['assignment_title'] as String,
-                        pendingCount: task['pending_count'] as int,
+                        courseName:
+                            '${task['course_code'] ?? ''} – ${task['course_title'] ?? 'Course'}',
+                        assignmentName:
+                            task['assignment_title']?.toString() ?? 'Assignment',
+                        pendingCount:
+                            (task['pending_count'] as num?)?.toInt() ?? 0,
                       ),
                     )),
             ],
@@ -305,8 +244,8 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
     );
   }
 
-  List<Map<String, dynamic>> get _filteredTasks {
-    return _gradingTasks.where((task) {
+  List<Map<String, dynamic>> _filterTasks(List<Map<String, dynamic>> tasks) {
+    return tasks.where((task) {
       switch (_queueFilter) {
         case 'needs_review':
           return (task['review_count'] as int? ?? 0) > 0;
@@ -315,7 +254,7 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
         case 'unreadable':
           return (task['unreadable_count'] as int? ?? 0) > 0;
         case 'ungraded':
-          return (task['pending_count'] as int? ?? 0) > 0;
+          return (task['pending_count'] as num? ?? 0) > 0;
         default:
           return true;
       }

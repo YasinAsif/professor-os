@@ -44,6 +44,7 @@ class StudentCourseGradeSummary(BaseModel):
 
 class AnalyticsDashboardResponse(BaseModel):
     course_id: int
+    semester: Optional[str] = None
     total_students: int
     mean: float
     median: float

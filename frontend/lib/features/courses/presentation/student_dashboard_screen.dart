@@ -468,12 +468,13 @@ class StudentDashboardScreen extends ConsumerWidget {
 
   Future<void> _showJoinDialog(BuildContext context, WidgetRef ref) async {
     final codeCtrl = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
     bool loading = false;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
           title: Text(
             'Join Course',
             style:
@@ -506,7 +507,7 @@ class StudentDashboardScreen extends ConsumerWidget {
           ),
           actions: [
             TextButton(
-              onPressed: loading ? null : () => Navigator.pop(ctx),
+              onPressed: loading ? null : () => Navigator.pop(dialogCtx),
               child: Text('Cancel',
                   style: GoogleFonts.ibmPlexSans(color: AppColors.inkSecondary)),
             ),
@@ -522,22 +523,23 @@ class StudentDashboardScreen extends ConsumerWidget {
                   : () async {
                       final code = codeCtrl.text.trim().toUpperCase();
                       if (code.isEmpty) return;
-                      setState(() => loading = true);
+                      setDlgState(() => loading = true);
                       try {
                         await CourseRepository().joinCourse(code);
-                        if (ctx.mounted) {
-                          Navigator.pop(ctx);
+                        if (dialogCtx.mounted) {
+                          Navigator.pop(dialogCtx);
                           ref.invalidate(courseListProvider);
                           ref.invalidate(studentDashboardProvider);
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(
+                          messenger.showSnackBar(const SnackBar(
                             content: Text('Successfully enrolled into course!'),
                             backgroundColor: AppColors.statusPass,
                           ));
                         }
                       } catch (e) {
-                        setState(() => loading = false);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        if (dlgCtx.mounted) {
+                          setDlgState(() => loading = false);
+                        }
+                        messenger.showSnackBar(SnackBar(
                           content: Text(ErrorParser.parse(e)),
                           backgroundColor: AppColors.statusCritical,
                         ));
@@ -556,6 +558,7 @@ class StudentDashboardScreen extends ConsumerWidget {
         ),
       ),
     );
+    codeCtrl.dispose();
   }
 
   String _formatDeadline(DateTime date) {

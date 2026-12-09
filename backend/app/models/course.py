@@ -58,10 +58,10 @@ class Course(Base):
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # ── HEC Assessment Weightage ──────────────────────
-    quiz_weight: Mapped[int] = mapped_column(Integer, default=20)
-    assignment_weight: Mapped[int] = mapped_column(Integer, default=20)
+    quiz_weight: Mapped[int] = mapped_column(Integer, default=15)
+    assignment_weight: Mapped[int] = mapped_column(Integer, default=15)
     midterm_weight: Mapped[int] = mapped_column(Integer, default=20)
-    final_weight: Mapped[int] = mapped_column(Integer, default=40)
+    final_weight: Mapped[int] = mapped_column(Integer, default=50)
 
     # ── Foreign Keys ──────────────────────────────────
     professor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)

@@ -63,7 +63,19 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Refresh Analytics',
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: () {
+            onPressed: () async {
+              try {
+                await ref
+                    .read(analyticsRepositoryProvider)
+                    .refreshAnalytics(courseId);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(ErrorParser.parse(e)),
+                    backgroundColor: AppColors.dangerRose,
+                  ));
+                }
+              }
               ref.invalidate(analyticsDashboardProvider(courseId));
             },
           ),
@@ -154,7 +166,12 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
                             ),
                           ),
                           if (!compact)
-                            Text('TERM  ·  2027', style: GoogleFonts.ibmPlexMono(fontSize: 10, color: context.t.ink2)),
+                            Text(
+                              data['semester']?.toString().trim().isNotEmpty == true
+                                  ? data['semester'].toString().toUpperCase()
+                                  : 'ACTIVE TERM',
+                              style: GoogleFonts.ibmPlexMono(fontSize: 10, color: context.t.ink2),
+                            ),
                         ],
                       ),
                     ),

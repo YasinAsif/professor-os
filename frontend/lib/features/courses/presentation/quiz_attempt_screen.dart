@@ -10,6 +10,7 @@
 
 import 'dart:async';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -25,13 +26,20 @@ class QuizAttemptScreen extends ConsumerStatefulWidget {
   final String quizId;
   final String quizTitle;
   final String? proctorSessionId;
+  final bool initialShowResult;
+  final Map<String, dynamic>? initialResultData;
 
   const QuizAttemptScreen({
     super.key,
     required this.quizId,
     required this.quizTitle,
     this.proctorSessionId,
-  });
+    this.initialShowResult = false,
+    this.initialResultData,
+  }) : assert(
+          !kReleaseMode || (!initialShowResult && initialResultData == null),
+          'Test result overrides are forbidden in release builds.',
+        );
 
   @override
   ConsumerState<QuizAttemptScreen> createState() => _QuizAttemptScreenState();
@@ -87,6 +95,12 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
       },
       onFocusGained: () {},
     );
+    if (!kReleaseMode && widget.initialShowResult) {
+      _loading = false;
+      _showResult = true;
+      _resultData = widget.initialResultData;
+      return;
+    }
     _startOrResumeAttempt();
   }
 
@@ -231,17 +245,12 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
         _startTimer();
       }
 
+      if (!mounted) return;
       setState(() {
         _loading = false;
-      });
-    } on DioException catch (e) {
-      final detail =
-          e.response?.data?['detail'] ?? e.message ?? 'Failed to load quiz.';
-      setState(() {
-        _loading = false;
-        _errorMessage = detail.toString();
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _errorMessage = ErrorParser.parse(e);
@@ -252,6 +261,10 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
   void _startTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_secondsRemaining <= 1) {
         timer.cancel();
         _submitAttempt(autoSubmit: true);
@@ -326,10 +339,13 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
 
       // Fetch final detailed result
       await _fetchResult();
-    } on DioException catch (e) {
-      final detail = e.response?.data?['detail'] ?? 'Submission failed.';
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(detail.toString()), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: Colors.red,
+        ),
       );
       setState(() => _submitting = false);
     }
@@ -339,12 +355,14 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
   Future<void> _fetchResult() async {
     try {
       final res = await _dio.get(ApiConstants.quizAttemptResult(_attemptId!));
+      if (!mounted) return;
       setState(() {
         _submitting = false;
         _showResult = true;
         _resultData = res.data as Map<String, dynamic>;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _submitting = false;
         _showResult = true;
@@ -991,8 +1009,12 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
   Widget _buildResultScreen() {
     final score = _resultData?['score'] ?? 0.0;
     final total = _resultData?['total_possible'] ?? 1.0;
-    final pct = _resultData?['percentage'] ?? 0.0;
+    final pct = (_resultData?['percentage'] as num?)?.toDouble() ?? 0.0;
     final breakdown = (_resultData?['breakdown'] as List<dynamic>?) ?? [];
+    final showAnswersAfter = _resultData?['show_answers'] as bool? ??
+        _resultData?['show_answers_after'] as bool? ??
+        _resultData?['show_results_after'] as bool? ??
+        true;
     final isPass = pct >= 50.0;
 
     return Scaffold(
@@ -1009,30 +1031,59 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
               width: double.infinity,
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: isPass ? Colors.green.shade50 : Colors.red.shade50,
+                color: !showAnswersAfter
+                    ? Colors.indigo.shade50
+                    : isPass
+                        ? Colors.green.shade50
+                        : Colors.red.shade50,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: isPass ? Colors.green : Colors.red),
+                border: Border.all(
+                  color: !showAnswersAfter
+                      ? Colors.indigo
+                      : isPass
+                          ? Colors.green
+                          : Colors.red,
+                ),
               ),
               child: Column(
                 children: [
                   Icon(
-                      isPass ? Icons.celebration : Icons.sentiment_dissatisfied,
-                      size: 54,
-                      color: isPass ? Colors.green : Colors.red),
+                    !showAnswersAfter
+                        ? Icons.check_circle_outline_rounded
+                        : isPass
+                            ? Icons.celebration
+                            : Icons.sentiment_dissatisfied,
+                    size: 54,
+                    color: !showAnswersAfter
+                        ? Colors.indigo
+                        : isPass
+                            ? Colors.green
+                            : Colors.red,
+                  ),
                   const SizedBox(height: 12),
                   Text(
-                    isPass ? 'Assessment Completed!' : 'Assessment Finished',
+                    !showAnswersAfter
+                        ? 'Submission Recorded'
+                        : isPass
+                            ? 'Assessment Completed!'
+                            : 'Assessment Finished',
                     style: GoogleFonts.ibmPlexSans(
                         fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Score: $score / $total ($pct%)',
+                    !showAnswersAfter
+                        ? 'Results are held until released by your instructor.'
+                        : 'Score: $score / $total ($pct%)',
+                    textAlign: TextAlign.center,
                     style: GoogleFonts.ibmPlexMono(
-                      fontSize: 22,
+                      fontSize: !showAnswersAfter ? 15 : 22,
                       fontWeight: FontWeight.bold,
-                      color:
-                          isPass ? Colors.green.shade800 : Colors.red.shade800,
+                      color: !showAnswersAfter
+                          ? Colors.indigo.shade800
+                          : isPass
+                              ? Colors.green.shade800
+                              : Colors.red.shade800,
                     ),
                   ),
                 ],
@@ -1053,10 +1104,6 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
 
             ...breakdown.map((b) {
               final bMap = Map<String, dynamic>.from(b as Map);
-              final showAnswersAfter = _resultData?['show_answers'] as bool? ??
-                  _resultData?['show_answers_after'] as bool? ??
-                  _resultData?['show_results_after'] as bool? ??
-                  true;
               final isCorrect = showAnswersAfter && bMap['is_correct'] == true;
               final qText = bMap['question_text'] ?? '';
               final studentAns = bMap['student_answer'] ?? '(No answer)';
@@ -1069,13 +1116,18 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                   side: BorderSide(
-                      color: isCorrect
-                          ? Colors.green.shade200
-                          : Colors.red.shade200),
+                    color: !showAnswersAfter
+                        ? Colors.grey.shade300
+                        : isCorrect
+                            ? Colors.green.shade200
+                            : Colors.red.shade200,
+                  ),
                 ),
-                color: isCorrect
-                    ? Colors.green.shade50.withOpacity(0.3)
-                    : Colors.red.shade50.withOpacity(0.3),
+                color: !showAnswersAfter
+                    ? Colors.grey.shade50
+                    : isCorrect
+                        ? Colors.green.shade50.withOpacity(0.3)
+                        : Colors.red.shade50.withOpacity(0.3),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -1084,9 +1136,19 @@ class _QuizAttemptScreenState extends ConsumerState<QuizAttemptScreen>
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(isCorrect ? Icons.check_circle : Icons.cancel,
-                              color: isCorrect ? Colors.green : Colors.red,
-                              size: 20),
+                          Icon(
+                            !showAnswersAfter
+                                ? Icons.task_alt_rounded
+                                : isCorrect
+                                    ? Icons.check_circle
+                                    : Icons.cancel,
+                            color: !showAnswersAfter
+                                ? Colors.indigo
+                                : isCorrect
+                                    ? Colors.green
+                                    : Colors.red,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(qText,

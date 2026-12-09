@@ -136,6 +136,8 @@ class UserService:
         if not user:
             raise ValueError("User not found.")
         user.is_active = is_active
+        if not is_active:
+            user.token_valid_after = datetime.now(timezone.utc)
         await self.db.flush()
         return user
 
@@ -187,7 +189,23 @@ class UserService:
         user = await self.db.get(User, user_id)
         if not user:
             raise ValueError("User not found.")
+        current_role = getattr(user.role, "value", user.role)
+        if current_role == "professor" and new_role != "professor":
+            from fastapi import HTTPException
+            from app.models.course import Course
+            owned_res = await self.db.execute(
+                select(Course.id).where(
+                    Course.professor_id == user_id,
+                    Course.is_archived.isnot(True),
+                ).limit(1)
+            )
+            if owned_res.first():
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot change role while professor owns active courses. Reassign or archive their courses first.",
+                )
         user.role = new_role
+        user.token_valid_after = datetime.now(timezone.utc)
         await self.db.flush()
         return user
 
@@ -257,13 +275,19 @@ class UserService:
 
     async def export_users_csv(self, role_filter: Optional[str] = None, search: Optional[str] = None) -> str:
         """Export filtered users list as CSV string."""
+        from app.core.auth_guards import escape_csv_cell
         users, _ = await self.list_users(page=1, page_size=10000, role_filter=role_filter, search=search)
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["id", "email", "full_name", "role", "is_active", "is_verified", "created_at"])
         for u in users:
             writer.writerow([
-                u.id, u.email, u.full_name, u.role, u.is_active, u.is_verified,
-                u.created_at.isoformat() if u.created_at else ""
+                u.id,
+                escape_csv_cell(u.email),
+                escape_csv_cell(u.full_name),
+                escape_csv_cell(u.role),
+                u.is_active,
+                u.is_verified,
+                u.created_at.isoformat() if u.created_at else "",
             ])
         return output.getvalue()
