@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/professor_tokens.dart';
 
 class MarginaliaStrip extends StatefulWidget {
   final String statusLabel;
@@ -58,12 +59,13 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
     super.dispose();
   }
 
-  Widget _buildContent() {
+  Widget _buildContent(BuildContext context) {
+    final tokens = context.t;
     return Container(
       width: 120,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: AppColors.marginRule, width: 1)),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: tokens.border, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -87,7 +89,7 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.inkSecondary,
+                  color: tokens.ink2,
                 ),
               ),
             ],
@@ -101,10 +103,10 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
               style: GoogleFonts.ibmPlexMono(
                 fontSize: 16,
                 fontWeight: FontWeight.w500,
-                // If it has a score, we use feedbackRed if it's graded by system/prof, or just keep it semantic
-                color: widget.statusColor == AppColors.verified
-                    ? AppColors.verified
-                    : AppColors.inkPrimary,
+                color: widget.statusColor == AppColors.verified ||
+                        widget.statusColor == tokens.passInk
+                    ? tokens.passInk
+                    : tokens.ink,
               ),
             ),
           ],
@@ -116,7 +118,7 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
               widget.grader!,
               style: GoogleFonts.ibmPlexSans(
                 fontSize: 11,
-                color: AppColors.feedbackRed,
+                color: tokens.critInk,
               ),
               textAlign: TextAlign.right,
             ),
@@ -133,11 +135,11 @@ class _MarginaliaStripState extends State<MarginaliaStrip>
         position: _offset,
         child: FadeTransition(
           opacity: _opacity,
-          child: _buildContent(),
+          child: _buildContent(context),
         ),
       );
     }
-    return _buildContent();
+    return _buildContent(context);
   }
 }
 

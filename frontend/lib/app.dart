@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/router/app_router.dart';
@@ -24,7 +25,13 @@ class _ProfessorOSAppState extends ConsumerState<ProfessorOSApp> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     _resetTimer(force: true);
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    _resetTimer();
+    return false;
   }
 
   void _resetTimer({bool force = false}) {
@@ -49,6 +56,7 @@ class _ProfessorOSAppState extends ConsumerState<ProfessorOSApp> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     _timer?.cancel();
     super.dispose();
   }

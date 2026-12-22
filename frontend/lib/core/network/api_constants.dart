@@ -46,6 +46,7 @@ class ApiConstants {
   static const String me = '/users/me';
   static const String studentDashboard = '/users/me/student-dashboard';
   static const String taDashboard = '/users/me/ta-dashboard';
+  static const String professorDashboard = '/users/me/professor-dashboard';
   static const String changePassword = '/users/me/password';
   static const String signOutAll = '/users/me/sessions';
   static const String adminUsers = '/admin/users';

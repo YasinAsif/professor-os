@@ -122,6 +122,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final email = user?['email'] as String? ?? '';
     final role = user?['role'] as String? ?? 'professor';
     final verified = user?['is_verified'] as bool? ?? true;
+    final homePath = switch (role.toLowerCase()) {
+      'admin' => '/admin',
+      'ta' => '/ta-dashboard',
+      'student' => '/dashboard',
+      _ => '/courses',
+    };
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgPage = context.t.canvas;
@@ -133,10 +139,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       appBar: AppBar(
         backgroundColor: bgPage,
         surfaceTintColor: Colors.transparent,
-        title: const ProfBreadcrumbs(
+        title: ProfBreadcrumbs(
           items: [
-            BreadcrumbItem(label: 'Home', path: '/courses'),
-            BreadcrumbItem(label: 'Account Settings'),
+            BreadcrumbItem(label: 'Home', path: homePath),
+            const BreadcrumbItem(label: 'Account Settings'),
           ],
         ),
         elevation: 0,
@@ -729,12 +735,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         rawList = const <dynamic>[];
       }
       final courses = rawList.whereType<Map<String, dynamic>>().toList();
-      final totalCourses = courses.length;
-      final totalStudents = courses.fold<int>(
+      final activeCourses =
+          courses.where((c) => c['is_archived'] != true).toList();
+      final totalCourses = activeCourses.length;
+      final totalStudents = activeCourses.fold<int>(
         0,
         (sum, c) => sum + ((c['enrollment_count'] as num?)?.toInt() ?? 0),
       );
-      final totalAssignments = courses.fold<int>(
+      final totalAssignments = activeCourses.fold<int>(
         0,
         (sum, c) => sum + ((c['assignment_count'] as num?)?.toInt() ?? 0),
       );
@@ -912,76 +920,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         const SizedBox(width: 14),
         Expanded(child: c3),
       ],
-    );
-  }
-
-  Widget _buildSelectionChip({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? AppColors.surface : AppColorsLight.surface;
-    final rule = isDark ? AppColors.rule : AppColorsLight.rule;
-    final textSecondary = isDark
-        ? AppColors.inkSecondary
-        : AppColorsLight.inkSecondary;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? (isDark
-                      ? const Color(0xFF312E81).withOpacity(0.5)
-                      : const Color(0xFFEEF2FF))
-                : surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: isSelected ? const Color(0xFF2648C8) : rule,
-              width: isSelected ? 1.5 : 1.0,
-            ),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isSelected) ...[
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF2648C8),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.ibmPlexSans(
-                      fontSize: 13,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: isSelected
-                          ? (isDark ? Colors.white : const Color(0xFF2648C8))
-                          : textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional, List, Dict
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.course import DEFAULT_AT_RISK_THRESHOLD
 
@@ -11,6 +11,16 @@ from app.models.course import DEFAULT_AT_RISK_THRESHOLD
 class DistributionBucket(BaseModel):
     label: str  # "0-20", "21-40", etc.
     count: int
+
+
+class CloAttainmentItem(BaseModel):
+    clo_id: int
+    clo_code: str
+    clo_description: str
+    assignment_count: int = 0
+    graded_submissions: int = 0
+    average_pct: float = 0.0
+    passing_pct: float = 0.0
 
 
 class AtRiskStudentResponse(BaseModel):
@@ -21,6 +31,11 @@ class AtRiskStudentResponse(BaseModel):
     last_submission: Optional[datetime] = None
     reason: str
     detected_at: datetime
+    midterm_score: Optional[float] = None
+    final_score: Optional[float] = None
+    internal_score: Optional[float] = None
+    total_score: Optional[float] = None
+    graded_assignments: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -69,4 +84,5 @@ class AnalyticsDashboardResponse(BaseModel):
     final_score: Optional[float] = 0.0
     internal_score: Optional[float] = 0.0
     total_score: Optional[float] = 0.0
+    clo_attainment: List[CloAttainmentItem] = Field(default_factory=list)
     computed_at: Optional[datetime] = None

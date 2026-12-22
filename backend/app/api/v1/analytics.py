@@ -13,7 +13,7 @@ from app.models.course import DEFAULT_AT_RISK_THRESHOLD, normalize_semester, sem
 from app.models.user import User
 from app.schemas.analytics import (
     AnalyticsDashboardResponse, AtRiskStudentResponse,
-    CohortTrendPoint, DistributionBucket,
+    CloAttainmentItem, CohortTrendPoint, DistributionBucket,
 )
 from app.services.analytics_service import (
     AnalyticsService, compute_hec_grade, compute_student_course_grade,
@@ -56,20 +56,8 @@ async def get_analytics(
     analytics_svc = AnalyticsService(db)
     snapshot = await analytics_svc.compute_analytics_from_db(course_id)
 
-    # At-risk students
+    # At-risk records fetched first; enriched after student component scores load
     at_risk_records = await analytics_svc.get_at_risk_students(course_id)
-    at_risk = [
-        AtRiskStudentResponse(
-            student_id=r.student_id,
-            student_name=r.student.full_name if r.student else f"Student #{r.student_id}",
-            student_email=r.student.email if r.student else "",
-            average_score=r.average_score,
-            last_submission=r.last_submission,
-            reason=r.reason,
-            detected_at=r.detected_at,
-        )
-        for r in at_risk_records
-    ]
 
     # Build distribution
     distribution = []
@@ -111,6 +99,10 @@ async def get_analytics(
     final_score = 0.0
     internal_score = 0.0
     total_score = 0.0
+    assignments: list = []
+    subs_by_student: dict[int, list] = {}
+    subs_by_assignment: dict[int, list] = {}
+    student_grades_map: dict[int, dict] = {}
     try:
         from sqlalchemy import select
         from app.models.assignment import Assignment
@@ -129,20 +121,96 @@ async def get_analytics(
                     Submission.score.is_not(None),
                 )
             )
-            subs_by_student: dict[int, list[Submission]] = {}
             for s in subs_res.scalars().all():
                 subs_by_student.setdefault(s.student_id, []).append(s)
+                subs_by_assignment.setdefault(s.assignment_id, []).append(s)
 
             if subs_by_student:
-                grades = [
-                    compute_student_course_grade(assignments, s_list)
-                    for s_list in subs_by_student.values()
-                ]
+                student_grades_map = {
+                    sid: compute_student_course_grade(assignments, s_list)
+                    for sid, s_list in subs_by_student.items()
+                }
+                grades = list(student_grades_map.values())
                 n_stu = len(grades)
                 midterm_score = round(sum(g["midterm_score"] for g in grades) / n_stu, 1)
                 final_score = round(sum(g["final_score"] for g in grades) / n_stu, 1)
                 internal_score = round(sum(g["internal_score"] for g in grades) / n_stu, 1)
                 total_score = round(sum(g["total_score"] for g in grades) / n_stu, 1)
+    except Exception:
+        pass
+
+    at_risk = []
+    for r in at_risk_records:
+        stu_grade = student_grades_map.get(r.student_id)
+        stu_subs = subs_by_student.get(r.student_id, [])
+        at_risk.append(
+            AtRiskStudentResponse(
+                student_id=r.student_id,
+                student_name=r.student.full_name if r.student else f"Student #{r.student_id}",
+                student_email=r.student.email if r.student else "",
+                average_score=r.average_score,
+                last_submission=r.last_submission,
+                reason=r.reason,
+                detected_at=r.detected_at,
+                midterm_score=stu_grade["midterm_score"] if stu_grade else None,
+                final_score=stu_grade["final_score"] if stu_grade else None,
+                internal_score=stu_grade["internal_score"] if stu_grade else None,
+                total_score=stu_grade["total_score"] if stu_grade else None,
+                graded_assignments=len({s.assignment_id for s in stu_subs}),
+            )
+        )
+
+    clo_attainment: list[CloAttainmentItem] = []
+    try:
+        from sqlalchemy import select
+        from app.models.assignment import assignment_clo_table
+        from app.models.course import CLO
+
+        clos_res = await db.execute(
+            select(CLO).where(CLO.course_id == course_id).order_by(CLO.code.asc(), CLO.id.asc())
+        )
+        clos = list(clos_res.scalars().all())
+        assign_map = {a.id: a for a in assignments}
+        aids_all = list(assign_map.keys())
+        clo_to_aids: dict[int, list[int]] = {}
+        if clos and aids_all:
+            links_res = await db.execute(
+                select(
+                    assignment_clo_table.c.clo_id,
+                    assignment_clo_table.c.assignment_id,
+                ).where(assignment_clo_table.c.assignment_id.in_(aids_all))
+            )
+            for clo_id_row, aid_row in links_res.all():
+                clo_to_aids.setdefault(clo_id_row, []).append(aid_row)
+
+        for clo in clos:
+            linked_aids = clo_to_aids.get(clo.id, [])
+            pcts: list[float] = []
+            for aid_item in linked_aids:
+                a_obj = assign_map.get(aid_item)
+                max_m = float(getattr(a_obj, "max_marks", None) or 100.0)
+                if max_m <= 0:
+                    max_m = 100.0
+                for sub in subs_by_assignment.get(aid_item, []):
+                    score_val = float(sub.score or 0.0)
+                    pcts.append(min(100.0, max(0.0, (score_val / max_m) * 100.0)))
+            avg_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+            pass_pct = (
+                round(sum(1 for p in pcts if p >= 50.0) / len(pcts) * 100.0, 1)
+                if pcts
+                else 0.0
+            )
+            clo_attainment.append(
+                CloAttainmentItem(
+                    clo_id=clo.id,
+                    clo_code=clo.code,
+                    clo_description=clo.description,
+                    assignment_count=len(linked_aids),
+                    graded_submissions=len(pcts),
+                    average_pct=avg_pct,
+                    passing_pct=pass_pct,
+                )
+            )
     except Exception:
         pass
 
@@ -169,6 +237,7 @@ async def get_analytics(
         final_score=final_score,
         internal_score=internal_score,
         total_score=total_score,
+        clo_attainment=clo_attainment,
         computed_at=snapshot.computed_at if snapshot else None,
     )
 

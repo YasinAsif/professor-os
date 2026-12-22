@@ -287,7 +287,12 @@ class CourseRepository {
   }
 
   Future<Map<String, dynamic>> getTaDashboard() async {
-    final response = await _dio.get('/users/me/ta-dashboard');
+    final response = await _dio.get(ApiConstants.taDashboard);
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getProfessorDashboard() async {
+    final response = await _dio.get(ApiConstants.professorDashboard);
     return response.data as Map<String, dynamic>;
   }
 

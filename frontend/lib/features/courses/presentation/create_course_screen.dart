@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../core/utils/validators.dart';
 import '../../../shared/widgets/prof_weight_slider.dart';
@@ -140,6 +141,10 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       _titleCtrl.text = _existing!['title'] ?? '';
       _codeCtrl.text = _existing!['code'] ?? '';
       _sectionCtrl.text = _existing!['section'] ?? 'Section A';
+      if (_sectionCtrl.text.isNotEmpty &&
+          !_availableSections.contains(_sectionCtrl.text)) {
+        _availableSections.insert(0, _sectionCtrl.text);
+      }
       _semCtrl.text = _existing!['semester'] ?? 'Spring 2027';
       if (_semCtrl.text.isNotEmpty &&
           !_availableSemesters.contains(_semCtrl.text)) {
@@ -299,11 +304,13 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final ruleColor = isDark ? const Color(0xFF232935) : const Color(0xFFE4E7EE);
-    final inkPrimary = isDark ? const Color(0xFFF1F4F9) : const Color(0xFF0A0C11);
-    final inkSecondary = isDark ? const Color(0xFF98A2B3) : const Color(0xFF5A6271);
+    final tokens = context.t;
+    final bgPage = tokens.canvas;
+    final surfaceColor = tokens.surface;
+    final ruleColor = tokens.border;
+    final inkPrimary = tokens.ink;
+    final inkSecondary = tokens.ink2;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
 
     final role = ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
     final isAdmin = role == 'admin';
@@ -356,7 +363,13 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.go('/courses'),
+          onPressed: () {
+            if (widget.courseId != null) {
+              context.go('/courses/${widget.courseId}');
+            } else {
+              context.go('/courses');
+            }
+          },
         ),
         title: Text(
           isEdit ? 'Edit Course Offering' : 'Create Course Offering',
@@ -372,113 +385,133 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF2648C8)))
+          ? Center(child: CircularProgressIndicator(color: tokens.accent))
           : Form(
               key: _formKey,
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 16 : 24,
+                  vertical: isMobile ? 20 : 28,
+                ),
                 children: [
-                  ProfBreadcrumbs(
-                    items: [
-                      BreadcrumbItem(label: 'Courses', path: '/courses'),
-                      BreadcrumbItem(label: isEdit ? 'Edit Offering' : 'New Offering'),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Step indicators
-                  Row(
-                    children: [
-                      _buildStepTab(
-                        index: 0,
-                        title: '1. Course Details',
-                        isActive: _currentStep == 0,
-                        isComplete: _currentStep > 0,
-                        isDark: isDark,
-                      ),
-                      const SizedBox(width: 12),
-                      _buildStepTab(
-                        index: 1,
-                        title: '2. Weightage & OBE',
-                        isActive: _currentStep == 1,
-                        isComplete: false,
-                        isDark: isDark,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 28),
-
-                  // Step body
-                  Container(
-                    decoration: BoxDecoration(
-                      color: surfaceColor,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: ruleColor),
-                    ),
-                    padding: const EdgeInsets.all(24),
-                    child: _currentStep == 0
-                        ? _buildStep1(isDark, inkPrimary, inkSecondary, ruleColor)
-                        : _buildStep2(isDark, inkPrimary, inkSecondary, ruleColor),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Actions
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (_currentStep == 1)
-                        OutlinedButton.icon(
-                          onPressed: () => setState(() => _currentStep = 0),
-                          icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                          label: const Text('Back'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 920),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ProfBreadcrumbs(
+                            items: [
+                              const BreadcrumbItem(label: 'Courses', path: '/courses'),
+                              BreadcrumbItem(label: isEdit ? 'Edit Offering' : 'New Offering'),
+                            ],
                           ),
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      ElevatedButton(
-                        onPressed: _loading
-                            ? null
-                            : () {
-                                if (_currentStep == 0) {
-                                  if (_formKey.currentState!.validate()) {
-                                    if (_selectedProfessorId == null) {
-                                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                                        content: Text('Please select an assigned professor for this course.'),
-                                        backgroundColor: AppColors.feedbackRed,
-                                      ));
-                                      return;
-                                    }
-                                    setState(() => _currentStep = 1);
-                                  }
-                                } else {
-                                  _save();
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2648C8),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          elevation: 0,
-                        ),
-                        child: _loading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                              )
-                            : Text(
-                                _currentStep == 0
-                                    ? 'Next: Assessment Weightage →'
-                                    : (isEdit ? 'Save Changes' : 'Create Course Offering'),
-                                style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600),
+                          const SizedBox(height: 20),
+
+                          // Step indicators
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              _buildStepTab(
+                                index: 0,
+                                title: '1. Course Details',
+                                isActive: _currentStep == 0,
+                                isComplete: _currentStep > 0,
+                                isDark: isDark,
                               ),
+                              _buildStepTab(
+                                index: 1,
+                                title: '2. Weightage & OBE',
+                                isActive: _currentStep == 1,
+                                isComplete: false,
+                                isDark: isDark,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+
+                          // Step body
+                          Container(
+                            decoration: BoxDecoration(
+                              color: surfaceColor,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: ruleColor),
+                            ),
+                            padding: EdgeInsets.all(isMobile ? 16 : 24),
+                            child: _currentStep == 0
+                                ? _buildStep1(isDark, inkPrimary, inkSecondary, ruleColor)
+                                : _buildStep2(isDark, inkPrimary, inkSecondary, ruleColor),
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          // Actions
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            runSpacing: 10,
+                            children: [
+                              if (_currentStep == 1)
+                                OutlinedButton.icon(
+                                  onPressed: () => setState(() => _currentStep = 0),
+                                  icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                                  label: const Text('Back'),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                )
+                              else
+                                const SizedBox.shrink(),
+                              ElevatedButton(
+                                onPressed: _loading
+                                    ? null
+                                    : () {
+                                        if (_currentStep == 0) {
+                                          if (_formKey.currentState!.validate()) {
+                                            if (_selectedProfessorId == null) {
+                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                                                content: Text('Please select an assigned professor for this course.'),
+                                                backgroundColor: AppColors.feedbackRed,
+                                              ));
+                                              return;
+                                            }
+                                            setState(() => _currentStep = 1);
+                                          }
+                                        } else {
+                                          _save();
+                                        }
+                                      },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: tokens.accent,
+                                  foregroundColor: Colors.white,
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isMobile ? 20 : 28,
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  elevation: 0,
+                                ),
+                                child: _loading
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                                      )
+                                    : Text(
+                                        _currentStep == 0
+                                            ? 'Next: Assessment Weightage →'
+                                            : (isEdit ? 'Save Changes' : 'Create Course Offering'),
+                                        style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600),
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -676,6 +709,9 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ),
       ),
     );
+    codeCtrl.dispose();
+    titleCtrl.dispose();
+    deptCtrl.dispose();
   }
 
   Future<void> _promptCustomSection(BuildContext context) async {
@@ -700,6 +736,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ],
       ),
     );
+    ctrl.dispose();
     if (res != null && res.isNotEmpty) {
       final formatted = res.startsWith('Section') ? res : 'Section $res';
       setState(() {
@@ -733,6 +770,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ],
       ),
     );
+    ctrl.dispose();
     if (res != null && res.isNotEmpty) {
       setState(() {
         if (!_availableSemesters.contains(res)) {
@@ -760,28 +798,30 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF2648C8).withOpacity(0.1),
+                color: context.t.accentSoft,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.menu_book_rounded, color: Color(0xFF2648C8), size: 22),
+              child: Icon(Icons.menu_book_rounded, color: context.t.accentInk, size: 22),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Step 1: Course Offering & Faculty Assignment',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: inkPrimary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Step 1: Course Offering & Faculty Assignment',
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: inkPrimary,
+                    ),
                   ),
-                ),
-                Text(
-                  'Select master curriculum course, assign section and faculty instructor.',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
-                ),
-              ],
+                  Text(
+                    'Select master curriculum course, assign section and faculty instructor.',
+                    style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -823,6 +863,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 data: (profs) {
                   return DropdownButtonFormField<int>(
                     value: _selectedProfessorId,
+                    isExpanded: true,
                     validator: (v) => v == null ? 'Select an assigned professor' : null,
                     decoration: InputDecoration(
                       labelText: 'Assigned Professor / Faculty *',
@@ -842,7 +883,9 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     items: profs.map<DropdownMenuItem<int>>((p) {
                       final id = p['id'] as int;
                       final name = p['full_name'] as String? ?? p['email'] as String;
-                      return DropdownMenuItem<int>(value: id, child: Text(name));
+                      return DropdownMenuItem<int>(
+                          value: id,
+                          child: Text(name, overflow: TextOverflow.ellipsis));
                     }).toList(),
                     onChanged: (val) => setState(() => _selectedProfessorId = val),
                   );
@@ -878,26 +921,30 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         const SizedBox(height: 18),
 
         // Master Course Title Selection & Add New Course button
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             Text(
               'Master Course Curriculum *',
               style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
             ),
-            TextButton.icon(
-              onPressed: () => _openNewMasterCourseDialog(context, isDark, inkPrimary, inkSecondary, ruleColor),
-              icon: const Icon(Icons.add_rounded, size: 16, color: Color(0xFF2648C8)),
-              label: Text(
-                '+ New Curriculum Course',
-                style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF2648C8)),
+            if (isAdmin)
+              TextButton.icon(
+                onPressed: () => _openNewMasterCourseDialog(context, isDark, inkPrimary, inkSecondary, ruleColor),
+                icon: Icon(Icons.add_rounded, size: 16, color: context.t.accentInk),
+                label: Text(
+                  '+ New Curriculum Course',
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: context.t.accentInk),
+                ),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -1017,16 +1064,19 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                   value: _availableSections.contains(_sectionCtrl.text)
                       ? _sectionCtrl.text
                       : _availableSections.first,
+                  isExpanded: true,
                   items: [
                     ..._availableSections.map((sec) => DropdownMenuItem(
                           value: sec,
                           child: Text(sec,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.ibmPlexSans(
                                   fontSize: 14, color: inkPrimary)),
                         )),
                     DropdownMenuItem(
                       value: '__custom__',
                       child: Text('+ Custom Section...',
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1078,16 +1128,19 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                   value: _availableSemesters.contains(_semCtrl.text)
                       ? _semCtrl.text
                       : _availableSemesters.first,
+                  isExpanded: true,
                   items: [
                     ..._availableSemesters.map((sem) => DropdownMenuItem(
                           value: sem,
                           child: Text(sem,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.ibmPlexSans(
                                   fontSize: 14, color: inkPrimary)),
                         )),
                     DropdownMenuItem(
                       value: '__custom_sem__',
                       child: Text('+ Custom Semester...',
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1184,8 +1237,11 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         const SizedBox(height: 14),
 
         // At-risk threshold
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             Text(
               'At-Risk Performance Threshold',
@@ -1194,7 +1250,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.feedbackRed.withOpacity(0.1),
+                color: context.t.critBg,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
@@ -1202,7 +1258,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.feedbackRed,
+                  color: context.t.critInk,
                 ),
               ),
             ),
@@ -1253,28 +1309,30 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF2648C8).withOpacity(0.1),
+                color: context.t.accentSoft,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Icon(Icons.balance_rounded, color: Color(0xFF2648C8), size: 22),
+              child: Icon(Icons.balance_rounded, color: context.t.accentInk, size: 22),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Step 2: Assessment Weightage (HEC / OBE Rules)',
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: inkPrimary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Step 2: Assessment Weightage (HEC / OBE Rules)',
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: inkPrimary,
+                    ),
                   ),
-                ),
-                Text(
-                  'HEC university rules fix Midterm at 20 and Final at 50 marks. Internal work (quizzes & assignments) totals up to 30 marks.',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
-                ),
-              ],
+                  Text(
+                    'HEC university rules fix Midterm at 20 and Final at 50 marks. Internal work (quizzes & assignments) totals up to 30 marks.',
+                    style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

@@ -60,6 +60,17 @@ final taDashboardProvider =
   return await repo.getTaDashboard();
 });
 
+final professorDashboardProvider =
+    FutureProvider<Map<String, dynamic>?>((ref) async {
+  final authState = ref.watch(authProvider);
+  final user = authState.valueOrNull;
+  if (user == null) return null;
+  final role = (user['role'] as String? ?? '').toLowerCase();
+  if (role != 'professor' && role != 'admin') return null;
+  final repo = ref.read(courseRepositoryProvider);
+  return await repo.getProfessorDashboard();
+});
+
 /// Single course detail.
 final courseDetailProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, courseId) async {

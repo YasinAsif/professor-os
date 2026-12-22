@@ -9,11 +9,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../../core/theme/professor_tokens.dart';
 import '../../../core/theme/app_theme.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../../core/network/dio_client.dart';
+import '../../../core/theme/professor_tokens.dart';
+import '../../../core/utils/authenticated_download.dart';
 import '../../../core/network/api_constants.dart';
+import '../../../core/utils/avatar_helper.dart';
 import '../../../core/utils/error_parser.dart';
 import '../utils/mark_validation.dart';
 import '../../../shared/journal_ui/journal_components.dart';
@@ -40,6 +40,87 @@ final rubricProvider =
     FutureProvider.family<Map<String, dynamic>?, int>((ref, aid) async {
   return await CourseRepository().getRubric(aid);
 });
+
+/// Maps a rubric performance level name (or index fallback) to a 0.0–1.0 credit factor.
+double rubricLevelFactor(String levelName, int levelIndex, int totalLevels) {
+  final norm = levelName.toLowerCase().trim();
+  if (norm == 'excellent' ||
+      norm == 'exemplary' ||
+      norm == 'outstanding' ||
+      norm == 'mastery') {
+    return 1.0;
+  }
+  if (norm == 'satisfactory' || norm == 'good' || norm == 'proficient') {
+    return 0.75;
+  }
+  if (norm == 'developing' ||
+      norm == 'partial' ||
+      norm == 'needs improvement') {
+    return 0.50;
+  }
+  if (norm == 'insufficient' || norm == 'poor' || norm == 'minimal') {
+    return 0.25;
+  }
+  if (norm == 'fail' ||
+      norm == 'failed' ||
+      norm == 'missing' ||
+      norm == 'none' ||
+      norm == 'zero' ||
+      norm == 'unacceptable') {
+    return 0.0;
+  }
+  if (totalLevels <= 1) return 0.0;
+  return ((totalLevels - 1 - levelIndex) / (totalLevels - 1)).clamp(0.0, 1.0);
+}
+
+/// Returns the latest exam attempt for [studentId] ordered by attempt_number (then id).
+Map<String, dynamic>? selectLatestAttemptForStudent(
+  List<Map<String, dynamic>> attempts,
+  dynamic studentId,
+) {
+  Map<String, dynamic>? best;
+  int bestNum = -1;
+  int bestId = -1;
+  for (final attempt in attempts) {
+    if (attempt['student_id'] != studentId) continue;
+    final numVal = (attempt['attempt_number'] as num?)?.toInt() ?? 0;
+    final idVal = (attempt['id'] as num?)?.toInt() ?? 0;
+    if (best == null ||
+        numVal > bestNum ||
+        (numVal == bestNum && idVal > bestId)) {
+      best = attempt;
+      bestNum = numVal;
+      bestId = idVal;
+    }
+  }
+  return best;
+}
+
+Future<void> _downloadSubmissionFileWithFeedback(
+  BuildContext context,
+  int submissionId,
+  String filename,
+) async {
+  try {
+    final ok = await downloadAuthenticatedFile(
+      ApiConstants.downloadSubmissionFile(submissionId),
+      fallbackFilename: filename,
+    );
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Could not trigger download for $filename'),
+        backgroundColor: AppColors.dangerRose,
+      ));
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Download failed: ${ErrorParser.parse(e)}'),
+        backgroundColor: AppColors.dangerRose,
+      ));
+    }
+  }
+}
 
 class AssignmentDetailScreen extends ConsumerStatefulWidget {
   final int courseId;
@@ -84,6 +165,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   Map<String, dynamic>? _studentAppeal;
   List<Map<String, dynamic>> _assignmentAppeals = [];
   String _submissionFilter = 'all';
+  String _workbenchTab = 'all'; // 'all', 'submissions', 'proctoring', 'overview', 'appeals'
+  final TextEditingController _submissionSearchCtrl = TextEditingController();
   final Set<int> _gradingSubmissionIds = {};
   List<Map<String, dynamic>> _examAttempts = [];
   String _examAttemptFilter =
@@ -93,7 +176,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   static const int _examAttemptPageSize = 25;
   Timer? _proctorRefreshTimer;
   String? _proctorError;
+  String? _submissionsError;
   bool _showAnswerKey = false;
+  int _loadRequestSeq = 0;
+  bool _loadedAsStaff = false;
+  bool _mutatingAssignment = false;
 
   /// The user's role in this course. A student account can be a TA here, so the
   /// server's per-course role wins over the account role.
@@ -123,6 +210,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     WidgetsBinding.instance.removeObserver(this);
     _proctorRefreshTimer?.cancel();
     _examAttemptSearchCtrl.dispose();
+    _submissionSearchCtrl.dispose();
     _textSubmissionCtrl.dispose();
     _codeSubmissionCtrl.dispose();
     for (final c in _structuredQuestionCtrls.values) {
@@ -136,18 +224,15 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
 
   Future<void> _exportGradesCsv() async {
     try {
-      final token = await DioClient.getAccessToken();
-      final url = Uri.parse(
-          '${ApiConstants.baseUrl}${ApiConstants.assignmentExportCsv(widget.courseId, widget.assignmentId)}?token=$token');
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not trigger CSV download.'),
-            backgroundColor: AppColors.dangerRose,
-          ));
-        }
+      final ok = await downloadAuthenticatedFile(
+        ApiConstants.assignmentExportCsv(widget.courseId, widget.assignmentId),
+        fallbackFilename: 'assignment_${widget.assignmentId}_grades.csv',
+      );
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not trigger CSV download.'),
+          backgroundColor: AppColors.dangerRose,
+        ));
       }
     } catch (e) {
       if (mounted) {
@@ -185,29 +270,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   }
 
   Future<void> _downloadSubmissionFile(
-      int submissionId, String filename) async {
-    try {
-      final token = await DioClient.getAccessToken();
-      final url = Uri.parse(
-          '${ApiConstants.baseUrl}/submissions/$submissionId/file?token=$token');
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Could not trigger download for $filename'),
-            backgroundColor: AppColors.dangerRose,
-          ));
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Download failed: ${ErrorParser.parse(e)}'),
-          backgroundColor: AppColors.dangerRose,
-        ));
-      }
-    }
+      int submissionId, String filename) {
+    return _downloadSubmissionFileWithFeedback(context, submissionId, filename);
   }
 
   String _formatSubmissionDate(dynamic raw) {
@@ -316,6 +380,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       setState(() {
         final idx = _submissions.indexWhere((s) => s['id'] == sid);
         if (idx != -1) {
+          final wasGraded = _submissions[idx]['status'] == 'graded';
           final updated = Map<String, dynamic>.from(_submissions[idx]);
           if (score != null) updated['score'] = score;
           if (result['status'] != null) updated['status'] = result['status'];
@@ -324,7 +389,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           if (result['needs_review'] != null)
             updated['needs_review'] = result['needs_review'];
           _submissions[idx] = updated;
-          if (updated['status'] == 'graded') {
+          if (!wasGraded && updated['status'] == 'graded') {
             _gradedCount++;
             if (_pendingCount > 0) _pendingCount--;
           }
@@ -361,7 +426,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     }
   }
 
-  void _openGradingDialog(Map<String, dynamic> sub) {
+  Future<void> _openGradingDialog(Map<String, dynamic> sub) async {
     final scoreCtrl =
         TextEditingController(text: sub['score']?.toString() ?? '');
     final feedbackCtrl = TextEditingController(text: sub['feedback'] ?? '');
@@ -371,7 +436,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     String? aiStatusMessage;
     Map<String, dynamic>? aiEvaluation;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
@@ -397,7 +462,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
             ],
           ),
           content: SizedBox(
-            width: 600,
+            width: (MediaQuery.sizeOf(ctx).width - 64).clamp(260.0, 600.0),
             child: Form(
               key: formKey,
               child: SingleChildScrollView(
@@ -467,20 +532,28 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Icon(Icons.auto_awesome,
-                                  color: AppColors.signal, size: 18),
-                              const SizedBox(width: 8),
-                              Text('AI Rubric Evaluation',
-                                  style: GoogleFonts.ibmPlexSans(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                      color: AppColors.inkPrimary)),
-                              const Spacer(),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.auto_awesome,
+                                      color: context.t.accentInk, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text('AI Rubric Evaluation',
+                                      style: GoogleFonts.ibmPlexSans(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                          color: context.t.ink)),
+                                ],
+                              ),
                               FilledButton.icon(
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.signal,
+                                  backgroundColor: context.t.accent,
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 6),
@@ -509,6 +582,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                               .aiGradeSubmission(
                                                   sub['id'] as int,
                                                   sync: true);
+                                          if (!ctx.mounted) return;
                                           final score = (res['score'] as num?)
                                               ?.toDouble();
                                           final feedback =
@@ -563,11 +637,13 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                             });
                                           }
                                         } catch (e) {
-                                          setDialogState(() {
-                                            aiGrading = false;
-                                            aiStatusMessage =
-                                                'AI grading failed. ${ErrorParser.parse(e)}';
-                                          });
+                                          if (ctx.mounted) {
+                                            setDialogState(() {
+                                              aiGrading = false;
+                                              aiStatusMessage =
+                                                  'AI grading failed. ${ErrorParser.parse(e)}';
+                                            });
+                                          }
                                         }
                                       },
                               ),
@@ -769,18 +845,22 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             sub['graded_at']?.toString() ?? '',
                           ),
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
-                          Navigator.pop(ctx);
                           await _loadSubmissions();
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(
-                            content: Text(
-                                '✓ Grade and feedback saved successfully.'),
-                            backgroundColor: AppColors.successGreen,
-                          ));
+                          if (mounted) {
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(
+                              content: Text(
+                                  '✓ Grade and feedback saved successfully.'),
+                              backgroundColor: AppColors.successGreen,
+                            ));
+                          }
                         }
                       } catch (e) {
-                        setDialogState(() => saving = false);
+                        if (ctx.mounted) {
+                          setDialogState(() => saving = false);
+                        }
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                             content: Text(ErrorParser.parse(e)),
@@ -803,6 +883,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         ),
       ),
     );
+    scoreCtrl.dispose();
+    feedbackCtrl.dispose();
   }
 
   @override
@@ -810,6 +892,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.assignmentId != widget.assignmentId ||
         oldWidget.courseId != widget.courseId) {
+      _loadRequestSeq++;
       _proctorRefreshTimer?.cancel();
       _mySubmission = null;
       _submissions = [];
@@ -817,8 +900,31 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       _studentAppeal = null;
       _assignmentAppeals = [];
       _assignment = null;
+      _pendingCount = 0;
+      _gradedCount = 0;
+      _submissionFilter = 'all';
+      _workbenchTab = 'all';
+      _submissionSearchCtrl.clear();
+      _examAttemptFilter = 'all';
+      _examAttemptSearchCtrl.clear();
+      _showAnswerKey = false;
+      _gradingSubmissionIds.clear();
+      _batchGrading = false;
+      _proctorError = null;
+      _submissionsError = null;
+      _loadedAsStaff = false;
+      _mutatingAssignment = false;
       _textSubmissionCtrl.clear();
       _codeSubmissionCtrl.clear();
+      for (final c in _structuredQuestionCtrls.values) {
+        c.dispose();
+      }
+      _structuredQuestionCtrls.clear();
+      for (final c in _codingSubmissionCtrls.values) {
+        c.dispose();
+      }
+      _codingSubmissionCtrls.clear();
+      _codingSubmissionLangs.clear();
       _mcqSelectedValue = null;
       _mcqAnswers.clear();
       _selectedFileBytes = null;
@@ -837,6 +943,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     if (effectiveAssignment != null) {
       _assignment = effectiveAssignment;
       _examAttempts = effectiveAttempts ?? [];
+      _loadedAsStaff = true;
       _loading = false;
     } else {
       _load();
@@ -844,9 +951,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   }
 
   Future<void> _load() async {
+    final seq = ++_loadRequestSeq;
     setState(() {
       _loading = true;
       _error = null;
+      _submissionsError = null;
+      _loadedAsStaff = false;
       _mySubmission = null;
       _submissions = [];
       _examAttempts = [];
@@ -854,9 +964,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       _assignmentAppeals = [];
     });
     try {
-      _assignment = await CourseRepository()
+      final fetched = await CourseRepository()
           .getAssignment(widget.courseId, widget.assignmentId);
-      await _loadSubmissions();
+      if (!mounted || seq != _loadRequestSeq) return;
+      _assignment = fetched;
+      await _loadSubmissions(requestSeq: seq);
+      if (!mounted || seq != _loadRequestSeq) return;
       final role =
           _roleHere(ref.read(authProvider).valueOrNull);
       if ((role == 'professor' || role == 'admin' || role == 'ta') &&
@@ -864,13 +977,15 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         _startProctorRefresh();
       }
     } catch (e) {
+      if (!mounted || seq != _loadRequestSeq) return;
       _error = ErrorParser.parse(e);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadRequestSeq) setState(() => _loading = false);
     }
   }
 
-  Future<void> _loadSubmissions() async {
+  Future<void> _loadSubmissions({int? requestSeq}) async {
+    final seq = requestSeq ?? _loadRequestSeq;
     final role =
         _roleHere(ref.read(authProvider).valueOrNull);
     final isProf = role == 'professor' || role == 'admin' || role == 'ta';
@@ -881,10 +996,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           setState(() {
             _submissionsLoading = true;
             _proctorError = null;
+            _submissionsError = null;
           });
         }
+        List<Map<String, dynamic>> loadedAppeals = _assignmentAppeals;
         try {
-          _assignmentAppeals = await CourseRepository()
+          loadedAppeals = await CourseRepository()
               .getAssignmentAppeals(widget.assignmentId);
         } catch (_) {}
         final res = await CourseRepository()
@@ -897,10 +1014,13 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         } catch (e) {
           proctorError = ErrorParser.parse(e);
         }
-        if (mounted) {
+        if (mounted && seq == _loadRequestSeq) {
           setState(() {
+            _loadedAsStaff = true;
+            _assignmentAppeals = loadedAppeals;
             _examAttempts = attempts;
             _proctorError = proctorError;
+            _submissionsError = null;
             _submissions = (res['submissions'] as List<dynamic>)
                 .cast<Map<String, dynamic>>();
             _pendingCount = res['pending_count'] as int? ?? 0;
@@ -920,7 +1040,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                 .getSubmissionAppeal(mySub['id'] as int);
           } catch (_) {}
         }
-        if (mounted) {
+        if (mounted && seq == _loadRequestSeq) {
           setState(() {
             _mySubmission = mySub;
             _studentAppeal = appeal;
@@ -929,8 +1049,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         }
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && seq == _loadRequestSeq) {
         setState(() {
+          if (isProf) {
+            _submissionsError = ErrorParser.parse(e);
+          }
           _submissionsLoading = false;
           _submissionLoading = false;
         });
@@ -946,10 +1069,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   }
 
   Map<String, dynamic>? _attemptForStudent(dynamic studentId) {
-    for (final attempt in _examAttempts) {
-      if (attempt['student_id'] == studentId) return attempt;
-    }
-    return null;
+    return selectLatestAttemptForStudent(_examAttempts, studentId);
   }
 
   Widget _violationIcon(String type) {
@@ -1025,20 +1145,22 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Row(
+            title: Row(
               children: [
                 Icon(Icons.table_chart_outlined,
-                    color: AppColors.primaryIndigo),
-                SizedBox(width: 8),
-                Text('Exam Proctoring Audit CSV'),
+                    color: context.t.accentInk),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Exam Proctoring Audit CSV')),
               ],
             ),
             content: SizedBox(
-              width: 600,
-              height: 350,
-              child: SelectableText(
-                csvData,
-                style: GoogleFonts.ibmPlexMono(fontSize: 12),
+              width: (MediaQuery.sizeOf(ctx).width - 64).clamp(260.0, 600.0),
+              height: 320,
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  csvData,
+                  style: GoogleFonts.ibmPlexMono(fontSize: 12),
+                ),
               ),
             ),
             actions: [
@@ -1100,20 +1222,22 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     bool blockCopyPaste = _assignment?['block_copy_paste'] ?? true;
     String unsupportedPolicy =
         _assignment?['unsupported_browser_policy'] ?? 'warn_allow';
+    bool saving = false;
+    String? dialogError;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Row(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Row(
             children: [
-              Icon(Icons.security_rounded, color: AppColors.primaryIndigo),
-              SizedBox(width: 8),
-              Text('Exam Proctoring Settings'),
+              Icon(Icons.security_rounded, color: context.t.accentInk),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Exam Proctoring Settings')),
             ],
           ),
           content: SizedBox(
-            width: 480,
+            width: (MediaQuery.sizeOf(ctx).width - 64).clamp(260.0, 480.0),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1197,6 +1321,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     value: unsupportedPolicy,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Unsupported Browser Policy',
                       border: OutlineInputBorder(),
@@ -1204,12 +1329,14 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     items: const [
                       DropdownMenuItem(
                         value: 'warn_allow',
-                        child:
-                            Text('Warn and Allow (Allow access with warning)'),
+                        child: Text(
+                            'Warn and Allow (Allow access with warning)',
+                            overflow: TextOverflow.ellipsis),
                       ),
                       DropdownMenuItem(
                         value: 'block',
-                        child: Text('Strict Block (Require Chrome / Edge)'),
+                        child: Text('Strict Block (Require Chrome / Edge)',
+                            overflow: TextOverflow.ellipsis),
                       ),
                     ],
                     onChanged: hasAttempts
@@ -1219,20 +1346,34 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               setDialogState(() => unsupportedPolicy = v);
                           },
                   ),
+                  if (dialogError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      dialogError!,
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 12,
+                        color: AppColors.dangerRose,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: saving ? null : () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: hasAttempts
+              onPressed: (hasAttempts || saving)
                   ? null
                   : () async {
-                      Navigator.pop(ctx);
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
                       try {
                         await CourseRepository().updateExamSettings(
                           courseId: widget.courseId,
@@ -1249,6 +1390,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             'unsupported_browser_policy': unsupportedPolicy,
                           },
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context)
                               .showSnackBar(const SnackBar(
@@ -1262,110 +1404,149 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           if (mounted) setState(() => _assignment = updated);
                         }
                       } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text('Failed to save settings. ${ErrorParser.parse(e)}'),
-                            backgroundColor: AppColors.dangerRose,
-                          ));
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError =
+                                'Failed to save settings. ${ErrorParser.parse(e)}';
+                          });
                         }
                       }
                     },
-              child: const Text('Save Settings'),
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save Settings'),
             ),
           ],
         ),
       ),
     );
+    timeLimitCtrl.dispose();
+    flagLimitCtrl.dispose();
+    autoSubmitCtrl.dispose();
   }
 
   Future<void> _recordAttemptDecisionDialog(
       int attemptId, String action, String actionTitle) async {
     final reasonCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    bool saving = false;
+    String? dialogError;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Confirm $actionTitle'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Please provide a mandatory instructor rationale for "$actionTitle":',
-                style: GoogleFonts.ibmPlexSans(
-                    fontSize: 13, color: AppColors.inkSecondary),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: reasonCtrl,
-                maxLines: 3,
-                validator: (val) {
-                  if (val == null || val.trim().length < 3) {
-                    return 'A mandatory reason of at least 3 characters is required.';
-                  }
-                  return null;
-                },
-                decoration: const InputDecoration(
-                  hintText:
-                      'e.g. Technical glitch verified / Disqualification confirmed / Retake authorized due to outage...',
-                  border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Confirm $actionTitle'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Please provide a mandatory instructor rationale for "$actionTitle":',
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 13, color: AppColors.inkSecondary),
                 ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: action == 'invalidate'
-                  ? AppColors.dangerRose
-                  : (action == 'accept'
-                      ? AppColors.successGreen
-                      : (action == 'allow_retake'
-                          ? Colors.orange.shade800
-                          : AppColors.primaryIndigo)),
-              foregroundColor: Colors.white,
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: reasonCtrl,
+                  maxLines: 3,
+                  validator: (val) {
+                    if (val == null || val.trim().length < 3) {
+                      return 'A mandatory reason of at least 3 characters is required.';
+                    }
+                    return null;
+                  },
+                  decoration: const InputDecoration(
+                    hintText:
+                        'e.g. Technical glitch verified / Disqualification confirmed / Retake authorized due to outage...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (dialogError != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    dialogError!,
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12,
+                      color: AppColors.dangerRose,
+                    ),
+                  ),
+                ],
+              ],
             ),
-            onPressed: () async {
-              if (formKey.currentState?.validate() != true) return;
-              Navigator.pop(ctx);
-              try {
-                await CourseRepository().recordExamDecision(
-                  courseId: widget.courseId,
-                  aid: widget.assignmentId,
-                  attemptId: attemptId,
-                  action: action,
-                  reason: reasonCtrl.text.trim(),
-                );
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content:
-                        Text('Decision "$actionTitle" recorded successfully.'),
-                    backgroundColor: AppColors.successGreen,
-                  ));
-                  _loadSubmissions();
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Failed to record decision. ${ErrorParser.parse(e)}'),
-                    backgroundColor: AppColors.dangerRose,
-                  ));
-                }
-              }
-            },
-            child: Text('Confirm $actionTitle'),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: action == 'invalidate'
+                    ? AppColors.dangerRose
+                    : (action == 'accept'
+                        ? AppColors.successGreen
+                        : (action == 'allow_retake'
+                            ? Colors.orange.shade800
+                            : AppColors.primaryIndigo)),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (formKey.currentState?.validate() != true) return;
+                      setDialogState(() {
+                        saving = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await CourseRepository().recordExamDecision(
+                          courseId: widget.courseId,
+                          aid: widget.assignmentId,
+                          attemptId: attemptId,
+                          action: action,
+                          reason: reasonCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(
+                                'Decision "$actionTitle" recorded successfully.'),
+                            backgroundColor: AppColors.successGreen,
+                          ));
+                          _loadSubmissions();
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogError =
+                                'Failed to record decision. ${ErrorParser.parse(e)}';
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text('Confirm $actionTitle'),
+            ),
+          ],
+        ),
       ),
     );
+    reasonCtrl.dispose();
   }
 
   Future<void> _manageExamAttemptDialog(
@@ -1838,6 +2019,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
                     value: maxAttempts.clamp(1, 5),
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Max Attempts',
                       border: OutlineInputBorder(),
@@ -1936,8 +2118,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           widget.assignmentId,
                           {
                             'title': titleCtrl.text.trim(),
-                            if (deadline != null)
-                              'deadline': deadline!.toUtc().toIso8601String(),
+                            'deadline': deadline?.toUtc().toIso8601String(),
                             'allow_late': allowLate,
                             'late_penalty_per_day':
                                 double.tryParse(penaltyCtrl.text.trim()) ?? 0.0,
@@ -1950,6 +2131,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
+                          ref.invalidate(
+                              assignmentListProvider(widget.courseId));
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Assessment updated!'),
@@ -1959,10 +2142,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           _load();
                         }
                       } catch (e) {
-                        setDialogState(() {
-                          dialogError = ErrorParser.parse(e);
-                          saving = false;
-                        });
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            dialogError = ErrorParser.parse(e);
+                            saving = false;
+                          });
+                        }
                       }
                     },
               child: saving
@@ -1983,6 +2168,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   }
 
   Future<void> _toggleAssignmentStatus(Map<String, dynamic> a) async {
+    if (_mutatingAssignment) return;
     final current = (a['status']?.toString() ?? 'published').toLowerCase();
     final target = current == 'closed' ? 'published' : 'closed';
     final confirmed = await ProfConfirmSheet.show(
@@ -1995,6 +2181,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       isDangerous: target == 'closed',
     );
     if (confirmed != true) return;
+    setState(() => _mutatingAssignment = true);
     try {
       await CourseRepository().updateAssignment(
         widget.courseId,
@@ -2002,6 +2189,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         {'status': target},
       );
       if (mounted) {
+        ref.invalidate(assignmentListProvider(widget.courseId));
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(target == 'closed'
               ? 'Submissions closed.'
@@ -2017,6 +2205,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           backgroundColor: AppColors.dangerRose,
         ));
       }
+    } finally {
+      if (mounted) setState(() => _mutatingAssignment = false);
     }
   }
 
@@ -2115,7 +2305,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             );
                           }
                         } catch (e) {
-                          setDialogState(() => saving = false);
+                          if (ctx.mounted) {
+                            setDialogState(() => saving = false);
+                          }
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               content: Text(ErrorParser.parse(e)),
@@ -2133,6 +2325,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   }
 
   Future<void> _deleteAssignment(Map<String, dynamic> a) async {
+    if (_mutatingAssignment) return;
     final confirmed = await ProfConfirmSheet.show(
       context,
       title: 'Delete Assessment?',
@@ -2142,11 +2335,14 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       isDangerous: true,
     );
     if (confirmed != true) return;
+    setState(() => _mutatingAssignment = true);
     try {
       await CourseRepository()
           .deleteAssignment(widget.courseId, widget.assignmentId);
       if (mounted) {
         ref.invalidate(assignmentListProvider(widget.courseId));
+        ref.invalidate(courseDetailProvider(widget.courseId));
+        ref.invalidate(courseListProvider);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Assessment deleted.'),
@@ -2162,15 +2358,57 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           backgroundColor: AppColors.dangerRose,
         ));
       }
+    } finally {
+      if (mounted) setState(() => _mutatingAssignment = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<Map<String, dynamic>?>>(authProvider, (prev, next) {
+      final role = _roleHere(next.valueOrNull);
+      final isStaff =
+          role == 'professor' || role == 'admin' || role == 'ta';
+      if (isStaff &&
+          !_loadedAsStaff &&
+          _assignment != null &&
+          !_loading &&
+          !_submissionsLoading) {
+        _loadSubmissions().then((_) {
+          if (mounted && (_isTimedExam || _examAttempts.isNotEmpty)) {
+            _startProctorRefresh();
+          }
+        });
+      }
+    });
+
     if (_loading)
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_error != null)
-      return Scaffold(appBar: AppBar(), body: Center(child: Text(_error!)));
+    if (_error != null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline_rounded,
+                    size: 44, color: AppColors.dangerRose),
+                const SizedBox(height: 12),
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try Again'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (_assignment == null) return const SizedBox.shrink();
 
     final a = _assignment!;
@@ -2178,9 +2416,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         _roleHere(ref.watch(authProvider).valueOrNull);
     final isProf = role == 'professor' || role == 'admin' || role == 'ta';
     final canManageAssignment = role == 'professor' || role == 'admin';
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgPage = isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB);
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final bgPage = context.t.canvas;
+    final surfaceColor = context.t.surface;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -2202,26 +2440,41 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ElevatedButton(
-                onPressed: () async {
-                  try {
-                    await CourseRepository().publishAssignment(
-                        widget.courseId, widget.assignmentId);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('Assignment published successfully!'),
-                        backgroundColor: AppColors.successGreen,
-                      ));
-                      _load();
-                    }
-                  } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('Publishing failed. ${ErrorParser.parse(e)}'),
-                        backgroundColor: AppColors.dangerRose,
-                      ));
-                    }
-                  }
-                },
+                onPressed: _mutatingAssignment
+                    ? null
+                    : () async {
+                        setState(() => _mutatingAssignment = true);
+                        try {
+                          await CourseRepository().publishAssignment(
+                              widget.courseId, widget.assignmentId);
+                          if (mounted) {
+                            ref.invalidate(
+                                assignmentListProvider(widget.courseId));
+                            ref.invalidate(
+                                courseDetailProvider(widget.courseId));
+                            ref.invalidate(courseListProvider);
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(
+                              content:
+                                  Text('Assignment published successfully!'),
+                              backgroundColor: AppColors.successGreen,
+                            ));
+                            _load();
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(
+                                  'Publishing failed. ${ErrorParser.parse(e)}'),
+                              backgroundColor: AppColors.dangerRose,
+                            ));
+                          }
+                        } finally {
+                          if (mounted) {
+                            setState(() => _mutatingAssignment = false);
+                          }
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.successGreen,
                     foregroundColor: Colors.white),
@@ -2274,10 +2527,13 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        padding: EdgeInsets.all(isMobile ? 16 : 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1440),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
             // Meta Row
             Wrap(
               spacing: 8,
@@ -2313,10 +2569,16 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                 ],
               ],
             ),
-            const SizedBox(height: 24),
-            _buildAssessmentOverviewCard(a, isStaff: isProf),
-            // Stats Row
+            const SizedBox(height: 16),
             if (isProf) ...[
+              _buildWorkbenchTabBar(a),
+              const SizedBox(height: 18),
+            ],
+            if (!isProf || _workbenchTab == 'all' || _workbenchTab == 'overview')
+              _buildAssessmentOverviewCard(a, isStaff: isProf),
+            // Stats Row
+            if (isProf &&
+                (_workbenchTab == 'all' || _workbenchTab == 'submissions')) ...[
               Builder(
                 builder: (context) {
                   final totalCount = _submissions.length;
@@ -2346,80 +2608,414 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                       ? '${avgRaw.toStringAsFixed(1)} / ${maxMarks.toStringAsFixed(0)} (${avgPct.toStringAsFixed(1)}%)'
                       : '—';
 
-                  return Wrap(
-                    spacing: 16,
-                    runSpacing: 16,
-                    children: [
-                      SizedBox(
-                          width: 200,
-                          child: ProfStatCard(
-                              value: '$totalCount', label: 'Submissions')),
-                      SizedBox(
-                          width: 200,
-                          child: ProfStatCard(
-                              value: '$pendingCount', label: 'Pending Review')),
-                      SizedBox(
-                          width: 200,
-                          child: ProfStatCard(
-                              value: '$gradedCount', label: 'Graded')),
-                      SizedBox(
-                          width: 200,
-                          child: ProfStatCard(
-                              value: avgScoreStr, label: 'Average Score')),
-                    ],
+                  return LayoutBuilder(
+                    builder: (context, kpiConstraints) {
+                      final cards = [
+                        ProfStatCard(
+                            value: '$totalCount', label: 'Submissions'),
+                        ProfStatCard(
+                            value: '$pendingCount', label: 'Pending Review'),
+                        ProfStatCard(
+                            value: '$gradedCount', label: 'Graded'),
+                        ProfStatCard(
+                            value: avgScoreStr, label: 'Average Score'),
+                      ];
+                      if (kpiConstraints.maxWidth >= 900) {
+                        return Row(
+                          children: [
+                            Expanded(child: cards[0]),
+                            const SizedBox(width: 16),
+                            Expanded(child: cards[1]),
+                            const SizedBox(width: 16),
+                            Expanded(child: cards[2]),
+                            const SizedBox(width: 16),
+                            Expanded(child: cards[3]),
+                          ],
+                        );
+                      }
+                      return Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: cards[0]),
+                              const SizedBox(width: 12),
+                              Expanded(child: cards[1]),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(child: cards[2]),
+                              const SizedBox(width: 12),
+                              Expanded(child: cards[3]),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
                   );
                 },
               ),
               const SizedBox(height: 24),
-              if (isProf && (_isTimedExam || _examAttempts.isNotEmpty)) ...[
-                _buildLiveProctorConsole(),
-                const SizedBox(height: 24),
-              ],
+            ],
+            if (isProf &&
+                (_isTimedExam || _examAttempts.isNotEmpty) &&
+                (_workbenchTab == 'all' || _workbenchTab == 'proctoring')) ...[
+              _buildLiveProctorConsole(),
+              const SizedBox(height: 24),
             ],
 
-            // Submissions & Rubric (Side by Side on desktop)
-            LayoutBuilder(
-              builder: (ctx, constraints) {
-                final studentEmail =
-                    ref.watch(authProvider).valueOrNull?['email'] ?? '';
-                final submissionWidget = isProf
-                    ? _buildSubmissionsList()
-                    : _buildStudentSubmissionView(studentEmail);
+            if (isProf && _workbenchTab == 'appeals') ...[
+              _buildInlineAppealsPanel(),
+            ] else if (isProf && _workbenchTab == 'overview') ...[
+              (a['type']?.toString().toLowerCase() == 'mcq' &&
+                      a['has_rubric'] != true)
+                  ? _buildMcqPolicySummaryCard(a)
+                  : _buildRubric(a['has_rubric'] == true),
+            ] else if (isProf && _workbenchTab == 'submissions') ...[
+              _buildSubmissionsList(),
+            ] else ...[
+              // Submissions & Rubric (Side by Side on desktop)
+              LayoutBuilder(
+                builder: (ctx, constraints) {
+                  final studentEmail =
+                      ref.watch(authProvider).valueOrNull?['email'] ?? '';
+                  final submissionWidget = isProf
+                      ? _buildSubmissionsList()
+                      : _buildStudentSubmissionView(studentEmail);
 
-                final rightSideCard =
-                    (a['type']?.toString().toLowerCase() == 'mcq' &&
-                            a['has_rubric'] != true)
-                        ? _buildMcqPolicySummaryCard(a)
-                        : _buildRubric(a['has_rubric'] == true);
+                  final rightSideCard =
+                      (a['type']?.toString().toLowerCase() == 'mcq' &&
+                              a['has_rubric'] != true)
+                          ? _buildMcqPolicySummaryCard(a)
+                          : _buildRubric(a['has_rubric'] == true);
 
-                if (constraints.maxWidth > 920) {
-                  return Row(
+                  if (constraints.maxWidth > 920) {
+                    final sideWidth =
+                        (constraints.maxWidth * 0.34).clamp(320.0, 420.0);
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 3, child: submissionWidget),
+                        const SizedBox(width: 24),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(
+                              minWidth: 320, maxWidth: 420),
+                          child: SizedBox(
+                            width: sideWidth,
+                            child: rightSideCard,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: isProf
+                        ? [
+                            submissionWidget,
+                            const SizedBox(height: 24),
+                            rightSideCard,
+                          ]
+                        : [
+                            rightSideCard,
+                            const SizedBox(height: 24),
+                            submissionWidget,
+                          ],
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+    ),
+  );
+  }
+
+  Widget _buildWorkbenchTabBar(Map<String, dynamic> a) {
+    final pendingAppeals = _assignmentAppeals
+        .where((ap) => (ap['status']?.toString().toLowerCase() ?? 'pending') == 'pending')
+        .length;
+    final hasProctor = _isTimedExam || _examAttempts.isNotEmpty;
+    final tabs = <({String id, String label, IconData icon, bool warn})>[
+      (id: 'all', label: 'All Sections', icon: Icons.view_agenda_outlined, warn: false),
+      (
+        id: 'submissions',
+        label: 'Submissions (${_submissions.length})',
+        icon: Icons.assignment_turned_in_outlined,
+        warn: false,
+      ),
+      if (hasProctor)
+        (
+          id: 'proctoring',
+          label: 'Proctoring (${_examAttempts.length})',
+          icon: Icons.shield_outlined,
+          warn: false,
+        ),
+      (
+        id: 'overview',
+        label: 'Overview & Rubric',
+        icon: Icons.menu_book_outlined,
+        warn: false,
+      ),
+      (
+        id: 'appeals',
+        label: 'Appeals (${_assignmentAppeals.length})',
+        icon: Icons.gavel_rounded,
+        warn: pendingAppeals > 0,
+      ),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: tabs.map((tab) {
+          final selected = _workbenchTab == tab.id;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              avatar: Icon(
+                tab.icon,
+                size: 15,
+                color: selected
+                    ? Colors.white
+                    : (tab.warn ? context.t.warnInk : context.t.ink2),
+              ),
+              label: Text(
+                tab.label,
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? Colors.white : context.t.ink,
+                ),
+              ),
+              selected: selected,
+              selectedColor: context.t.accent,
+              backgroundColor: context.t.surface,
+              side: BorderSide(
+                color: selected
+                    ? context.t.accent
+                    : (tab.warn ? context.t.warnBd : context.t.border),
+              ),
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _workbenchTab = tab.id),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildInlineAppealsPanel() {
+    final appealRole = _roleHere(ref.watch(authProvider).valueOrNull);
+    final canResolve = appealRole == 'professor' || appealRole == 'admin';
+
+    return ProfCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Text(
+                'Grade Appeals Workbench (${_assignmentAppeals.length})',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: context.t.ink,
+                ),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Refresh Appeals'),
+                onPressed: _loadSubmissions,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_assignmentAppeals.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_circle_outline_rounded,
+                        size: 40, color: context.t.passInk),
+                    const SizedBox(height: 8),
+                    Text(
+                      'No Grade Appeals',
+                      style: GoogleFonts.ibmPlexSans(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: context.t.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'No students have submitted disputes for this assignment.',
+                      style: GoogleFonts.ibmPlexSans(color: context.t.ink2),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _assignmentAppeals.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 12),
+              itemBuilder: (context, idx) {
+                final ap = _assignmentAppeals[idx];
+                final status = ap['status']?.toString().toLowerCase() ?? 'pending';
+                final isPending = status == 'pending';
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: context.t.canvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isPending ? context.t.warnBd : context.t.border,
+                    ),
+                  ),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 3, child: submissionWidget),
-                      const SizedBox(width: 24),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 360),
-                        child: SizedBox(
-                          width: constraints.maxWidth * 0.38,
-                          child: rightSideCard,
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircleAvatar(
+                                radius: 16,
+                                backgroundColor: context.t.accentSoft,
+                                child: Text(
+                                  AvatarHelper.initialsFor(
+                                    ap['student_name']?.toString() ?? 'S',
+                                  ),
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontWeight: FontWeight.w700,
+                                    color: context.t.accentInk,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    ap['student_name']?.toString() ?? 'Student',
+                                    style: GoogleFonts.ibmPlexSans(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                      color: context.t.ink,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Current Score: ${ap['current_score'] ?? '--'} pts',
+                                    style: GoogleFonts.ibmPlexMono(
+                                      fontSize: 11.5,
+                                      color: context.t.ink2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          ProfBadge(
+                            label: status.toUpperCase(),
+                            color: isPending
+                                ? context.t.warnInk
+                                : (status == 'accepted' || status == 'resolved'
+                                    ? context.t.passInk
+                                    : context.t.critInk),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (ap['challenged_criterion'] != null) ...[
+                        Text(
+                          'Challenged Criterion: ${ap['challenged_criterion']}',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: context.t.ink2,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                      ],
+                      Text(
+                        ap['justification']?.toString() ?? '',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13.5,
+                          color: context.t.ink,
+                          height: 1.4,
                         ),
                       ),
+                      if (ap['professor_feedback'] != null &&
+                          ap['professor_feedback'].toString().trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Resolution Note: ${ap['professor_feedback']}',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            color: context.t.ink2,
+                          ),
+                        ),
+                      ],
+                      if (isPending && canResolve) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: context.t.critInk),
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              label: const Text('Reject Appeal'),
+                              onPressed: () => _openResolveAppealDialog(
+                                ap,
+                                accept: false,
+                                onDone: (updated) {
+                                  setState(() => _assignmentAppeals[idx] = updated);
+                                },
+                              ),
+                            ),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: context.t.accent),
+                              icon: const Icon(Icons.check_rounded, size: 16),
+                              label: const Text('Adjust Grade'),
+                              onPressed: () => _openResolveAppealDialog(
+                                ap,
+                                accept: true,
+                                onDone: (updated) {
+                                  setState(() => _assignmentAppeals[idx] = updated);
+                                  _loadSubmissions();
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    rightSideCard,
-                    const SizedBox(height: 24),
-                    submissionWidget,
-                  ],
+                  ),
                 );
               },
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -2492,7 +3088,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 20,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
+                  color: context.t.ink)),
           const SizedBox(height: 16),
           rubricAsync.when(
             loading: () => ProfShimmer.lines(count: 3),
@@ -2512,8 +3108,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                       dividerColor: Colors.transparent,
                     ),
                     child: ExpansionTile(
-                      iconColor: AppColors.inkPrimary,
-                      collapsedIconColor: AppColors.inkSecondary,
+                      iconColor: context.t.ink,
+                      collapsedIconColor: context.t.ink2,
                       tilePadding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
                       title: Row(
@@ -2523,10 +3119,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.inkPrimary))),
+                                      color: context.t.ink))),
                           ProfBadge(
                               label: '${c['weight']}%',
-                              color: AppColors.inkPrimary),
+                              color: context.t.ink),
                         ],
                       ),
                       childrenPadding: const EdgeInsets.all(16),
@@ -2536,21 +3132,26 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  SizedBox(
-                                      width: 115,
-                                      child: Text(
-                                          l['level'].toString().toUpperCase(),
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: GoogleFonts.ibmPlexSans(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: AppColors.inkPrimary))),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                        minWidth: 84, maxWidth: 112),
+                                    child: Text(
+                                      l['level'].toString().toUpperCase(),
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.ibmPlexSans(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: context.t.ink),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
                                   Expanded(
                                       child: Text(l['description'] ?? '',
                                           style: GoogleFonts.ibmPlexSans(
                                               fontSize: 13,
-                                              color: AppColors.textSecondary))),
+                                              color: context.t.ink2))),
                                 ],
                               ),
                             ))),
@@ -2575,8 +3176,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       switch (_submissionFilter) {
         case 'flagged_anticheat':
           final att = _attemptForStudent(submission['student_id']);
-          return att?['is_flagged'] == true ||
-              (att?['tab_switch_count'] ?? 0) > 0;
+          final strikes = (att?['strike_count'] as num?)?.toInt() ??
+              (att?['tab_switch_count'] as num?)?.toInt() ??
+              0;
+          return att?['is_flagged'] == true || strikes > 0;
         case 'needs_review':
           return needsReview;
         case 'prompt_injection':
@@ -2592,6 +3195,13 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         default:
           return true;
       }
+    }).where((submission) {
+      final q = _submissionSearchCtrl.text.trim().toLowerCase();
+      if (q.isEmpty) return true;
+      final name = (submission['student_name'] ?? '').toString().toLowerCase();
+      final email = (submission['student_email'] ?? '').toString().toLowerCase();
+      final roll = (submission['roll_number'] ?? '').toString().toLowerCase();
+      return name.contains(q) || email.contains(q) || roll.contains(q);
     }).toList();
     return ProfCard(
       child: Column(
@@ -2611,7 +3221,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
-                          color: AppColorsLight.inkTitle)),
+                          color: context.t.ink)),
                   if (_submissionsLoading) ...[
                     const SizedBox(width: 10),
                     const SizedBox(
@@ -2674,6 +3284,70 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     ),
                     onPressed: _exportGradesCsv,
                   ),
+                  if (_submissions.isNotEmpty)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: context.t.accentInk,
+                        side: BorderSide(color: context.t.accent),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6)),
+                      ),
+                      icon: const Icon(Icons.rate_review_rounded, size: 16),
+                      label: Text(
+                        'Launch SpeedGrader',
+                        style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: () async {
+                        final firstPending = _submissions
+                            .indexWhere((s) => s['status'] != 'graded');
+                        final startIndex = firstPending >= 0 ? firstPending : 0;
+                        _proctorRefreshTimer?.cancel();
+                        await Navigator.of(context).push(MaterialPageRoute(
+                          builder: (context) => SpeedGraderScreen(
+                            submissions:
+                                List<Map<String, dynamic>>.from(_submissions),
+                            initialIndex: startIndex,
+                            assignmentId: widget.assignmentId,
+                            assignmentDescription:
+                                _assignment?['description'] as String?,
+                            maxMarks: (_assignment?['max_marks'] as num?)
+                                    ?.toDouble() ??
+                                100.0,
+                            onSave: (idx, updatedSub) {
+                              setState(() {
+                                final targetIdx = _submissions.indexWhere(
+                                    (s) => s['id'] == updatedSub['id']);
+                                final resolveIdx = targetIdx != -1
+                                    ? targetIdx
+                                    : (idx >= 0 && idx < _submissions.length
+                                        ? idx
+                                        : -1);
+                                if (resolveIdx != -1) {
+                                  final wasGraded =
+                                      _submissions[resolveIdx]['status'] ==
+                                          'graded';
+                                  _submissions[resolveIdx] = updatedSub;
+                                  if (!wasGraded &&
+                                      updatedSub['status'] == 'graded') {
+                                    _gradedCount++;
+                                    if (_pendingCount > 0) _pendingCount--;
+                                  }
+                                }
+                              });
+                            },
+                          ),
+                        ));
+                        if (!mounted) return;
+                        await _loadSubmissions();
+                        if (mounted &&
+                            (_isTimedExam || _examAttempts.isNotEmpty)) {
+                          _startProctorRefresh();
+                        }
+                      },
+                    ),
                   if (pendingCount > 0)
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -2708,8 +3382,60 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          if (filteredSubmissions.isEmpty)
+          const SizedBox(height: 12),
+          if (_submissions.isNotEmpty) ...[
+            TextField(
+              controller: _submissionSearchCtrl,
+              onChanged: (_) => setState(() {}),
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 13,
+                color: context.t.ink,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Search students by name, email, or roll...',
+                prefixIcon: const Icon(Icons.search_rounded, size: 17),
+                suffixIcon: _submissionSearchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear_rounded, size: 15),
+                        onPressed: () {
+                          _submissionSearchCtrl.clear();
+                          setState(() {});
+                        },
+                      )
+                    : null,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ] else
+            const SizedBox(height: 4),
+          if (_submissionsError != null && _submissions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _submissionsError!,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.ibmPlexSans(
+                          color: AppColors.dangerRose),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _submissionsLoading ? null : _loadSubmissions,
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (filteredSubmissions.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
@@ -2737,9 +3463,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: () async {
+                      _proctorRefreshTimer?.cancel();
                       await Navigator.of(context).push(MaterialPageRoute(
                         builder: (context) => SpeedGraderScreen(
-                          submissions: _submissions,
+                          submissions: List<Map<String, dynamic>>.from(
+                              _submissions),
                           initialIndex: originalIndex,
                           assignmentId: widget.assignmentId,
                           assignmentDescription:
@@ -2749,269 +3477,309 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   100.0,
                           onSave: (idx, updatedSub) {
                             setState(() {
-                              final wasGraded =
-                                  _submissions[idx]['status'] == 'graded';
-                              _submissions[idx] = updatedSub;
-                              if (!wasGraded &&
-                                  updatedSub['status'] == 'graded') {
-                                _gradedCount++;
-                                if (_pendingCount > 0) _pendingCount--;
+                              final targetIdx = _submissions.indexWhere(
+                                  (s) => s['id'] == updatedSub['id']);
+                              final resolveIdx = targetIdx != -1
+                                  ? targetIdx
+                                  : (idx >= 0 && idx < _submissions.length
+                                      ? idx
+                                      : -1);
+                              if (resolveIdx != -1) {
+                                final wasGraded =
+                                    _submissions[resolveIdx]['status'] ==
+                                        'graded';
+                                _submissions[resolveIdx] = updatedSub;
+                                if (!wasGraded &&
+                                    updatedSub['status'] == 'graded') {
+                                  _gradedCount++;
+                                  if (_pendingCount > 0) _pendingCount--;
+                                }
                               }
                             });
                           },
                         ),
                       ));
+                      if (!mounted) return;
                       await _loadSubmissions();
+                      if (mounted && (_isTimedExam || _examAttempts.isNotEmpty)) {
+                        _startProctorRefresh();
+                      }
                     },
-                    child: IntrinsicHeight(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: index == 0
-                                ? const BorderSide(
-                                    color: AppColors.marginRule, width: 1)
-                                : BorderSide.none,
-                            bottom: const BorderSide(
-                                color: AppColors.marginRule, width: 1),
+                    child: LayoutBuilder(
+                      builder: (cardCtx, cardConstraints) {
+                        final isCompactRow = cardConstraints.maxWidth < 720;
+                        final statusLabel = isGraded
+                            ? 'Graded'
+                            : sub['needs_review'] == true
+                                ? 'Needs Review'
+                                : 'Queued';
+                        final statusColor = isGraded
+                            ? context.t.passInk
+                            : sub['needs_review'] == true
+                                ? context.t.warnInk
+                                : context.t.ink2;
+
+                        final avatar = CircleAvatar(
+                          radius: 20,
+                          backgroundColor: context.t.surface2,
+                          child: Text(
+                            (sub['student_name'] ?? 'S')
+                                .toString()
+                                .trim()
+                                .split(' ')
+                                .map((n) => n.isNotEmpty ? n[0] : '')
+                                .take(2)
+                                .join()
+                                .toUpperCase(),
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: context.t.ink,
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        );
+
+                        final studentInfo = Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    vertical: 16, horizontal: 16),
-                                child: Row(
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 20,
-                                      backgroundColor: AppColors.surfaceHigh,
-                                      child: Text(
-                                        (sub['student_name'] ?? 'S')
-                                            .toString()
-                                            .trim()
-                                            .split(' ')
-                                            .map(
-                                                (n) => n.isNotEmpty ? n[0] : '')
-                                            .take(2)
-                                            .join()
-                                            .toUpperCase(),
-                                        style: GoogleFonts.ibmPlexSans(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.inkPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(sub['student_name'] ?? 'Student',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.ibmPlexSans(
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: AppColors.inkPrimary)),
-                                          const SizedBox(height: 2),
-                                          Text(sub['student_email'] ?? '',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.ibmPlexSans(
-                                                  fontSize: 12,
-                                                  color:
-                                                      AppColors.inkSecondary)),
-                                          if (sub['needs_review'] == true &&
-                                              !isGraded) ...[
-                                            const SizedBox(height: 5),
-                                            SubmissionTriageBadges(
-                                                submission: sub),
-                                          ],
-                                          if (_attemptForStudent(
-                                                  sub['student_id']) !=
-                                              null) ...[
-                                            const SizedBox(height: 4),
-                                            Builder(builder: (ctx) {
-                                              final att = _attemptForStudent(
-                                                  sub['student_id']);
-                                              final isFlagged =
-                                                  att?['is_flagged'] == true;
-                                              final switches =
-                                                  att?['tab_switch_count'] ?? 0;
-                                              return InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                                onTap: () =>
-                                                    _manageExamAttemptDialog(
-                                                        sub, att!),
-                                                child: Tooltip(
-                                                  message:
-                                                      'Click to audit or manage attempt',
-                                                  child: Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 2),
-                                                    decoration: BoxDecoration(
-                                                      color: isFlagged
-                                                          ? AppColorsLight
-                                                              .statusCriticalBg
-                                                          : AppColorsLight
-                                                              .statusPassBg,
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              4),
-                                                      border: Border.all(
-                                                        color: isFlagged
-                                                            ? AppColorsLight
-                                                                .statusCriticalBorder
-                                                            : AppColorsLight
-                                                                .statusPassBorder,
-                                                        width: 1,
-                                                      ),
-                                                    ),
-                                                    child: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Text(
-                                                          isFlagged
-                                                              ? 'Flagged: $switches switches'
-                                                              : 'Clean ($switches switches)',
-                                                          style: GoogleFonts
-                                                              .dmSans(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color: isFlagged
-                                                                ? AppColors
-                                                                    .dangerRose
-                                                                : AppColors
-                                                                    .successGreen,
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                            width: 4),
-                                                        Icon(
-                                                          Icons.tune_rounded,
-                                                          size: 11,
-                                                          color: isFlagged
-                                                              ? AppColors
-                                                                  .dangerRose
-                                                              : AppColors
-                                                                  .successGreen,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ),
-                                              );
-                                            }),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Container(
+                            Text(sub['student_name'] ?? 'Student',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.t.ink)),
+                            const SizedBox(height: 2),
+                            Text(sub['student_email'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12, color: context.t.ink2)),
+                            if (sub['needs_review'] == true && !isGraded) ...[
+                              const SizedBox(height: 5),
+                              SubmissionTriageBadges(submission: sub),
+                            ],
+                            if (_attemptForStudent(sub['student_id']) !=
+                                null) ...[
+                              const SizedBox(height: 4),
+                              Builder(builder: (ctx) {
+                                final att =
+                                    _attemptForStudent(sub['student_id']);
+                                final isFlagged = att?['is_flagged'] == true;
+                                final strikes =
+                                    (att?['strike_count'] as num?)?.toInt() ??
+                                        (att?['tab_switch_count'] as num?)
+                                            ?.toInt() ??
+                                        0;
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(4),
+                                  onTap: () =>
+                                      _manageExamAttemptDialog(sub, att!),
+                                  child: Tooltip(
+                                    message:
+                                        'Click to audit or manage attempt',
+                                    child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 6),
+                                          horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: AppColors.surface,
-                                        borderRadius:
-                                            BorderRadius.circular(AppRadius.r4),
+                                        color: isFlagged
+                                            ? context.t.critBg
+                                            : context.t.passBg,
+                                        borderRadius: BorderRadius.circular(4),
                                         border: Border.all(
-                                            color: AppColors.rule, width: 0.8),
+                                          color: isFlagged
+                                              ? context.t.critBd
+                                              : context.t.passBd,
+                                          width: 1,
+                                        ),
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(Icons.schedule_rounded,
-                                              size: 13,
-                                              color: AppColors.inkGhost),
-                                          const SizedBox(width: 6),
                                           Text(
-                                            _formatSubmissionDate(
-                                                sub['submitted_at']),
-                                            style: GoogleFonts.ibmPlexSans(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w500,
-                                                color: AppColors.inkSecondary),
+                                            isFlagged
+                                                ? 'Flagged: $strikes strikes'
+                                                : 'Clean ($strikes strikes)',
+                                            style: GoogleFonts.dmSans(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: isFlagged
+                                                  ? context.t.critInk
+                                                  : context.t.passInk,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.tune_rounded,
+                                            size: 11,
+                                            color: isFlagged
+                                                ? context.t.critInk
+                                                : context.t.passInk,
                                           ),
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
-                                    OutlinedButton.icon(
-                                      onPressed: () => _openGradingDialog(sub),
-                                      icon: const Icon(
-                                          Icons.rate_review_outlined,
-                                          size: 15,
-                                          color: AppColors.inkPrimary),
-                                      label: Text(
-                                        'Grade',
-                                        style: GoogleFonts.ibmPlexSans(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.inkPrimary),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        side: const BorderSide(
-                                            color: AppColors.rule, width: 0.8),
-                                        backgroundColor: AppColors.surface,
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12, vertical: 8),
-                                        minimumSize: const Size(0, 32),
-                                        shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(6)),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    IconButton(
-                                      tooltip: 'Auto-grade with AI',
-                                      icon: isAiGrading
-                                          ? const SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: AppColors.signal))
-                                          : const Icon(Icons.auto_awesome,
-                                              color: AppColors.signal,
-                                              size: 18),
-                                      onPressed: isAiGrading
-                                          ? null
-                                          : () => _aiGradeSingleSubmission(sub),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            MarginaliaStrip(
-                              statusLabel: isGraded
-                                  ? 'Graded'
-                                  : sub['needs_review'] == true
-                                      ? 'Needs Review'
-                                      : 'Queued',
-                              statusColor: isGraded
-                                  ? AppColors.successGreen
-                                  : sub['needs_review'] == true
-                                      ? AppColors.accentAmber
-                                      : AppColors.pending,
-                              score: sub['score'] != null
-                                  ? '${sub['score']}'
-                                  : '--',
-                              grader: isGraded ? (sub['grader_name']?.toString() ?? 'Graded') : null,
-                            ),
+                                  ),
+                                );
+                              }),
+                            ],
                           ],
-                        ),
-                      ),
+                        );
+
+                        final datePill = Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: context.t.surface,
+                            borderRadius: BorderRadius.circular(AppRadius.r4),
+                            border: Border.all(
+                                color: context.t.border, width: 0.8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.schedule_rounded,
+                                  size: 13, color: context.t.ink3),
+                              const SizedBox(width: 6),
+                              Text(
+                                _formatSubmissionDate(sub['submitted_at']),
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: context.t.ink2),
+                              ),
+                            ],
+                          ),
+                        );
+
+                        final gradeBtn = OutlinedButton.icon(
+                          onPressed: () => _openGradingDialog(sub),
+                          icon: Icon(Icons.rate_review_outlined,
+                              size: 15, color: context.t.ink),
+                          label: Text(
+                            'Grade',
+                            style: GoogleFonts.ibmPlexSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: context.t.ink),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side:
+                                BorderSide(color: context.t.border, width: 0.8),
+                            backgroundColor: context.t.surface,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6)),
+                          ),
+                        );
+
+                        final aiBtn = IconButton(
+                          tooltip: 'Auto-grade with AI',
+                          icon: isAiGrading
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: context.t.accent))
+                              : Icon(Icons.auto_awesome,
+                                  color: context.t.accentInk, size: 18),
+                          onPressed: isAiGrading
+                              ? null
+                              : () => _aiGradeSingleSubmission(sub),
+                        );
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              top: index == 0
+                                  ? BorderSide(
+                                      color: context.t.border, width: 1)
+                                  : BorderSide.none,
+                              bottom: BorderSide(
+                                  color: context.t.border, width: 1),
+                            ),
+                          ),
+                          child: isCompactRow
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      vertical: 14, horizontal: 12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          avatar,
+                                          const SizedBox(width: 12),
+                                          Expanded(child: studentInfo),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          ProfBadge(
+                                            label:
+                                                '$statusLabel • ${sub['score'] ?? '--'}',
+                                            color: statusColor,
+                                          ),
+                                          datePill,
+                                          gradeBtn,
+                                          aiBtn,
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 16, horizontal: 16),
+                                          child: Row(
+                                            children: [
+                                              avatar,
+                                              const SizedBox(width: 14),
+                                              Expanded(child: studentInfo),
+                                              const SizedBox(width: 12),
+                                              datePill,
+                                              const SizedBox(width: 12),
+                                              gradeBtn,
+                                              const SizedBox(width: 6),
+                                              aiBtn,
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      MarginaliaStrip(
+                                        statusLabel: statusLabel,
+                                        statusColor: statusColor,
+                                        score: sub['score'] != null
+                                            ? '${sub['score']}'
+                                            : '--',
+                                        grader: isGraded
+                                            ? (sub['grader_name']?.toString() ??
+                                                'Graded')
+                                            : null,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                        );
+                      },
                     ),
                   ),
                 );
@@ -3093,71 +3861,73 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         .toList();
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 14 : 20),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.t.surface,
         borderRadius: BorderRadius.circular(AppRadius.r8),
-        border: Border.all(color: AppColors.rule, width: 1),
+        border: Border.all(color: context.t.border, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.shield_outlined,
-                        size: 20, color: AppColors.primaryIndigo),
-                    const SizedBox(width: 10),
-                    Text(
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.shield_outlined,
+                      size: 20, color: context.t.accentInk),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
                       'Live Proctoring Console',
                       style: GoogleFonts.ibmPlexSans(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.inkPrimary,
+                        color: context.t.ink,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(width: 16),
-                Row(
-                  children: [
-                    if (canManageSettings) ...[
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                        ),
-                        icon: const Icon(Icons.tune_rounded, size: 14),
-                        label: const Text('Proctor Settings',
-                            style: TextStyle(fontSize: 12)),
-                        onPressed: _showExamSettingsDialog,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (canManageSettings)
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 6),
                       ),
-                      icon: const Icon(Icons.download_rounded, size: 14),
-                      label: const Text('Export CSV Audit',
+                      icon: const Icon(Icons.tune_rounded, size: 14),
+                      label: const Text('Proctor Settings',
                           style: TextStyle(fontSize: 12)),
-                      onPressed: _exportExamCsv,
+                      onPressed: _showExamSettingsDialog,
                     ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Refresh Proctoring Feed',
-                      onPressed: _loadSubmissions,
-                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
                     ),
-                  ],
-                ),
-              ],
-            ),
+                    icon: const Icon(Icons.download_rounded, size: 14),
+                    label: const Text('Export CSV Audit',
+                        style: TextStyle(fontSize: 12)),
+                    onPressed: _exportExamCsv,
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh Proctoring Feed',
+                    onPressed: _loadSubmissions,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           // Summary Metrics Strip
@@ -3369,167 +4139,174 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                   statusIcon = Icons.wifi_off_rounded;
                 }
 
-                return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: isFlagged
-                        ? (isOfflineOnly
-                            ? Colors.orange.shade50
-                            : AppColorsLight.statusCriticalBg)
-                        : AppColors.canvas,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
                       color: isFlagged
                           ? (isOfflineOnly
-                              ? Colors.orange.shade300
-                              : AppColorsLight.statusCriticalBorder)
-                          : AppColors.rule,
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isFlagged
-                            ? (isOfflineOnly
-                                ? Icons.wifi_off_rounded
-                                : Icons.warning_amber_rounded)
-                            : statusIcon,
-                        size: 16,
+                              ? context.t.warnBg
+                              : context.t.critBg)
+                          : context.t.canvas,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
                         color: isFlagged
                             ? (isOfflineOnly
-                                ? Colors.orange.shade800
-                                : AppColors.dangerRose)
-                            : statusColor,
+                                ? context.t.warnBd
+                                : context.t.critBd)
+                            : context.t.border,
+                        width: 1,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '$sName (#$attemptNumber)',
-                        style: GoogleFonts.ibmPlexSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isFlagged
-                              ? (isOfflineOnly
-                                  ? Colors.orange.shade900
-                                  : AppColors.dangerRose)
-                              : AppColors.inkPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isFlagged
-                              ? (isOfflineOnly
-                                  ? Colors.orange.withOpacity(0.12)
-                                  : AppColors.dangerRose.withOpacity(0.12))
-                              : statusColor.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '$statusBadgeText • $activeStrikes strikes${baseline > 0 ? ' (+$baseline base)' : ''}',
-                          style: GoogleFonts.ibmPlexSans(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: isFlagged
-                                ? (isOfflineOnly
-                                    ? Colors.orange.shade900
-                                    : AppColors.dangerRose)
-                                : statusColor,
-                          ),
-                        ),
-                      ),
-                      if (biometric != null && biometric.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: biometric == 'passed'
-                                ? AppColors.successGreen.withOpacity(0.1)
-                                : Colors.grey.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'BIO: ${biometric.toUpperCase()}',
-                            style: GoogleFonts.ibmPlexSans(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: biometric == 'passed'
-                                  ? AppColors.successGreen
-                                  : AppColors.inkSecondary,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isFlagged
+                                  ? (isOfflineOnly
+                                      ? Icons.wifi_off_rounded
+                                      : Icons.warning_amber_rounded)
+                                  : statusIcon,
+                              size: 16,
+                              color: isFlagged
+                                  ? (isOfflineOnly
+                                      ? context.t.warnInk
+                                      : context.t.critInk)
+                                  : statusColor,
                             ),
-                          ),
-                        ),
-                      ],
-                      if (decision != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryIndigo.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                                color:
-                                    AppColors.primaryIndigo.withOpacity(0.3)),
-                          ),
-                          child: Text(
-                            decision.toUpperCase(),
-                            style: GoogleFonts.ibmPlexSans(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primaryIndigo,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 10),
-                      InkWell(
-                        onTap: () {
-                          final matchedSub = _submissions.firstWhere(
-                            (s) => s['student_id'] == att['student_id'],
-                            orElse: () => {
-                              'id': 0,
-                              'student_id': att['student_id'],
-                              'student_name': sName,
-                              'student_email': att['student_email'] ?? '',
-                              'status': status,
-                            },
-                          );
-                          _manageExamAttemptDialog(matchedSub, att);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(4),
-                            border:
-                                Border.all(color: AppColors.rule, width: 0.8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.history_rounded,
-                                  size: 12, color: AppColors.inkPrimary),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Audit & Decision',
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                '$sName (#$attemptNumber)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 11,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.inkPrimary,
+                                  color: isFlagged
+                                      ? (isOfflineOnly
+                                          ? context.t.warnInk
+                                          : context.t.critInk)
+                                      : context.t.ink,
                                 ),
                               ),
-                            ],
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: isFlagged
+                                ? (isOfflineOnly
+                                    ? context.t.warnBg
+                                    : context.t.critBg)
+                                : statusColor.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            '$statusBadgeText • $activeStrikes strikes${baseline > 0 ? ' (+$baseline base)' : ''}',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isFlagged
+                                  ? (isOfflineOnly
+                                      ? context.t.warnInk
+                                      : context.t.critInk)
+                                  : statusColor,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        if (biometric != null && biometric.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: biometric == 'passed'
+                                  ? context.t.passBg
+                                  : context.t.surface2,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'BIO: ${biometric.toUpperCase()}',
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: biometric == 'passed'
+                                    ? context.t.passInk
+                                    : context.t.ink2,
+                              ),
+                            ),
+                          ),
+                        if (decision != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: context.t.accentSoft,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                  color: context.t.accent.withOpacity(0.3)),
+                            ),
+                            child: Text(
+                              decision.toUpperCase(),
+                              style: GoogleFonts.ibmPlexSans(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: context.t.accentInk,
+                              ),
+                            ),
+                          ),
+                        InkWell(
+                          onTap: () {
+                            final matchedSub = _submissions.firstWhere(
+                              (s) => s['student_id'] == att['student_id'],
+                              orElse: () => {
+                                'id': 0,
+                                'student_id': att['student_id'],
+                                'student_name': sName,
+                                'student_email': att['student_email'] ?? '',
+                                'status': status,
+                              },
+                            );
+                            _manageExamAttemptDialog(matchedSub, att);
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: context.t.surface,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                  color: context.t.border, width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.history_rounded,
+                                    size: 12, color: context.t.ink),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Audit & Decision',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.t.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               }).toList(),
@@ -3628,14 +4405,16 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final descRaw = a['description']?.toString();
     final instructions = parseExamInstructions(descRaw);
     final structuredQuestions = parseStructuredExamQuestions(descRaw);
+    final codingQuestions = parseCodingQuestions(descRaw);
     final mcqQuestions = parseMcqDescription(descRaw);
     final isRawPlaintext = descRaw != null &&
         descRaw.trim().isNotEmpty &&
         !descRaw.trim().startsWith('{') &&
         !descRaw.trim().startsWith('[') &&
         mcqQuestions.isEmpty;
-    final hasAnyQuestions =
-        structuredQuestions.isNotEmpty || mcqQuestions.isNotEmpty;
+    final hasAnyQuestions = structuredQuestions.isNotEmpty ||
+        codingQuestions.isNotEmpty ||
+        mcqQuestions.isNotEmpty;
 
     if (instructions.isEmpty && !hasAnyQuestions && !isRawPlaintext) {
       return const SizedBox.shrink();
@@ -3854,6 +4633,104 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               }),
             ],
           ],
+          if (codingQuestions.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(color: AppColors.border, height: 1),
+            const SizedBox(height: 14),
+            Text(
+              'Coding Questions (${codingQuestions.length}):',
+              style: GoogleFonts.ibmPlexSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (var ci = 0; ci < codingQuestions.length; ci++) ...[
+              Builder(builder: (context) {
+                final cq = codingQuestions[ci];
+                final qNum = (cq['question_index'] as int? ?? ci) + 1;
+                final qMarks = (cq['marks'] as num?)?.toDouble();
+                final langs = (cq['allowed_languages'] as List<dynamic>? ?? [])
+                    .map((l) => l.toString().toUpperCase())
+                    .join(', ');
+                final profile =
+                    cq['execution_profile']?.toString() ?? 'standard';
+                final rawCases = cq['test_cases'] as List<dynamic>? ?? [];
+                final hiddenCount = rawCases
+                    .whereType<Map>()
+                    .where((t) => t['is_hidden'] == true || t['hidden'] == true)
+                    .length;
+                final sampleCount = rawCases.length - hiddenCount;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgPage,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Question $qNum (Coding)',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (qMarks != null)
+                              ProfBadge(
+                                label: '${qMarks.toStringAsFixed(1)} pts',
+                                color: AppColors.primaryIndigo,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          (cq['question'] ?? cq['text'] ?? '').toString(),
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                            height: 1.4,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (langs.isNotEmpty)
+                              ProfBadge(
+                                label: 'Languages: $langs',
+                                color: AppColors.inkSecondary,
+                              ),
+                            ProfBadge(
+                              label: 'Runtime: $profile',
+                              color: AppColors.inkSecondary,
+                            ),
+                            ProfBadge(
+                              label:
+                                  'Tests: $sampleCount sample, $hiddenCount hidden',
+                              color: AppColors.primaryIndigo,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ],
           if (mcqQuestions.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Divider(color: AppColors.border, height: 1),
@@ -3900,22 +4777,24 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           padding: const EdgeInsets.only(left: 12, bottom: 3),
                           child: Row(
                             children: [
-                              Text(
-                                '$letter) ${oe.value}',
-                                style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 12.5,
-                                  fontWeight: isCorrect
-                                      ? FontWeight.w700
-                                      : FontWeight.w400,
-                                  color: isCorrect
-                                      ? AppColors.successGreen
-                                      : AppColors.textSecondary,
+                              Flexible(
+                                child: Text(
+                                  '$letter) ${oe.value}',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12.5,
+                                    fontWeight: isCorrect
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: isCorrect
+                                        ? context.t.passInk
+                                        : context.t.ink2,
+                                  ),
                                 ),
                               ),
                               if (isCorrect) ...[
                                 const SizedBox(width: 6),
-                                const Icon(Icons.check_circle_rounded,
-                                    size: 14, color: AppColors.successGreen),
+                                Icon(Icons.check_circle_rounded,
+                                    size: 14, color: context.t.passInk),
                               ],
                             ],
                           ),
@@ -5899,12 +6778,12 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     );
   }
 
-  void _openSubmitAppealDialog(Map<String, dynamic> sub) {
+  Future<void> _openSubmitAppealDialog(Map<String, dynamic> sub) async {
     final criterionCtrl = TextEditingController();
     final justCtrl = TextEditingController();
     bool isSubmitting = false;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
@@ -5992,8 +6871,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                   : null,
                           justification: reason,
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
                         if (!mounted) return;
-                        Navigator.pop(ctx);
                         setState(() => _studentAppeal = res);
                         ScaffoldMessenger.of(context)
                             .showSnackBar(const SnackBar(
@@ -6002,12 +6881,16 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           backgroundColor: Color(0xFF2648C8),
                         ));
                       } catch (e) {
-                        setDlgState(() => isSubmitting = false);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(
-                              'Submission failed: ${ErrorParser.parse(e)}'),
-                          backgroundColor: Colors.red,
-                        ));
+                        if (ctx.mounted) {
+                          setDlgState(() => isSubmitting = false);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(
+                                'Submission failed: ${ErrorParser.parse(e)}'),
+                            backgroundColor: Colors.red,
+                          ));
+                        }
                       }
                     },
             ),
@@ -6015,6 +6898,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         ),
       ),
     );
+    criterionCtrl.dispose();
+    justCtrl.dispose();
   }
 
   void _openAppealsManagementDialog() async {
@@ -6031,14 +6916,20 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         builder: (ctx, setModalState) => AlertDialog(
           title: Row(
             children: [
-              const Icon(Icons.gavel_rounded, color: AppColors.primaryIndigo),
+              Icon(Icons.gavel_rounded, color: context.t.accentInk),
               const SizedBox(width: 10),
-              Text('Grade Appeals Management (${_assignmentAppeals.length})',
-                  style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
+              Expanded(
+                child: Text(
+                    'Grade Appeals Management (${_assignmentAppeals.length})',
+                    style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720, maxHeight: 520),
+            constraints: BoxConstraints(
+              maxWidth: (MediaQuery.sizeOf(ctx).width - 48).clamp(260.0, 720.0),
+              maxHeight: (MediaQuery.sizeOf(ctx).height * 0.72).clamp(260.0, 520.0),
+            ),
             child: _assignmentAppeals.isEmpty
                 ? Center(
                     child: Padding(
@@ -6094,9 +6985,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                       backgroundColor: AppColors.primaryIndigo
                                           .withOpacity(0.1),
                                       child: Text(
-                                        (a['student_name']?.toString() ?? 'S')
-                                            .substring(0, 1)
-                                            .toUpperCase(),
+                                        AvatarHelper.initialsFor(
+                                          a['student_name']?.toString() ?? 'S',
+                                        ),
                                         style: GoogleFonts.ibmPlexSans(
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.primaryIndigo),
@@ -6178,16 +7069,20 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                       color: AppColors.inkSecondary)),
                             ],
                             if (isPending &&
-                                (_roleHere(ref.read(authProvider).valueOrNull) !=
-                                    'ta')) ...[
+                                () {
+                                  final appealRole = _roleHere(ref.read(authProvider).valueOrNull);
+                                  return appealRole == 'professor' ||
+                                      appealRole == 'admin';
+                                }()) ...[
                               const SizedBox(height: 14),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: [
                                   TextButton.icon(
                                     style: TextButton.styleFrom(
-                                        foregroundColor:
-                                            const Color(0xFFEF4444)),
+                                        foregroundColor: context.t.critInk),
                                     icon: const Icon(Icons.close_rounded,
                                         size: 16),
                                     label: const Text('Reject Appeal'),
@@ -6197,11 +7092,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           _assignmentAppeals[idx] = updated);
                                     }),
                                   ),
-                                  const SizedBox(width: 8),
                                   FilledButton.icon(
                                     style: FilledButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFF2648C8)),
+                                        backgroundColor: context.t.accent),
                                     icon: const Icon(Icons.check_rounded,
                                         size: 16),
                                     label: const Text('Adjust Grade'),
@@ -6232,16 +7125,17 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     );
   }
 
-  void _openResolveAppealDialog(Map<String, dynamic> appeal,
-      {required bool accept, required Function(Map<String, dynamic>) onDone}) {
+  Future<void> _openResolveAppealDialog(Map<String, dynamic> appeal,
+      {required bool accept, required Function(Map<String, dynamic>) onDone}) async {
     final scoreCtrl =
         TextEditingController(text: appeal['current_score']?.toString() ?? '');
     final notesCtrl = TextEditingController();
     final maxMarks = (_assignment?['max_marks'] as num?)?.toDouble() ?? 100.0;
     bool isSaving = false;
     String? scoreError;
+    String? notesError;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
@@ -6274,6 +7168,11 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                 TextField(
                   controller: notesCtrl,
                   maxLines: 3,
+                  onChanged: (_) {
+                    if (notesError != null) {
+                      setDlgState(() => notesError = null);
+                    }
+                  },
                   decoration: InputDecoration(
                     labelText: accept
                         ? 'Instructor Resolution Notes'
@@ -6281,6 +7180,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     hintText: accept
                         ? 'e.g. Verified code memoization, awarded extra points.'
                         : 'e.g. Solution does not address boundary conditions.',
+                    errorText: notesError,
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -6289,7 +7189,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: isSaving ? null : () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
             FilledButton(
@@ -6307,6 +7207,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                           setDlgState(() => scoreError = validationError);
                           return;
                         }
+                      } else if (notesCtrl.text.trim().isEmpty) {
+                        setDlgState(() => notesError =
+                            'Please provide a reason for rejecting this appeal.');
+                        return;
                       }
                       setDlgState(() => isSaving = true);
                       try {
@@ -6321,8 +7225,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               ? notesCtrl.text.trim()
                               : null,
                         );
+                        if (ctx.mounted) Navigator.pop(ctx);
                         if (!mounted) return;
-                        Navigator.pop(ctx);
                         final updated = Map<String, dynamic>.from(appeal);
                         updated['status'] = res['status'];
                         updated['adjusted_score'] = res['adjusted_score'];
@@ -6337,12 +7241,16 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               : const Color(0xFFEF4444),
                         ));
                       } catch (e) {
-                        setDlgState(() => isSaving = false);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content:
-                              Text('Action failed: ${ErrorParser.parse(e)}'),
-                          backgroundColor: Colors.red,
-                        ));
+                        if (ctx.mounted) {
+                          setDlgState(() => isSaving = false);
+                        }
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content:
+                                Text('Action failed: ${ErrorParser.parse(e)}'),
+                            backgroundColor: Colors.red,
+                          ));
+                        }
                       }
                     },
               child: Text(accept ? 'Confirm New Grade' : 'Confirm Rejection'),
@@ -6351,6 +7259,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
         ),
       ),
     );
+    scoreCtrl.dispose();
+    notesCtrl.dispose();
   }
 }
 
@@ -6560,10 +7470,68 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
   double? _aiSuggestedScore;
   bool _isAiAccepted = false;
   String _manualScoreBeforeAi = '';
+  String _feedbackBeforeAi = '';
   String _initialScore = '';
   String _initialFeedback = '';
   String? _scoreError;
   bool _savingCurrent = false;
+  String _queueFilter = 'all'; // 'all', 'ungraded', 'needs_review'
+  String _mobilePaneMode = 'both'; // 'both', 'work', 'grade'
+
+  List<int> get _filteredIndices {
+    final indices = <int>[];
+    for (int i = 0; i < widget.submissions.length; i++) {
+      final s = widget.submissions[i];
+      if (_queueFilter == 'ungraded' && s['status'] == 'graded') continue;
+      if (_queueFilter == 'needs_review' && s['needs_review'] != true) continue;
+      indices.add(i);
+    }
+    return indices;
+  }
+
+  Future<void> _navigateToIndex(int targetIndex) async {
+    if (targetIndex < 0 || targetIndex >= widget.submissions.length) return;
+    final canProceed = await _checkUnsavedAndProceed();
+    if (canProceed && mounted) {
+      setState(() {
+        _currentIndex = targetIndex;
+        _loadSubmission();
+      });
+    }
+  }
+
+  Future<void> _saveAndAdvance() async {
+    if (_savingCurrent) return;
+    final saved = await _onSaveCurrent();
+    if (!saved || !mounted) return;
+    final indices = _filteredIndices;
+    final pos = indices.indexOf(_currentIndex);
+    if (pos >= 0 && pos + 1 < indices.length) {
+      setState(() {
+        _currentIndex = indices[pos + 1];
+        _loadSubmission();
+      });
+    } else if (_queueFilter != 'all' && indices.isNotEmpty) {
+      setState(() {
+        _currentIndex = indices.first;
+        _loadSubmission();
+      });
+    }
+  }
+
+  Future<void> _setQueueFilter(String nextFilter) async {
+    if (nextFilter == _queueFilter) return;
+    final canProceed = await _checkUnsavedAndProceed();
+    if (!canProceed || !mounted) return;
+    setState(() {
+      _queueFilter = nextFilter;
+      final nextIndices = _filteredIndices;
+      if (nextIndices.isNotEmpty && !nextIndices.contains(_currentIndex)) {
+        _currentIndex = nextIndices.first;
+        _loadSubmission();
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -6585,6 +7553,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
     _feedbackCtrl.text = sub['feedback'] ?? '';
     _initialScore = _scoreCtrl.text;
     _initialFeedback = _feedbackCtrl.text;
+    _feedbackBeforeAi = _feedbackCtrl.text;
     _scoreError = null;
     _selectedLevels.clear();
     _aiSuggestedScore = null;
@@ -6657,7 +7626,6 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
         updated['triage_reasons'] = [];
         if (saved['graded_at'] != null) {
           updated['graded_at'] = saved['graded_at'];
-          sub['graded_at'] = saved['graded_at'];
         }
         widget.onSave(_currentIndex, updated);
       } else {
@@ -6692,29 +7660,8 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
   }
 
   Future<void> _downloadSubmissionFile(
-      int submissionId, String filename) async {
-    try {
-      final token = await DioClient.getAccessToken();
-      final url = Uri.parse(
-          '${ApiConstants.baseUrl}/submissions/$submissionId/file?token=$token');
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Could not trigger download for $filename'),
-            backgroundColor: AppColors.dangerRose,
-          ));
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Download failed: ${ErrorParser.parse(e)}'),
-          backgroundColor: AppColors.dangerRose,
-        ));
-      }
-    }
+      int submissionId, String filename) {
+    return _downloadSubmissionFileWithFeedback(context, submissionId, filename);
   }
 
   bool _aiGrading = false;
@@ -6732,6 +7679,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
       setState(() {
         _aiSuggestedScore = score;
         _isAiAccepted = false;
+        _feedbackBeforeAi = _feedbackCtrl.text;
         if (feedback != null && feedback.isNotEmpty) {
           _feedbackCtrl.text = feedback;
         }
@@ -6842,6 +7790,20 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
   Widget build(BuildContext context) {
     final sub = widget.submissions[_currentIndex];
     final rubricAsync = ref.watch(rubricProvider(widget.assignmentId));
+    final indices = _filteredIndices;
+    final activePos = indices.indexOf(_currentIndex);
+    final prevIdx = activePos > 0 ? indices[activePos - 1] : null;
+    final nextIdx = (activePos >= 0 && activePos + 1 < indices.length)
+        ? indices[activePos + 1]
+        : null;
+    final totalCount = widget.submissions.length;
+    final gradedCount =
+        widget.submissions.where((s) => s['status'] == 'graded').length;
+    final ungradedCount =
+        widget.submissions.where((s) => s['status'] != 'graded').length;
+    final needsReviewCount =
+        widget.submissions.where((s) => s['needs_review'] == true).length;
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
 
     return PopScope(
       canPop: false,
@@ -6853,11 +7815,26 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.canvas,
+        backgroundColor: context.t.canvas,
         appBar: AppBar(
           title: Text('SpeedGrader',
               style:
                   GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w500, fontSize: 16)),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Center(
+                child: Text(
+                  'Graded $gradedCount / $totalCount',
+                  style: GoogleFonts.ibmPlexMono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: context.t.accentInk,
+                  ),
+                ),
+              ),
+            ),
+          ],
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: () async {
@@ -6868,82 +7845,174 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
             },
           ),
         ),
-      body: Column(
-        children: [
-          // Carousel Nav Header
-          Container(
-            decoration: const BoxDecoration(
-              color: AppColors.bgSurface,
-              border: Border(bottom: BorderSide(color: AppColors.border)),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                  onPressed: _currentIndex > 0
-                      ? () async {
-                          final canProceed = await _checkUnsavedAndProceed();
-                          if (canProceed && mounted) {
-                            setState(() {
-                              _currentIndex--;
-                              _loadSubmission();
-                            });
-                          }
-                        }
-                      : null,
+      body: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.enter, control: true):
+              _saveAndAdvance,
+          const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+              _saveAndAdvance,
+          const SingleActivator(LogicalKeyboardKey.arrowRight, alt: true):
+              () {
+            if (nextIdx != null) _navigateToIndex(nextIdx);
+          },
+          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () {
+            if (prevIdx != null) _navigateToIndex(prevIdx);
+          },
+        },
+        child: Focus(
+          autofocus: false,
+          child: Column(
+            children: [
+              // Carousel Nav Header & Queue Progress
+              Container(
+                decoration: BoxDecoration(
+                  color: context.t.surface,
+                  border: Border(bottom: BorderSide(color: context.t.border)),
                 ),
-                Expanded(
-                  child: Column(
+                padding:
+                    const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous submission (Alt+Left)',
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                          onPressed: prevIdx != null
+                              ? () => _navigateToIndex(prevIdx)
+                              : null,
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                '${sub['roll_number'] ?? 'Student #${sub['student_id'] ?? (_currentIndex + 1)}'} • ${sub['student_name']}',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.t.ink,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                sub['student_email'] ?? '',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 12,
+                                  color: context.t.ink2,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Next submission (Alt+Right)',
+                          icon: const Icon(Icons.arrow_forward_ios_rounded),
+                          onPressed: nextIdx != null
+                              ? () => _navigateToIndex(nextIdx)
+                              : null,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LinearProgressIndicator(
+                      value: totalCount > 0 ? gradedCount / totalCount : 0.0,
+                      minHeight: 4,
+                      borderRadius: BorderRadius.circular(4),
+                      backgroundColor: context.t.surface2,
+                      color: context.t.accent,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              label: Text('All ($totalCount)',
+                                  style: const TextStyle(fontSize: 11.5)),
+                              selected: _queueFilter == 'all',
+                              onSelected: (_) => _setQueueFilter('all'),
+                            ),
+                            ChoiceChip(
+                              label: Text('Ungraded ($ungradedCount)',
+                                  style: const TextStyle(fontSize: 11.5)),
+                              selected: _queueFilter == 'ungraded',
+                              onSelected: (_) => _setQueueFilter('ungraded'),
+                            ),
+                            ChoiceChip(
+                              label: Text('Needs Review ($needsReviewCount)',
+                                  style: const TextStyle(fontSize: 11.5)),
+                              selected: _queueFilter == 'needs_review',
+                              onSelected: (_) =>
+                                  _setQueueFilter('needs_review'),
+                            ),
+                          ],
+                        ),
+                        if (isWide)
+                          Text(
+                            'Ctrl+Enter save & next • Alt+←/→ navigate',
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 10.5,
+                              color: context.t.ink3,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (!isWide)
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: context.t.canvas,
+                    border:
+                        Border(bottom: BorderSide(color: context.t.border)),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
                     children: [
-                      Text(
-                        '${sub['roll_number'] ?? 'Student #${sub['student_id'] ?? (_currentIndex + 1)}'} • ${sub['student_name']}',
-                        style: GoogleFonts.ibmPlexSans(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.inkPrimary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                      ChoiceChip(
+                        label: const Text('Both'),
+                        selected: _mobilePaneMode == 'both',
+                        onSelected: (_) =>
+                            setState(() => _mobilePaneMode = 'both'),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        sub['student_email'] ?? '',
-                        style: GoogleFonts.ibmPlexSans(
-                          fontSize: 12,
-                          color: AppColors.inkSecondary,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+                      ChoiceChip(
+                        label: const Text('Work'),
+                        selected: _mobilePaneMode == 'work',
+                        onSelected: (_) =>
+                            setState(() => _mobilePaneMode = 'work'),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Grade'),
+                        selected: _mobilePaneMode == 'grade',
+                        onSelected: (_) =>
+                            setState(() => _mobilePaneMode = 'grade'),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.arrow_forward_ios_rounded),
-                  onPressed: _currentIndex < widget.submissions.length - 1
-                      ? () async {
-                          final canProceed = await _checkUnsavedAndProceed();
-                          if (canProceed && mounted) {
-                            setState(() {
-                              _currentIndex++;
-                              _loadSubmission();
-                            });
-                          }
-                        }
-                      : null,
-                ),
-              ],
-            ),
-          ),
 
           // Split Pane Body
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final useVertical = constraints.maxWidth < 900;
+                final panePad = EdgeInsets.all(useVertical ? 16 : 24);
 
-                final leftPane = SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+                final leftContent = Padding(
+                  padding: panePad,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -6952,21 +8021,21 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
-                              color: AppColorsLight.inkTitle)),
+                              color: context.t.ink)),
                       const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColorsLight.surface,
+                          color: context.t.surface,
                           borderRadius: BorderRadius.circular(AppRadius.r8),
-                          border: Border.all(color: AppColorsLight.rule),
+                          border: Border.all(color: context.t.border),
                         ),
                         child: sub['submission_type'] == 'file'
                             ? Column(
                                 children: [
-                                  const Icon(Icons.insert_drive_file,
-                                      size: 56, color: Color(0xFF2648C8)),
+                                  Icon(Icons.insert_drive_file,
+                                      size: 56, color: context.t.accentInk),
                                   const SizedBox(height: 12),
                                   Text(
                                       sub['file_name'] ??
@@ -6976,7 +8045,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                       style: GoogleFonts.ibmPlexSans(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w600,
-                                          color: AppColorsLight.inkPrimary)),
+                                          color: context.t.ink)),
                                   const SizedBox(height: 16),
                                   ElevatedButton.icon(
                                     onPressed: () => _downloadSubmissionFile(
@@ -6989,8 +8058,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                     label:
                                         const Text('Download Submission File'),
                                     style: ElevatedButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFF2648C8)),
+                                        backgroundColor: context.t.accent),
                                   ),
                                 ],
                               )
@@ -7008,8 +8076,8 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                   ),
                 );
 
-                final rightPane = SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
+                final rightContent = Padding(
+                  padding: panePad,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -7018,7 +8086,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.2,
-                              color: AppColorsLight.inkTitle)),
+                              color: context.t.ink)),
                       const SizedBox(height: 16),
 
                       // Clickable Rubric Evaluator
@@ -7033,7 +8101,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                   style: GoogleFonts.ibmPlexSans(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.textPrimary)),
+                                      color: context.t.ink)),
                               const SizedBox(height: 10),
                               ...criteria.map((c) {
                                 final critName = c['name'] as String;
@@ -7072,8 +8140,15 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                               selected: isSelected,
                                               onSelected: (selected) {
                                                 setState(() {
-                                                  _selectedLevels[critName] =
-                                                      levelName;
+                                                  if (selected) {
+                                                    _selectedLevels[critName] =
+                                                        levelName;
+                                                  } else {
+                                                    _selectedLevels
+                                                        .remove(critName);
+                                                  }
+                                                  _scoreError = null;
+                                                  _isAiAccepted = false;
 
                                                   // Auto calculate total score based on rubric clicks
                                                   double calculatedTotal = 0;
@@ -7087,20 +8162,20 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                                         (matchCrit['weight']
                                                                 as num)
                                                             .toDouble();
-                                                    final norm =
-                                                        val.toLowerCase().trim();
-                                                    double factor = 1.0;
-                                                    if (norm == 'satisfactory' ||
-                                                        norm == 'good') {
-                                                      factor = 0.75;
-                                                    } else if (norm ==
-                                                        'developing') {
-                                                      factor = 0.50;
-                                                    } else if (norm ==
-                                                            'insufficient' ||
-                                                        norm == 'poor') {
-                                                      factor = 0.25;
-                                                    }
+                                                    final critLevels =
+                                                        matchCrit['levels']
+                                                            as List<dynamic>;
+                                                    final levelIdx = critLevels
+                                                        .indexWhere((lv) =>
+                                                            lv['level'] == val);
+                                                    final factor =
+                                                        rubricLevelFactor(
+                                                      val,
+                                                      levelIdx >= 0
+                                                          ? levelIdx
+                                                          : 0,
+                                                      critLevels.length,
+                                                    );
                                                     calculatedTotal +=
                                                         matchWeight * factor;
                                                   });
@@ -7191,6 +8266,8 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                                 setState(() {
                                   _isAiAccepted = false;
                                   _scoreCtrl.text = _manualScoreBeforeAi;
+                                  _feedbackCtrl.text = _feedbackBeforeAi;
+                                  _scoreError = null;
                                 });
                               },
                               child: Container(
@@ -7307,7 +8384,7 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.6,
-                          color: AppColors.inkSecondary,
+                          color: context.t.ink2,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -7315,21 +8392,21 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                         controller: _feedbackCtrl,
                         maxLines: 4,
                         style: GoogleFonts.ibmPlexSans(
-                            fontSize: 14, color: AppColors.inkPrimary),
+                            fontSize: 14, color: context.t.ink),
                         decoration: InputDecoration(
                           hintText:
                               'Enter qualitative rubric feedback and diagnostics...',
                           hintStyle:
-                              GoogleFonts.ibmPlexSans(color: AppColors.inkGhost),
+                              GoogleFonts.ibmPlexSans(color: context.t.ink3),
                           filled: true,
-                          fillColor: AppColors.surfaceMid,
+                          fillColor: context.t.surface2,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(AppRadius.r4),
-                            borderSide: const BorderSide(color: AppColors.rule),
+                            borderSide: BorderSide(color: context.t.border),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(AppRadius.r4),
-                            borderSide: const BorderSide(color: AppColors.rule),
+                            borderSide: BorderSide(color: context.t.border),
                           ),
                         ),
                       ),
@@ -7356,25 +8433,43 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                 );
 
                 if (useVertical) {
-                  return ListView(
-                    children: [
-                      leftPane,
-                      rightPane,
-                    ],
+                  return SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_mobilePaneMode != 'grade') leftContent,
+                        if (_mobilePaneMode == 'both')
+                          Divider(height: 1, color: context.t.border),
+                        if (_mobilePaneMode != 'work') rightContent,
+                      ],
+                    ),
                   );
                 }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 3, child: leftPane),
-                    const VerticalDivider(width: 1),
-                    Expanded(flex: 2, child: rightPane),
-                  ],
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1440),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: SingleChildScrollView(child: leftContent),
+                        ),
+                        VerticalDivider(width: 1, color: context.t.border),
+                        Expanded(
+                          flex: 2,
+                          child: SingleChildScrollView(child: rightContent),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
           ),
         ],
+      ),
+        ),
       ),
       ),
     );

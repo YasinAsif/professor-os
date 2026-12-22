@@ -16,6 +16,12 @@ import '../../../shared/widgets/code_workbench_widget.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 
+String partLabelForIndex(int index) {
+  if (index < 0) return 'a';
+  if (index < 26) return String.fromCharCode(97 + index);
+  return 'p${index + 1}';
+}
+
 class AssignmentCreationWizard extends ConsumerStatefulWidget {
   final int courseId;
   const AssignmentCreationWizard({super.key, required this.courseId});
@@ -50,6 +56,8 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
   bool _allowLate = false;
   double _latePenalty = 10;
   double _maxPenaltyCap = 50;
+  String _latePenaltyText = '10.0';
+  String _maxPenaltyCapText = '50.0';
   int _maxAttempts = 1;
   bool _randomizeQuestions = false;
   bool _showResultsAfter = true;
@@ -58,6 +66,9 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
   List<int>? _selectedFileBytes;
   bool _attachmentUploaded = false;
   int? _createdAssignmentId;
+  bool _didAutoSelectInitialClo = false;
+  bool _creatingDefaultClo = false;
+  bool _allowPop = false;
   final Set<int> _selectedCloIds = {};
   final Set<int> _selectedTaIds = {};
 
@@ -73,6 +84,15 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     _RubricRow(name: 'Structure & Quality', weight: 30),
     _RubricRow(name: 'Documentation', weight: 30),
   ];
+
+  // Wave 3 Studio Stepper & Focus Keys
+  final _keyFormat = GlobalKey();
+  final _keySpecs = GlobalKey();
+  final _keyQuestions = GlobalKey();
+  final _keyRubric = GlobalKey();
+  final _keyTa = GlobalKey();
+  bool _stepByStepMode = false;
+  int _activeStepIdx = 0;
 
   @override
   void initState() {
@@ -249,64 +269,153 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     return true;
   }
 
-  Future<void> _showCreateCloDialog() async {
-    final codeCtrl = TextEditingController(text: 'CLO-');
-    final descCtrl = TextEditingController();
-    await showDialog(
+  bool get _hasDirtyForm =>
+      _titleCtrl.text.trim().isNotEmpty ||
+      _descCtrl.text.trim().isNotEmpty ||
+      _selectedFileBytes != null ||
+      _hasUnsavedQuestionContent();
+
+  Future<bool> _confirmDiscardAssessment() async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Add Course Learning Outcome',
-            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: codeCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'CLO Code', hintText: 'e.g. CLO-2'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                  labelText: 'Description',
-                  hintText: 'e.g. Design relational database schemas'),
-            ),
-          ],
+        title: Text(
+          'Discard Unsaved Assessment?',
+          style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700),
+        ),
+        content: const Text(
+          'You have unsaved changes in this assessment. Leaving now will discard them.',
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep Editing'),
+          ),
           ElevatedButton(
-            onPressed: () async {
-              final code = codeCtrl.text.trim();
-              final desc = descCtrl.text.trim();
-              if (code.isEmpty || desc.isEmpty) return;
-              try {
-                final created = await CourseRepository()
-                    .createClo(widget.courseId, code, desc);
-                if (mounted) {
-                  setState(() {
-                    _selectedCloIds.add(created['id'] as int);
-                  });
-                  ref.invalidate(courseClosProvider(widget.courseId));
-                  Navigator.pop(ctx);
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(ErrorParser.parse(e)),
-                    backgroundColor: AppColors.dangerRose,
-                  ));
-                }
-              }
-            },
-            child: const Text('Add CLO'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.dangerRose,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Discard'),
           ),
         ],
       ),
     );
+    return confirmed == true;
+  }
+
+  Future<void> _handleClosePressed() async {
+    if (_hasDirtyForm && !_allowPop) {
+      final discard = await _confirmDiscardAssessment();
+      if (!discard || !mounted) return;
+      _allowPop = true;
+    }
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/courses/${widget.courseId}');
+    }
+  }
+
+  Future<void> _showCreateCloDialog() async {
+    final codeCtrl = TextEditingController(text: 'CLO-');
+    final descCtrl = TextEditingController();
+    bool saving = false;
+    String? errorMsg;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Add Course Learning Outcome',
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                onChanged: (_) {
+                  if (errorMsg != null) setDlgState(() => errorMsg = null);
+                },
+                decoration: const InputDecoration(
+                    labelText: 'CLO Code', hintText: 'e.g. CLO-2'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                onChanged: (_) {
+                  if (errorMsg != null) setDlgState(() => errorMsg = null);
+                },
+                decoration: const InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'e.g. Design relational database schemas'),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMsg!,
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12, color: AppColors.dangerRose),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim();
+                      final desc = descCtrl.text.trim();
+                      if (code.isEmpty || desc.isEmpty) {
+                        setDlgState(() => errorMsg =
+                            'Both CLO code and description are required.');
+                        return;
+                      }
+                      setDlgState(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        final created = await CourseRepository()
+                            .createClo(widget.courseId, code, desc);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          setState(() {
+                            _selectedCloIds.add(created['id'] as int);
+                          });
+                          ref.invalidate(courseClosProvider(widget.courseId));
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlgState(() {
+                            saving = false;
+                            errorMsg = ErrorParser.parse(e);
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add CLO'),
+            ),
+          ],
+        ),
+      ),
+    );
+    codeCtrl.dispose();
+    descCtrl.dispose();
   }
 
   String? _getDraftValidationIssue({
@@ -351,6 +460,20 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       final tl = int.tryParse(_timeLimitCtrl.text.trim());
       if (tl == null || tl <= 0) {
         return 'Time limit must be a positive integer in minutes.';
+      }
+    }
+
+    if (_allowLate) {
+      final penalty = double.tryParse(_latePenaltyText.trim());
+      if (penalty == null || penalty < 0 || penalty > 100) {
+        return 'Late penalty per day must be between 0% and 100%.';
+      }
+      final cap = double.tryParse(_maxPenaltyCapText.trim());
+      if (cap == null || cap < 0 || cap > 100) {
+        return 'Max penalty cap must be between 0% and 100%.';
+      }
+      if (cap < penalty) {
+        return 'Max penalty cap cannot be less than daily late penalty.';
       }
     }
 
@@ -412,6 +535,17 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           if (mq.allowedLanguages.isEmpty) {
             return 'Question ${i + 1}: select at least one allowed programming language.';
           }
+          final sec = double.tryParse(mq.timeLimitSecCtrl.text.trim());
+          if (sec == null || sec < 1 || sec > 60) {
+            return 'Question ${i + 1}: execution timeout must be between 1 and 60 seconds.';
+          }
+          for (int tci = 0; tci < mq.testCases.length; tci++) {
+            final tcWeight =
+                double.tryParse(mq.testCases[tci].weightCtrl.text.trim());
+            if (tcWeight == null || tcWeight <= 0) {
+              return 'Question ${i + 1} test case ${tci + 1}: weight must be greater than 0.';
+            }
+          }
           final validCases = mq.testCases
               .where((tc) => tc.expectedCtrl.text.trim().isNotEmpty)
               .toList();
@@ -424,10 +558,9 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           }
           questionMarks += qMarks;
         } else if (mq.parts.isNotEmpty) {
-          const alphabet = ['a', 'b', 'c', 'd', 'e', 'f'];
           for (int j = 0; j < mq.parts.length; j++) {
             final part = mq.parts[j];
-            final partLabel = alphabet[j % alphabet.length];
+            final partLabel = partLabelForIndex(j);
             if (part.questionCtrl.text.trim().isEmpty) {
               return 'Question ${i + 1} part ($partLabel) text cannot be empty.';
             }
@@ -517,6 +650,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     bool hasActiveMidterm = false,
     bool hasActiveFinal = false,
   }) async {
+    if (_loading) return;
     final validationError = asDraft
         ? _getDraftValidationIssue(
             remainingInternalWeight: remainingInternalWeight,
@@ -662,6 +796,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       }
 
       if (mounted) {
+        _allowPop = true;
         ref.invalidate(assignmentListProvider(widget.courseId));
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(asDraft
@@ -707,6 +842,315 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     super.dispose();
   }
 
+  List<({String id, String label, GlobalKey key})> _buildStudioSteps() {
+    final hasQuestions = _isStructuredPaperMode || _type == 'mcq';
+    var n = 1;
+    final steps = <({String id, String label, GlobalKey key})>[
+      (id: 'format', label: '${n++}. Format', key: _keyFormat),
+      (id: 'specs', label: '${n++}. Details & CLOs', key: _keySpecs),
+    ];
+    if (hasQuestions) {
+      steps.add((id: 'questions', label: '${n++}. Questions', key: _keyQuestions));
+    }
+    if (_needsRubric) {
+      steps.add((id: 'rubric', label: '${n++}. Rubric', key: _keyRubric));
+    }
+    steps.add((id: 'ta', label: '${n++}. TA Delegation', key: _keyTa));
+    return steps;
+  }
+
+  bool _isStepReady(
+    String stepId, {
+    required double remainingInternalWeight,
+    required bool hasActiveMidterm,
+    required bool hasActiveFinal,
+  }) {
+    switch (stepId) {
+      case 'format':
+        if (_primaryCategory == 'midterm' && hasActiveMidterm) return false;
+        if (_primaryCategory == 'final' && hasActiveFinal) return false;
+        return true;
+      case 'specs':
+        return _getDraftValidationIssue(
+                  remainingInternalWeight: remainingInternalWeight,
+                  hasActiveMidterm: hasActiveMidterm,
+                  hasActiveFinal: hasActiveFinal,
+                ) ==
+                null &&
+            _selectedCloIds.isNotEmpty;
+      case 'questions':
+        if (_type == 'mcq') {
+          return _mcqQuestions.isNotEmpty &&
+              _mcqQuestions.every((q) =>
+                  q.questionCtrl.text.trim().isNotEmpty &&
+                  q.optionCtrls[q.correctIndex].text.trim().isNotEmpty);
+        }
+        return _mainQuestions.isNotEmpty &&
+            _mainQuestions.every((mq) {
+              if (mq.questionCtrl.text.trim().isEmpty) return false;
+              if (mq.questionType == 'coding') {
+                return mq.testCases.isNotEmpty &&
+                    mq.testCases
+                        .every((tc) => tc.expectedCtrl.text.trim().isNotEmpty);
+              }
+              if (mq.parts.isNotEmpty) {
+                return mq.parts.every((p) =>
+                    p.questionCtrl.text.trim().isNotEmpty &&
+                    p.refAnswerCtrl.text.trim().isNotEmpty);
+              }
+              return mq.refAnswerCtrl.text.trim().isNotEmpty;
+            });
+      case 'rubric':
+        final total = _criteria.fold<double>(0.0, (s, c) => s + c.weight);
+        return _criteria.length >= 3 &&
+            (total - 100.0).abs() <= 0.1 &&
+            _criteria.every((c) => c.nameCtrl.text.trim().isNotEmpty);
+      default:
+        return true;
+    }
+  }
+
+  void _showStudentPreview() {
+    final title = _titleCtrl.text.trim().isEmpty
+        ? 'Untitled Assessment'
+        : _titleCtrl.text.trim();
+    final desc = _descCtrl.text.trim();
+    final maxMarksText = _marksCtrl.text.trim().isEmpty ? '20' : _marksCtrl.text.trim();
+    final timeLimitText = _timeLimitCtrl.text.trim();
+    final catLabel = (_primaryCategory == 'internal'
+            ? _internalSubCategory
+            : _primaryCategory)
+        .toUpperCase();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.visibility_outlined, color: context.t.accentInk),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Student View Preview')),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(ctx).width - 48).clamp(260.0, 680.0),
+            maxHeight: (MediaQuery.sizeOf(ctx).height * 0.72).clamp(260.0, 620.0),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Chip(label: Text(catLabel)),
+                    Chip(label: Text('$maxMarksText Marks')),
+                    if (timeLimitText.isNotEmpty)
+                      Chip(label: Text('$timeLimitText mins timer')),
+                    Chip(
+                      label: Text(_allowLate
+                          ? 'Late allowed (-${_latePenaltyText}%/day)'
+                          : 'No late submissions'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: context.t.ink,
+                  ),
+                ),
+                if (desc.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    desc,
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 13.5,
+                      color: context.t.ink2,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Divider(color: context.t.border),
+                const SizedBox(height: 12),
+                if (_type == 'file')
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: context.t.canvas,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: context.t.border),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(Icons.cloud_upload_outlined,
+                            size: 28, color: context.t.accentInk),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Student Submission Upload Zone (.pdf, .docx, .zip, images)',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13,
+                            color: context.t.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (_type == 'mcq')
+                  ..._mcqQuestions.asMap().entries.map((e) {
+                    final qi = e.key;
+                    final q = e.value;
+                    final qText = q.questionCtrl.text.trim().isEmpty
+                        ? '(Question ${qi + 1} prompt pending)'
+                        : q.questionCtrl.text.trim();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Q${qi + 1}. $qText',
+                            style: GoogleFonts.ibmPlexSans(
+                              fontWeight: FontWeight.w600,
+                              color: context.t.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ...List.generate(4, (oi) {
+                            final letter = String.fromCharCode(65 + oi);
+                            final optText = q.optionCtrls[oi].text.trim();
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 12, bottom: 4),
+                              child: Text(
+                                '$letter) ${optText.isEmpty ? '—' : optText}',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 13,
+                                  color: context.t.ink2,
+                                ),
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    );
+                  })
+                else
+                  ..._mainQuestions.asMap().entries.map((e) {
+                    final qi = e.key;
+                    final mq = e.value;
+                    final qText = mq.questionCtrl.text.trim().isEmpty
+                        ? '(Question ${qi + 1} prompt pending)'
+                        : mq.questionCtrl.text.trim();
+                    final sampleCases = mq.questionType == 'coding'
+                        ? mq.testCases.where((tc) => !tc.isHidden).toList()
+                        : const <_CodingTestCase>[];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: context.t.canvas,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: context.t.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Question ${qi + 1}',
+                                style: GoogleFonts.ibmPlexSans(
+                                  fontWeight: FontWeight.w700,
+                                  color: context.t.accentInk,
+                                ),
+                              ),
+                              Text(
+                                '${mq.totalMarks.toStringAsFixed(1)} Marks',
+                                style: GoogleFonts.ibmPlexMono(
+                                  fontSize: 12,
+                                  color: context.t.ink2,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            qText,
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 13.5,
+                              color: context.t.ink,
+                            ),
+                          ),
+                          if (mq.parts.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            ...mq.parts.asMap().entries.map((pe) {
+                              final label = partLabelForIndex(pe.key);
+                              final pText = pe.value.questionCtrl.text.trim();
+                              return Padding(
+                                padding:
+                                    const EdgeInsets.only(left: 10, bottom: 4),
+                                child: Text(
+                                  '($label) ${pText.isEmpty ? '—' : pText} [${pe.value.marksCtrl.text} Marks]',
+                                  style: GoogleFonts.ibmPlexSans(
+                                    fontSize: 12.5,
+                                    color: context.t.ink2,
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                          if (mq.questionType == 'coding') ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'Allowed Languages: ${mq.allowedLanguages.map((l) => kLanguageLabels[l] ?? l).join(', ')}',
+                              style: GoogleFonts.ibmPlexMono(
+                                fontSize: 11,
+                                color: context.t.ink2,
+                              ),
+                            ),
+                            if (sampleCases.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              ...sampleCases.map((tc) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      'Sample ${tc.nameCtrl.text}: in="${tc.stdinCtrl.text.trim()}" → out="${tc.expectedCtrl.text.trim()}"',
+                                      style: GoogleFonts.ibmPlexMono(
+                                        fontSize: 11.5,
+                                        color: context.t.ink2,
+                                      ),
+                                    ),
+                                  )),
+                            ],
+                          ],
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close Preview'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final existingAssignments =
@@ -714,6 +1158,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                     as List<dynamic>? ??
                 <dynamic>[])
             .whereType<Map<String, dynamic>>()
+            .where((a) => _createdAssignmentId == null || a['id'] != _createdAssignmentId)
             .toList();
     final hasActiveMidterm = existingAssignments.any((a) =>
         (a['category']?.toString().toLowerCase() == 'midterm') &&
@@ -752,22 +1197,176 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       hasActiveFinal: hasActiveFinal,
     );
 
-    return Scaffold(
-      backgroundColor: context.t.canvas,
-      appBar: AppBar(
-        leading: IconButton(
-            icon: const Icon(Icons.close_rounded),
-            onPressed: () => context.pop()),
-        title: ProfBreadcrumbs(
-          items: [
-            const BreadcrumbItem(label: 'Courses', path: '/courses'),
-            BreadcrumbItem(label: 'Course', path: '/courses/${widget.courseId}'),
-            const BreadcrumbItem(label: 'Create Assessment'),
+    final steps = _buildStudioSteps();
+    final safeStepIdx =
+        steps.isEmpty ? 0 : _activeStepIdx.clamp(0, steps.length - 1);
+    final isNarrowBar = MediaQuery.sizeOf(context).width < 600;
+
+    return PopScope(
+      canPop: !_hasDirtyForm || _allowPop,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _allowPop) return;
+        final discard = await _confirmDiscardAssessment();
+        if (discard == true && mounted) {
+          setState(() => _allowPop = true);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/courses/${widget.courseId}');
+            }
+          });
+        }
+      },
+      child: Scaffold(
+        backgroundColor: context.t.canvas,
+        appBar: AppBar(
+          leading: IconButton(
+              icon: const Icon(Icons.close_rounded),
+              onPressed: _handleClosePressed),
+          title: ProfBreadcrumbs(
+            items: [
+              const BreadcrumbItem(label: 'Courses', path: '/courses'),
+              BreadcrumbItem(label: 'Course', path: '/courses/${widget.courseId}'),
+              const BreadcrumbItem(label: 'Create Assessment'),
+            ],
+          ),
+          actions: [
+            if (isNarrowBar)
+              IconButton(
+                tooltip: 'Preview as Student',
+                icon: const Icon(Icons.visibility_outlined),
+                onPressed: _showStudentPreview,
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: const Text('Preview as Student'),
+                  onPressed: _showStudentPreview,
+                ),
+              ),
           ],
         ),
-      ),
       body: Column(
         children: [
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: isNarrowBar ? 12 : 40,
+              vertical: 10,
+            ),
+            decoration: BoxDecoration(
+              color: context.t.surface,
+              border: Border(bottom: BorderSide(color: context.t.border)),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: steps.asMap().entries.map((e) {
+                            final idx = e.key;
+                            final st = e.value;
+                            final isCurrent = idx == safeStepIdx;
+                            final ready = _isStepReady(
+                              st.id,
+                              remainingInternalWeight: remainingInternalWeight,
+                              hasActiveMidterm: hasActiveMidterm,
+                              hasActiveFinal: hasActiveFinal,
+                            );
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () {
+                                  setState(() => _activeStepIdx = idx);
+                                  if (!_stepByStepMode) {
+                                    final targetCtx = st.key.currentContext;
+                                    if (targetCtx != null) {
+                                      Scrollable.ensureVisible(
+                                        targetCtx,
+                                        duration:
+                                            const Duration(milliseconds: 280),
+                                        curve: Curves.easeOutCubic,
+                                      );
+                                    }
+                                  }
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 11, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isCurrent
+                                        ? context.t.accentSoft
+                                        : context.t.canvas,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: isCurrent
+                                          ? context.t.accent
+                                          : context.t.border,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (ready) ...[
+                                        Icon(Icons.check_circle_rounded,
+                                            size: 14, color: context.t.passInk),
+                                        const SizedBox(width: 5),
+                                      ],
+                                      Text(
+                                        st.label,
+                                        style: GoogleFonts.ibmPlexSans(
+                                          fontSize: 12,
+                                          fontWeight: isCurrent
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: isCurrent
+                                              ? context.t.accentInk
+                                              : context.t.ink2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: Icon(
+                        _stepByStepMode
+                            ? Icons.view_agenda_outlined
+                            : Icons.linear_scale_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        _stepByStepMode ? 'All Sections' : 'Guided',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      onPressed: () =>
+                          setState(() => _stepByStepMode = !_stepByStepMode),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           Expanded(
             child: SingleChildScrollView(
               padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 600 ? 20 : 40, vertical: 30),
@@ -783,28 +1382,80 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       const SizedBox(height: 6),
                       Text('Set the learning target, shape the work, then publish when the rubric is ready.', style: GoogleFonts.ibmPlexSans(fontSize: 14, color: context.t.ink2)),
                       const SizedBox(height: 28),
-                      _buildAssessmentHierarchySelector(
-                        hasActiveMidterm: hasActiveMidterm,
-                        hasActiveFinal: hasActiveFinal,
-                      ),
-                      const SizedBox(height: 36),
-                      _buildStep2Details(
-                        usedInternalWeight: usedInternalWeight,
-                        remainingInternalWeight: remainingInternalWeight,
-                      ),
-                      const SizedBox(height: 36),
-                      if (_isStructuredPaperMode) ...[
-                        _buildStructuredQuestionsStep(),
-                        const SizedBox(height: 36),
-                      ] else if (_type == 'mcq') ...[
-                        _buildMcqQuestionsStep(),
-                        const SizedBox(height: 36),
+                      if (!_stepByStepMode || steps[safeStepIdx].id == 'format') ...[
+                        KeyedSubtree(
+                          key: _keyFormat,
+                          child: _buildAssessmentHierarchySelector(
+                            hasActiveMidterm: hasActiveMidterm,
+                            hasActiveFinal: hasActiveFinal,
+                          ),
+                        ),
+                        if (!_stepByStepMode) const SizedBox(height: 36),
                       ],
-                      if (_needsRubric) ...[
-                        _buildStep3Rubric(),
-                        const SizedBox(height: 36),
+                      if (!_stepByStepMode || steps[safeStepIdx].id == 'specs') ...[
+                        KeyedSubtree(
+                          key: _keySpecs,
+                          child: _buildStep2Details(
+                            usedInternalWeight: usedInternalWeight,
+                            remainingInternalWeight: remainingInternalWeight,
+                          ),
+                        ),
+                        if (!_stepByStepMode) const SizedBox(height: 36),
                       ],
-                      _buildStep4TA(),
+                      if (!_stepByStepMode || steps[safeStepIdx].id == 'questions') ...[
+                        if (_isStructuredPaperMode) ...[
+                          KeyedSubtree(
+                            key: _keyQuestions,
+                            child: _buildStructuredQuestionsStep(),
+                          ),
+                          if (!_stepByStepMode) const SizedBox(height: 36),
+                        ] else if (_type == 'mcq') ...[
+                          KeyedSubtree(
+                            key: _keyQuestions,
+                            child: _buildMcqQuestionsStep(),
+                          ),
+                          if (!_stepByStepMode) const SizedBox(height: 36),
+                        ],
+                      ],
+                      if ((!_stepByStepMode || steps[safeStepIdx].id == 'rubric') &&
+                          _needsRubric) ...[
+                        KeyedSubtree(
+                          key: _keyRubric,
+                          child: _buildStep3Rubric(),
+                        ),
+                        if (!_stepByStepMode) const SizedBox(height: 36),
+                      ],
+                      if (!_stepByStepMode || steps[safeStepIdx].id == 'ta')
+                        KeyedSubtree(
+                          key: _keyTa,
+                          child: _buildStep4TA(),
+                        ),
+                      if (_stepByStepMode) ...[
+                        const SizedBox(height: 24),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            if (safeStepIdx > 0)
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.arrow_back_rounded,
+                                    size: 16),
+                                label: const Text('Previous Step'),
+                                onPressed: () => setState(
+                                    () => _activeStepIdx = safeStepIdx - 1),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            if (safeStepIdx + 1 < steps.length)
+                              FilledButton.icon(
+                                icon: const Icon(Icons.arrow_forward_rounded,
+                                    size: 16),
+                                label: const Text('Next Step'),
+                                onPressed: () => setState(
+                                    () => _activeStepIdx = safeStepIdx + 1),
+                              ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 64),
                     ],
                   ),
@@ -815,124 +1466,142 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           Container(
             padding: EdgeInsets.symmetric(
               horizontal: MediaQuery.sizeOf(context).width < 500 ? 16 : 40,
-              vertical: 18,
+              vertical: 14,
             ),
             decoration: BoxDecoration(
               color: context.t.surface,
               border: Border(top: BorderSide(color: context.t.border)),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (publishIssue != null) ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 14),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.dangerRose.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.dangerRose.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.error_outline_rounded,
-                            color: AppColors.dangerRose, size: 18),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            publishIssue,
-                            style: GoogleFonts.ibmPlexSans(
-                              color: AppColors.dangerRose,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (publishIssue != null) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: context.t.critBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: context.t.critBd),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final saveDraft = OutlinedButton(
-                      onPressed: (_loading || draftIssue != null)
-                          ? null
-                          : () => _publish(
-                                true,
-                                remainingInternalWeight: remainingInternalWeight,
-                                hasActiveMidterm: hasActiveMidterm,
-                                hasActiveFinal: hasActiveFinal,
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline_rounded,
+                                color: context.t.critInk, size: 18),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                publishIssue,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.ibmPlexSans(
+                                  color: context.t.critInk,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 16),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: const Text('Save Draft'),
-                    );
+                    ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isCompact = constraints.maxWidth < 500;
+                        final saveDraft = OutlinedButton(
+                          onPressed: (_loading || draftIssue != null)
+                              ? null
+                              : () => _publish(
+                                    true,
+                                    remainingInternalWeight:
+                                        remainingInternalWeight,
+                                    hasActiveMidterm: hasActiveMidterm,
+                                    hasActiveFinal: hasActiveFinal,
+                                  ),
+                          style: OutlinedButton.styleFrom(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: isCompact ? 12 : 24,
+                                vertical: isCompact ? 14 : 16),
+                          ),
+                          child: const Text('Save Draft',
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                        );
 
-                    final publish = ElevatedButton(
-                      onPressed: (_loading || publishIssue != null)
-                          ? null
-                          : () {
-                              if (!_formKey.currentState!.validate()) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content: Text(
-                                            'Please complete all required fields.'),
-                                        backgroundColor: AppColors.dangerRose));
-                                return;
-                              }
-                              _publish(
-                                false,
-                                remainingInternalWeight: remainingInternalWeight,
-                                hasActiveMidterm: hasActiveMidterm,
-                                hasActiveFinal: hasActiveFinal,
-                              );
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.signal,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 32, vertical: 16),
-                        elevation: 0,
-                      ),
-                      child: _loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                  color: Colors.white, strokeWidth: 2))
-                          : Text('Publish Assessment',
-                              style: GoogleFonts.ibmPlexSans(
-                                  fontWeight: FontWeight.w600)),
-                    );
+                        final publish = ElevatedButton(
+                          onPressed: (_loading || publishIssue != null)
+                              ? null
+                              : () {
+                                  if (_formKey.currentState?.validate() ==
+                                      false) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                            content: const Text(
+                                                'Please complete all required fields.'),
+                                            backgroundColor:
+                                                context.t.critInk));
+                                    return;
+                                  }
+                                  _publish(
+                                    false,
+                                    remainingInternalWeight:
+                                        remainingInternalWeight,
+                                    hasActiveMidterm: hasActiveMidterm,
+                                    hasActiveFinal: hasActiveFinal,
+                                  );
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: context.t.accent,
+                            foregroundColor: Colors.white,
+                            padding: EdgeInsets.symmetric(
+                                horizontal: isCompact ? 12 : 32,
+                                vertical: isCompact ? 14 : 16),
+                            elevation: 0,
+                          ),
+                          child: _loading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                      color: Colors.white, strokeWidth: 2))
+                              : Text('Publish Assessment',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.ibmPlexSans(
+                                      fontWeight: FontWeight.w600)),
+                        );
 
-                    if (constraints.maxWidth < 500) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          saveDraft,
-                          const SizedBox(height: 10),
-                          publish
-                        ],
-                      );
-                    }
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        saveDraft,
-                        const SizedBox(width: 16),
-                        publish,
-                      ],
-                    );
-                  },
+                        if (isCompact) {
+                          return Row(
+                            children: [
+                              Expanded(child: saveDraft),
+                              const SizedBox(width: 10),
+                              Expanded(child: publish),
+                            ],
+                          );
+                        }
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            saveDraft,
+                            const SizedBox(width: 16),
+                            publish,
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -1238,12 +1907,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(
-            color: selected
-                ? const Color(0xFF2648C8).withOpacity(0.08)
-                : AppColors.bgSurface,
+            color: selected ? context.t.accentSoft : context.t.surface,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: selected ? const Color(0xFF2648C8) : AppColors.marginRule,
+              color: selected ? context.t.accent : context.t.border,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -1254,16 +1921,14 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 children: [
                   Icon(icon,
                       size: 20,
-                      color: selected
-                          ? const Color(0xFF2648C8)
-                          : AppColors.textSecondary),
+                      color: selected ? context.t.accentInk : context.t.ink2),
                   const Spacer(),
                   if (disabled)
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AppColors.accentAmber.withOpacity(0.15),
+                        color: context.t.warnBg,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -1271,13 +1936,13 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         style: GoogleFonts.ibmPlexSans(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: const Color(0xFFB45309),
+                          color: context.t.warnInk,
                         ),
                       ),
                     )
                   else if (selected)
-                    const Icon(Icons.check_circle_rounded,
-                        size: 16, color: Color(0xFF2648C8)),
+                    Icon(Icons.check_circle_rounded,
+                        size: 16, color: context.t.accentInk),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1286,9 +1951,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: selected
-                      ? const Color(0xFF2648C8)
-                      : AppColors.textPrimary,
+                  color: selected ? context.t.accentInk : context.t.ink,
                 ),
               ),
               const SizedBox(height: 4),
@@ -1296,7 +1959,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 subtitle,
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 11.5,
-                  color: AppColors.textMuted,
+                  color: context.t.ink2,
                   height: 1.3,
                 ),
               ),
@@ -1323,39 +1986,36 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('3. Question Paper Builder',
-                      style: GoogleFonts.ibmPlexSans(
-                          fontSize: 22, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Text(
-                    isMidterm
-                        ? 'Midterm Examination (Fixed 20 Marks, Max 4 Main Questions, Short/Long Only)'
-                        : (isFinal
-                            ? 'Final Examination (Fixed 50 Marks, Max 5 Main Questions, Short/Long Only)'
-                            : 'Continuous Assessment Questions with Teacher Reference Answers'),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final heading = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('3. Question Paper Builder',
                     style: GoogleFonts.ibmPlexSans(
-                        fontSize: 13, color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            Container(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: context.t.ink)),
+                const SizedBox(height: 4),
+                Text(
+                  isMidterm
+                      ? 'Midterm Examination (Fixed 20 Marks, Max 4 Main Questions, Short/Long Only)'
+                      : (isFinal
+                          ? 'Final Examination (Fixed 50 Marks, Max 5 Main Questions, Short/Long Only)'
+                          : 'Continuous Assessment Questions with Teacher Reference Answers'),
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 13, color: context.t.ink2),
+                ),
+              ],
+            );
+
+            final totalPill = Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: isMarksMatched
-                    ? const Color(0xFF2648C8).withOpacity(0.1)
-                    : AppColors.dangerRose.withOpacity(0.1),
+                color: isMarksMatched ? context.t.accentSoft : context.t.critBg,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: isMarksMatched
-                      ? const Color(0xFF2648C8)
-                      : AppColors.dangerRose,
+                  color: isMarksMatched ? context.t.accent : context.t.critBd,
                 ),
               ),
               child: Text(
@@ -1363,13 +2023,30 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 style: GoogleFonts.ibmPlexMono(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isMarksMatched
-                      ? const Color(0xFF2648C8)
-                      : AppColors.dangerRose,
+                  color:
+                      isMarksMatched ? context.t.accentInk : context.t.critInk,
                 ),
               ),
-            ),
-          ],
+            );
+
+            if (constraints.maxWidth < 560) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  heading,
+                  const SizedBox(height: 10),
+                  totalPill,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: heading),
+                const SizedBox(width: 12),
+                totalPill,
+              ],
+            );
+          },
         ),
         const SizedBox(height: 20),
 
@@ -1381,37 +2058,38 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             margin: const EdgeInsets.only(bottom: 20),
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppColors.bgSurface,
+              color: context.t.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: context.t.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2648C8).withOpacity(0.1),
+                        color: context.t.accentSoft,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text('Question ${qi + 1}',
                           style: GoogleFonts.ibmPlexSans(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF2648C8))),
+                              color: context.t.accentInk)),
                     ),
-                    const SizedBox(width: 12),
                     Text(
                       'Marks: ${mq.totalMarks.toStringAsFixed(1)}',
                       style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary),
+                          color: context.t.ink2),
                     ),
-                    const SizedBox(width: 12),
                     ChoiceChip(
                       label: const Text('Written'),
                       selected: mq.questionType == 'text',
@@ -1419,7 +2097,6 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         if (val) setState(() => mq.questionType = 'text');
                       },
                     ),
-                    const SizedBox(width: 6),
                     ChoiceChip(
                       label: const Text('Coding'),
                       selected: mq.questionType == 'coding',
@@ -1427,16 +2104,18 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         if (val) {
                           setState(() {
                             mq.questionType = 'coding';
+                            for (final p in mq.parts) {
+                              p.dispose();
+                            }
                             mq.parts.clear();
                           });
                         }
                       },
                     ),
-                    const Spacer(),
                     if (_mainQuestions.length > 1)
                       IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            color: AppColors.dangerRose, size: 20),
+                        icon: Icon(Icons.delete_outline_rounded,
+                            color: context.t.critInk, size: 20),
                         onPressed: () {
                           setState(() {
                             mq.dispose();
@@ -1465,7 +2144,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 if (mq.questionType == 'coding') ...[
                   _buildCodingQuestionEditorCard(mq, qi, isMidterm, isFinal),
                 ] else if (mq.parts.isEmpty) ...[
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
                         width: 140,
@@ -1479,7 +2161,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                                 : 'Marks *',
                             filled: isMidterm || isFinal,
                             fillColor: (isMidterm || isFinal)
-                                ? AppColors.bgPage
+                                ? context.t.canvas
                                 : null,
                             border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8)),
@@ -1487,7 +2169,6 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                           onChanged: (_) => setState(() {}),
                         ),
                       ),
-                      const SizedBox(width: 16),
                       OutlinedButton.icon(
                         onPressed: () {
                           setState(() {
@@ -1539,8 +2220,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                   ...mq.parts.asMap().entries.map((partEntry) {
                     final pi = partEntry.key;
                     final part = partEntry.value;
-                    const alphabet = ['a', 'b', 'c', 'd', 'e', 'f'];
-                    final label = alphabet[pi % alphabet.length];
+                    final label = partLabelForIndex(pi);
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -1634,9 +2314,28 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         (sum, p) =>
                             sum +
                             (double.tryParse(p.marksCtrl.text.trim()) ?? 0.0));
-                    final target = isMidterm
-                        ? 5.0
-                        : (isFinal ? 10.0 : (double.tryParse(mq.marksCtrl.text) ?? 5.0));
+                    if (!isMidterm && !isFinal) {
+                      return Container(
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.statusInfoBg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                              color: AppColors.statusInfoInk.withOpacity(0.35)),
+                        ),
+                        child: Text(
+                          'Parts Total: ${partTotal.toStringAsFixed(1)} Marks',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.statusInfoInk,
+                          ),
+                        ),
+                      );
+                    }
+                    final target = isMidterm ? 5.0 : 10.0;
                     final isSumCorrect = (partTotal - target).abs() <= 0.01;
                     return Container(
                       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -1807,6 +2506,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               width: 240,
               child: DropdownButtonFormField<String>(
                 value: mq.executionProfile,
+                isExpanded: true,
                 isDense: true,
                 decoration: InputDecoration(
                   labelText: 'Runtime Profile',
@@ -1816,13 +2516,16 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 items: const [
                   DropdownMenuItem(
                       value: 'standard',
-                      child: Text('Standard (PF / OOP / DSA)')),
+                      child: Text('Standard (PF / OOP / DSA)',
+                          overflow: TextOverflow.ellipsis)),
                   DropdownMenuItem(
                       value: 'data_science',
-                      child: Text('Python ML (NumPy / Pandas)')),
+                      child: Text('Python ML (NumPy / Pandas)',
+                          overflow: TextOverflow.ellipsis)),
                   DropdownMenuItem(
                       value: 'systems_os',
-                      child: Text('Systems / OS (fork, pthread)')),
+                      child: Text('Systems / OS (fork, pthread)',
+                          overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => mq.executionProfile = val);
@@ -1834,6 +2537,8 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               child: TextFormField(
                 controller: mq.timeLimitSecCtrl,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: 'Timeout (s)',
                   isDense: true,
@@ -1884,14 +2589,16 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           }).toList(),
         ),
         const SizedBox(height: 14),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Grading Split: ',
+            Text('Grading Split:',
                 style: GoogleFonts.ibmPlexSans(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary)),
-            const SizedBox(width: 8),
+                    color: context.t.ink2)),
             ChoiceChip(
               label: const Text('100% Auto Test Cases'),
               selected: mq.rubricWeightPct == 0,
@@ -1899,7 +2606,6 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 if (val) setState(() => mq.rubricWeightPct = 0);
               },
             ),
-            const SizedBox(width: 8),
             ChoiceChip(
               label: Text(
                   'Hybrid (${100 - mq.rubricWeightPct}% Tests + ${mq.rubricWeightPct}% AI Rubric)'),
@@ -1924,14 +2630,18 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         ],
         const SizedBox(height: 12),
         // Starter Code Editor for Default Language
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Starter Code (${kLanguageLabels[mq.defaultLanguage] ?? mq.defaultLanguage}):',
+            Text(
+                'Starter Code (${kLanguageLabels[mq.defaultLanguage] ?? mq.defaultLanguage}):',
                 style: GoogleFonts.ibmPlexSans(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary)),
-            const Spacer(),
+                    color: context.t.ink2)),
             DropdownButton<String>(
               value: mq.defaultLanguage,
               isDense: true,
@@ -1953,19 +2663,22 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           decoration: InputDecoration(
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             filled: true,
-            fillColor: AppColors.bgPage,
+            fillColor: context.t.canvas,
           ),
         ),
         const SizedBox(height: 16),
         // Test Cases Builder
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Test Cases (${mq.testCases.length})',
                 style: GoogleFonts.ibmPlexSans(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary)),
-            const Spacer(),
+                    color: context.t.ink)),
             OutlinedButton.icon(
               onPressed: () {
                 setState(() {
@@ -1988,137 +2701,174 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.bgPage,
+              color: context.t.canvas,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: context.t.border),
             ),
-            child: Column(
-              children: [
-                Row(
+            child: LayoutBuilder(
+              builder: (context, tcConstraints) {
+                final isCompactTc = tcConstraints.maxWidth < 540;
+                final nameField = TextFormField(
+                  controller: tc.nameCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Case Name', isDense: true),
+                );
+                final weightField = TextFormField(
+                  controller: tc.weightCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                  ],
+                  onChanged: (_) => setState(() {}),
+                  decoration:
+                      const InputDecoration(labelText: 'Weight', isDense: true),
+                );
+                final hiddenToggle = Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextFormField(
-                        controller: tc.nameCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'Case Name', isDense: true),
-                      ),
+                    Switch(
+                      value: tc.isHidden,
+                      onChanged: (v) => setState(() => tc.isHidden = v),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: tc.weightCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'Weight', isDense: true),
-                      ),
+                    Icon(
+                      tc.isHidden
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 16,
+                      color: tc.isHidden ? context.t.warnInk : context.t.ink3,
                     ),
-                    const SizedBox(width: 8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Switch(
-                          value: tc.isHidden,
-                          onChanged: (v) => setState(() => tc.isHidden = v),
-                        ),
-                        Icon(
-                          tc.isHidden
-                              ? Icons.visibility_off_rounded
-                              : Icons.visibility_rounded,
-                          size: 16,
-                          color: tc.isHidden
-                              ? AppColors.accentAmber
-                              : AppColors.textMuted,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(tc.isHidden ? 'Hidden' : 'Sample',
-                            style: const TextStyle(fontSize: 11.5)),
-                      ],
-                    ),
-                    if (mq.testCases.length > 1)
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline_rounded,
-                            size: 18, color: AppColors.dangerRose),
+                    const SizedBox(width: 4),
+                    Text(tc.isHidden ? 'Hidden' : 'Sample',
+                        style: const TextStyle(fontSize: 11.5)),
+                  ],
+                );
+                final deleteBtn = mq.testCases.length > 1
+                    ? IconButton(
+                        icon: Icon(Icons.delete_outline_rounded,
+                            size: 18, color: context.t.critInk),
                         onPressed: () {
                           setState(() {
                             tc.dispose();
                             mq.testCases.removeAt(ti);
                           });
                         },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
+                      )
+                    : const SizedBox.shrink();
+                final stdinField = TextFormField(
+                  controller: tc.stdinCtrl,
+                  maxLines: 2,
+                  style: GoogleFonts.ibmPlexMono(fontSize: 12),
+                  decoration: const InputDecoration(
+                    labelText: 'Input (stdin)',
+                    isDense: true,
+                  ),
+                );
+                final expectedField = TextFormField(
+                  controller: tc.expectedCtrl,
+                  maxLines: 2,
+                  style: GoogleFonts.ibmPlexMono(fontSize: 12),
+                  decoration: const InputDecoration(
+                    labelText: 'Expected Output (stdout) *',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                );
+
+                return Column(
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: tc.stdinCtrl,
-                        maxLines: 2,
-                        style: GoogleFonts.ibmPlexMono(fontSize: 12),
-                        decoration: const InputDecoration(
-                          labelText: 'Input (stdin)',
-                          isDense: true,
-                        ),
+                    if (isCompactTc) ...[
+                      Row(
+                        children: [
+                          Expanded(child: nameField),
+                          if (mq.testCases.length > 1) deleteBtn,
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: tc.expectedCtrl,
-                        maxLines: 2,
-                        style: GoogleFonts.ibmPlexMono(fontSize: 12),
-                        decoration: const InputDecoration(
-                          labelText: 'Expected Output (stdout) *',
-                          isDense: true,
-                        ),
-                        onChanged: (_) => setState(() {}),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: weightField),
+                          const SizedBox(width: 8),
+                          hiddenToggle,
+                        ],
                       ),
-                    ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(flex: 3, child: nameField),
+                          const SizedBox(width: 8),
+                          Expanded(child: weightField),
+                          const SizedBox(width: 8),
+                          hiddenToggle,
+                          if (mq.testCases.length > 1) deleteBtn,
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    if (isCompactTc) ...[
+                      stdinField,
+                      const SizedBox(height: 8),
+                      expectedField,
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: stdinField),
+                          const SizedBox(width: 10),
+                          Expanded(child: expectedField),
+                        ],
+                      ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           );
         }),
         const SizedBox(height: 12),
         // Reference Solution + Verify Button
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Reference Solution (Hidden from Students):',
                 style: GoogleFonts.ibmPlexSans(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary)),
-            const Spacer(),
-            DropdownButton<String>(
-              value: mq.referenceLanguage,
-              isDense: true,
-              items: mq.allowedLanguages
-                  .map((l) => DropdownMenuItem(
-                      value: l, child: Text(kLanguageLabels[l] ?? l)))
-                  .toList(),
-              onChanged: (val) {
-                if (val != null) setState(() => mq.referenceLanguage = val);
-              },
-            ),
-            const SizedBox(width: 10),
-            ElevatedButton.icon(
-              onPressed: mq.verifyingSolution
-                  ? null
-                  : () => _verifyDraftSolutionForQuestion(mq),
-              icon: mq.verifyingSolution
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.verified_outlined, size: 16),
-              label: const Text('Verify Solution'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF238636),
-                foregroundColor: Colors.white,
-              ),
+                    color: context.t.ink2)),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                DropdownButton<String>(
+                  value: mq.referenceLanguage,
+                  isDense: true,
+                  items: mq.allowedLanguages
+                      .map((l) => DropdownMenuItem(
+                          value: l, child: Text(kLanguageLabels[l] ?? l)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => mq.referenceLanguage = val);
+                  },
+                ),
+                ElevatedButton.icon(
+                  onPressed: mq.verifyingSolution
+                      ? null
+                      : () => _verifyDraftSolutionForQuestion(mq),
+                  icon: mq.verifyingSolution
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.verified_outlined, size: 16),
+                  label: const Text('Verify Solution'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF238636),
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -2401,7 +3151,6 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 TextFormField(
                   controller: _titleCtrl,
                   validator: Validators.required,
-                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                       labelText: 'Assessment Title *',
                       hintText: 'e.g. Midterm Examination - Spring 2027'),
@@ -2420,186 +3169,235 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 const SizedBox(height: 18),
 
                 // Category & Marks & Weightage row
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: AppColors.bgPage,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.marginRule),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Classification',
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 11, color: AppColors.textMuted)),
-                            const SizedBox(height: 2),
-                            Text(
-                              _primaryCategory == 'midterm'
-                                  ? 'MIDTERM (20 Marks)'
-                                  : (_primaryCategory == 'final'
-                                      ? 'FINAL EXAM (50 Marks)'
-                                      : 'INTERNAL (${_internalSubCategory.toUpperCase()})'),
-                              style: GoogleFonts.ibmPlexMono(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF2648C8),
-                              ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final classificationBox = Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: context.t.canvas,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: context.t.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Classification',
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 11, color: context.t.ink2)),
+                          const SizedBox(height: 2),
+                          Text(
+                            _primaryCategory == 'midterm'
+                                ? 'MIDTERM (20 Marks)'
+                                : (_primaryCategory == 'final'
+                                    ? 'FINAL EXAM (50 Marks)'
+                                    : 'INTERNAL (${_internalSubCategory.toUpperCase()})'),
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: context.t.accentInk,
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _marksCtrl,
-                        readOnly: isFixedMarks,
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Total marks is required.';
-                          final n = double.tryParse(val.trim());
-                          if (n == null || n <= 0) return 'Must be a positive number.';
-                          return null;
-                        },
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                          ),
                         ],
-                        decoration: InputDecoration(
-                          labelText: isFixedMarks
-                              ? 'Total Marks (Fixed)'
-                              : 'Total Marks *',
-                          filled: isFixedMarks,
-                          fillColor: isFixedMarks
-                              ? AppColors.bgPage
-                              : AppColors.bgSurface,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
-                        controller: _weightageCtrl,
-                        readOnly: isFixedMarks,
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return 'Weightage is required.';
-                          final n = double.tryParse(val.trim());
-                          if (n == null || n <= 0) return 'Must be a positive number.';
-                          if (_primaryCategory == 'internal' && n > 30) return 'Internal cap: 30%';
-                          return null;
-                        },
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                    );
+                    final marksField = TextFormField(
+                      controller: _marksCtrl,
+                      readOnly: isFixedMarks,
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) {
+                          return 'Total marks is required.';
+                        }
+                        final n = double.tryParse(val.trim());
+                        if (n == null || n <= 0) {
+                          return 'Must be a positive number.';
+                        }
+                        return null;
+                      },
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: isFixedMarks
+                            ? 'Total Marks (Fixed)'
+                            : 'Total Marks *',
+                        filled: isFixedMarks,
+                        fillColor: isFixedMarks
+                            ? context.t.canvas
+                            : context.t.surface,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                    );
+                    final weightField = TextFormField(
+                      controller: _weightageCtrl,
+                      readOnly: isFixedMarks,
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) {
+                          return 'Weightage is required.';
+                        }
+                        final n = double.tryParse(val.trim());
+                        if (n == null || n <= 0) {
+                          return 'Must be a positive number.';
+                        }
+                        if (_primaryCategory == 'internal' && n > 30) {
+                          return 'Internal cap: 30%';
+                        }
+                        return null;
+                      },
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: isFixedMarks
+                            ? 'Weightage % (Fixed)'
+                            : 'Weightage (Max 30) *',
+                        helperText: _primaryCategory == 'internal'
+                            ? 'Internal cap: 30%'
+                            : null,
+                        filled: isFixedMarks,
+                        fillColor: isFixedMarks
+                            ? context.t.canvas
+                            : context.t.surface,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                    );
+
+                    if (constraints.maxWidth < 560) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          classificationBox,
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: marksField),
+                              const SizedBox(width: 12),
+                              Expanded(child: weightField),
+                            ],
+                          ),
                         ],
-                        decoration: InputDecoration(
-                          labelText: isFixedMarks
-                              ? 'Weightage % (Fixed)'
-                              : 'Weightage (Max 30) *',
-                          helperText: _primaryCategory == 'internal'
-                              ? 'Internal cap: 30%'
-                              : null,
-                          filled: isFixedMarks,
-                          fillColor: isFixedMarks
-                              ? AppColors.bgPage
-                              : AppColors.bgSurface,
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 2, child: classificationBox),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 2, child: marksField),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 2, child: weightField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 18),
 
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: InkWell(
-                        onTap: () async {
-                          final now = DateTime.now();
-                          final today = DateUtils.dateOnly(now);
-                          final pickedDate = await showDatePicker(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final duePicker = InkWell(
+                      onTap: () async {
+                        final now = DateTime.now();
+                        final today = DateUtils.dateOnly(now);
+                        final rawInitial =
+                            _deadline ?? today.add(const Duration(days: 7));
+                        final safeInitial = rawInitial.isBefore(today)
+                            ? today
+                            : DateUtils.dateOnly(rawInitial);
+                        final pickedDate = await showDatePicker(
+                          context: context,
+                          initialDate: safeInitial,
+                          firstDate: today,
+                          lastDate: DateUtils.dateOnly(
+                              now.add(const Duration(days: 365))),
+                        );
+                        if (pickedDate != null && mounted) {
+                          final pickedTime = await showTimePicker(
                             context: context,
-                            initialDate: _deadline ?? today.add(const Duration(days: 7)),
-                            firstDate: today,
-                            lastDate: DateUtils.dateOnly(now.add(const Duration(days: 365))),
+                            initialTime: _deadline != null
+                                ? TimeOfDay(
+                                    hour: _deadline!.hour,
+                                    minute: _deadline!.minute)
+                                : const TimeOfDay(hour: 23, minute: 59),
                           );
-                          if (pickedDate != null && mounted) {
-                            final pickedTime = await showTimePicker(
-                              context: context,
-                              initialTime: _deadline != null
-                                  ? TimeOfDay(
-                                      hour: _deadline!.hour,
-                                      minute: _deadline!.minute)
-                                  : const TimeOfDay(hour: 23, minute: 59),
-                            );
-                            if (pickedTime != null && mounted) {
-                              setState(() {
-                                _deadline = DateTime(
-                                  pickedDate.year,
-                                  pickedDate.month,
-                                  pickedDate.day,
-                                  pickedTime.hour,
-                                  pickedTime.minute,
-                                );
-                              });
-                            }
+                          if (pickedTime != null && mounted) {
+                            setState(() {
+                              _deadline = DateTime(
+                                pickedDate.year,
+                                pickedDate.month,
+                                pickedDate.day,
+                                pickedTime.hour,
+                                pickedTime.minute,
+                              );
+                            });
                           }
-                        },
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: 'Due Date & Time (Optional)',
-                            suffixIcon: _deadline != null
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear_rounded,
-                                        size: 18),
-                                    onPressed: () =>
-                                        setState(() => _deadline = null),
-                                  )
-                                : const Icon(Icons.calendar_today_rounded,
-                                    size: 18),
-                          ),
-                          child: Text(
-                            _deadline == null
-                                ? 'No deadline (untimed / open)'
-                                : '${_deadline!.year}-${_deadline!.month.toString().padLeft(2, '0')}-${_deadline!.day.toString().padLeft(2, '0')} ${_deadline!.hour.toString().padLeft(2, '0')}:${_deadline!.minute.toString().padLeft(2, '0')}',
-                            style: GoogleFonts.ibmPlexSans(
-                              color: _deadline == null
-                                  ? AppColors.textMuted
-                                  : AppColors.textPrimary,
-                              fontSize: 14,
-                            ),
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Due Date & Time (Optional)',
+                          suffixIcon: _deadline != null
+                              ? IconButton(
+                                  icon: const Icon(Icons.clear_rounded,
+                                      size: 18),
+                                  onPressed: () =>
+                                      setState(() => _deadline = null),
+                                )
+                              : const Icon(Icons.calendar_today_rounded,
+                                  size: 18),
+                        ),
+                        child: Text(
+                          _deadline == null
+                              ? 'No deadline (untimed / open)'
+                              : '${_deadline!.year}-${_deadline!.month.toString().padLeft(2, '0')}-${_deadline!.day.toString().padLeft(2, '0')} ${_deadline!.hour.toString().padLeft(2, '0')}:${_deadline!.minute.toString().padLeft(2, '0')}',
+                          style: GoogleFonts.ibmPlexSans(
+                            color: _deadline == null
+                                ? context.t.ink3
+                                : context.t.ink,
+                            fontSize: 14,
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      flex: 1,
-                      child: TextFormField(
-                        controller: _timeLimitCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
+                    );
+
+                    final timeLimitField = TextFormField(
+                      controller: _timeLimitCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Time Limit (Mins)',
+                        hintText: 'e.g. 60 (optional)',
+                      ),
+                    );
+
+                    if (constraints.maxWidth < 540) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          duePicker,
+                          const SizedBox(height: 14),
+                          timeLimitField,
                         ],
-                        decoration: const InputDecoration(
-                          labelText: 'Time Limit (Mins)',
-                          hintText: 'e.g. 60 (optional)',
-                        ),
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(flex: 2, child: duePicker),
+                        const SizedBox(width: 16),
+                        Expanded(flex: 1, child: timeLimitField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 20),
                 Text('Exam & Result Visibility Policy',
@@ -2669,54 +3467,83 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                 ),
                 if (_allowLate) ...[
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: _latePenalty.toString(),
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                              labelText: 'Late Penalty (%) per day',
-                              hintText: '10.0'),
-                          onChanged: (val) =>
-                              _latePenalty = double.tryParse(val) ?? 10.0,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: TextFormField(
-                          initialValue: _maxPenaltyCap.toString(),
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                              labelText: 'Max Penalty Cap (%)',
-                              hintText: '50.0'),
-                          onChanged: (val) =>
-                              _maxPenaltyCap = double.tryParse(val) ?? 50.0,
-                        ),
-                      ),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final penaltyField = TextFormField(
+                        initialValue: _latePenalty.toString(),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*')),
+                        ],
+                        decoration: const InputDecoration(
+                            labelText: 'Late Penalty (%) per day',
+                            hintText: '10.0'),
+                        onChanged: (val) => setState(() {
+                          _latePenaltyText = val;
+                          _latePenalty = double.tryParse(val) ?? _latePenalty;
+                        }),
+                      );
+                      final capField = TextFormField(
+                        initialValue: _maxPenaltyCap.toString(),
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*')),
+                        ],
+                        decoration: const InputDecoration(
+                            labelText: 'Max Penalty Cap (%)',
+                            hintText: '50.0'),
+                        onChanged: (val) => setState(() {
+                          _maxPenaltyCapText = val;
+                          _maxPenaltyCap =
+                              double.tryParse(val) ?? _maxPenaltyCap;
+                        }),
+                      );
+                      if (constraints.maxWidth < 480) {
+                        return Column(
+                          children: [
+                            penaltyField,
+                            const SizedBox(height: 12),
+                            capField,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: penaltyField),
+                          const SizedBox(width: 16),
+                          Expanded(child: capField),
+                        ],
+                      );
+                    },
                   ),
                 ],
                 const SizedBox(height: 20),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Linked Course Learning Outcomes (CLOs)*',
-                            style: GoogleFonts.ibmPlexSans(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                                color: AppColors.textPrimary)),
-                        const SizedBox(width: 6),
-                        const Tooltip(
-                          message:
-                              'Course Learning Outcomes (CLOs) are the skills students should demonstrate in this course, used for HEC accreditation tracking.',
-                          child: Icon(Icons.help_outline_rounded,
-                              size: 16, color: AppColors.textSecondary),
-                        ),
-                      ],
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                                'Linked Course Learning Outcomes (CLOs)*',
+                                style: GoogleFonts.ibmPlexSans(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                    color: context.t.ink)),
+                          ),
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message:
+                                'Course Learning Outcomes (CLOs) are the skills students should demonstrate in this course, used for HEC accreditation tracking.',
+                            child: Icon(Icons.help_outline_rounded,
+                                size: 16, color: context.t.ink2),
+                          ),
+                        ],
+                      ),
                     ),
                     TextButton.icon(
                       icon: const Icon(Icons.add_rounded, size: 16),
@@ -2745,21 +3572,52 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                               OutlinedButton.icon(
                                 icon: const Icon(Icons.add_rounded, size: 16),
                                 label: const Text('Add Default CLO-1'),
-                                onPressed: () async {
-                                  final created = await CourseRepository()
-                                      .createClo(widget.courseId, 'CLO-1',
-                                          'Basic outcome objectives');
-                                  setState(() {
-                                    _selectedCloIds.add(created['id'] as int);
-                                  });
-                                  ref.invalidate(
-                                      courseClosProvider(widget.courseId));
-                                },
+                                onPressed: _creatingDefaultClo
+                                    ? null
+                                    : () async {
+                                        setState(
+                                            () => _creatingDefaultClo = true);
+                                        try {
+                                          final created =
+                                              await CourseRepository()
+                                                  .createClo(
+                                                      widget.courseId,
+                                                      'CLO-1',
+                                                      'Basic outcome objectives');
+                                          if (mounted) {
+                                            setState(() {
+                                              _selectedCloIds
+                                                  .add(created['id'] as int);
+                                              _didAutoSelectInitialClo = true;
+                                            });
+                                            ref.invalidate(courseClosProvider(
+                                                widget.courseId));
+                                          }
+                                        } catch (e) {
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(SnackBar(
+                                              content:
+                                                  Text(ErrorParser.parse(e)),
+                                              backgroundColor:
+                                                  AppColors.dangerRose,
+                                            ));
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() =>
+                                                _creatingDefaultClo = false);
+                                          }
+                                        }
+                                      },
                               )
                             ],
                           );
                         }
-                        if (_selectedCloIds.isEmpty && clos.isNotEmpty) {
+                        if (!_didAutoSelectInitialClo &&
+                            _selectedCloIds.isEmpty &&
+                            clos.isNotEmpty) {
+                          _didAutoSelectInitialClo = true;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (mounted && _selectedCloIds.isEmpty) {
                               setState(() {
@@ -2931,31 +3789,38 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                     ? AppColors.successGreen.withOpacity(0.3)
                     : AppColors.dangerRose.withOpacity(0.3)),
           ),
-          child: Row(
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(
-                  isValid
-                      ? Icons.check_circle_rounded
-                      : Icons.warning_amber_rounded,
-                  color:
-                      isValid ? AppColors.successGreen : AppColors.dangerRose,
-                  size: 20),
-              const SizedBox(width: 10),
-              Text(
-                'Rubric Total Weight: ${total.toInt()}%',
-                style: GoogleFonts.ibmPlexSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: isValid
-                        ? AppColors.successGreen
-                        : AppColors.dangerRose),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                      isValid
+                          ? Icons.check_circle_rounded
+                          : Icons.warning_amber_rounded,
+                      color: isValid ? context.t.passInk : context.t.critInk,
+                      size: 20),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      'Rubric Total Weight: ${total.toInt()}%',
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: isValid ? context.t.passInk : context.t.critInk),
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(),
               Text('Min 3 Criteria (${_criteria.length} added)',
                   style: GoogleFonts.ibmPlexSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: AppColors.textMuted)),
+                      color: context.t.ink2)),
             ],
           ),
         ),
@@ -2971,47 +3836,65 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.bgSurface,
+                color: context.t.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.t.border),
               ),
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          controller: c.nameCtrl,
-                          decoration: InputDecoration(
-                              labelText: 'Criterion ${index + 1} Name',
-                              isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        flex: 1,
-                        child: TextFormField(
-                          initialValue: c.weight.toInt().toString(),
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                              labelText: 'Weight (%)', isDense: true),
-                          onChanged: (val) {
-                            final w = double.tryParse(val) ?? 0;
-                            setState(() => c.weight = w);
-                          },
-                        ),
-                      ),
-                      if (_criteria.length > 3)
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded,
-                              color: AppColors.dangerRose, size: 20),
-                          onPressed: () => setState(() {
-                            _criteria[index].dispose();
-                            _criteria.removeAt(index);
-                          }),
-                        ),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, critConstraints) {
+                      final nameField = TextFormField(
+                        controller: c.nameCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                            labelText: 'Criterion ${index + 1} Name',
+                            isDense: true),
+                      );
+                      final weightField = TextFormField(
+                        initialValue: c.weight.toInt().toString(),
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Weight (%)', isDense: true),
+                        onChanged: (val) {
+                          final w = double.tryParse(val) ?? 0;
+                          setState(() => c.weight = w);
+                        },
+                      );
+                      final deleteBtn = _criteria.length > 3
+                          ? IconButton(
+                              icon: Icon(Icons.delete_outline_rounded,
+                                  color: context.t.critInk, size: 20),
+                              onPressed: () => setState(() {
+                                _criteria[index].dispose();
+                                _criteria.removeAt(index);
+                              }),
+                            )
+                          : const SizedBox.shrink();
+
+                      if (critConstraints.maxWidth < 460) {
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: nameField),
+                                if (_criteria.length > 3) deleteBtn,
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            weightField,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(flex: 3, child: nameField),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 1, child: weightField),
+                          if (_criteria.length > 3) deleteBtn,
+                        ],
+                      );
+                    },
                   ),
                   Theme(
                     data: Theme.of(context)
@@ -3319,7 +4202,6 @@ class _MainQuestion {
       };
     }
     if (parts.isNotEmpty) {
-      const alphabet = ['a', 'b', 'c', 'd', 'e', 'f'];
       return {
         'type': 'text',
         'question': questionCtrl.text.trim(),
@@ -3327,8 +4209,7 @@ class _MainQuestion {
         'parts': parts
             .asMap()
             .entries
-            .map((e) =>
-                e.value.toJson(alphabet[e.key % alphabet.length]))
+            .map((e) => e.value.toJson(partLabelForIndex(e.key)))
             .toList(),
       };
     }
