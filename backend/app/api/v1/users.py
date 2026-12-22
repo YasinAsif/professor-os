@@ -184,6 +184,137 @@ async def get_ta_dashboard(
     }
 
 
+@router.get("/users/me/professor-dashboard")
+async def get_professor_dashboard(
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Aggregated cross-course Command Center readout for professors and admins."""
+    from sqlalchemy import func
+    from app.models.assignment import Assignment
+    from app.models.exam_attempt import ExamAttempt
+    from app.models.submission import GradeAppeal, SubmissionStatus
+
+    role = getattr(user.role, "value", user.role)
+    course_stmt = select(Course).where(Course.is_archived == False)
+    if str(role).lower() == "professor":
+        course_stmt = course_stmt.where(Course.professor_id == user.id)
+    courses_res = await db.execute(course_stmt.order_by(Course.created_at.desc()))
+    courses = list(courses_res.scalars().unique().all())
+    course_ids = [c.id for c in courses]
+    course_map = {c.id: c for c in courses}
+
+    assignments: list[Assignment] = []
+    if course_ids:
+        a_res = await db.execute(
+            select(Assignment).where(Assignment.course_id.in_(course_ids))
+        )
+        assignments = list(a_res.scalars().all())
+    aid_list = [a.id for a in assignments]
+
+    pending_counts: dict[int, int] = {}
+    total_sub_counts: dict[int, int] = {}
+    appeal_counts: dict[int, int] = {}
+    flagged_counts: dict[int, int] = {}
+    live_counts: dict[int, int] = {}
+
+    if aid_list:
+        sub_res = await db.execute(
+            select(Submission.assignment_id, Submission.status, func.count(Submission.id))
+            .where(Submission.assignment_id.in_(aid_list))
+            .group_by(Submission.assignment_id, Submission.status)
+        )
+        for aid_row, status_val, cnt in sub_res.all():
+            c_int = int(cnt or 0)
+            total_sub_counts[aid_row] = total_sub_counts.get(aid_row, 0) + c_int
+            if str(getattr(status_val, "value", status_val) or "").lower() == SubmissionStatus.PENDING.value:
+                pending_counts[aid_row] = pending_counts.get(aid_row, 0) + c_int
+
+        app_res = await db.execute(
+            select(GradeAppeal.assignment_id, func.count(GradeAppeal.id))
+            .where(GradeAppeal.assignment_id.in_(aid_list), GradeAppeal.status == "pending")
+            .group_by(GradeAppeal.assignment_id)
+        )
+        for aid_row, cnt in app_res.all():
+            appeal_counts[aid_row] = int(cnt or 0)
+
+        att_res = await db.execute(
+            select(
+                ExamAttempt.assignment_id,
+                ExamAttempt.is_flagged,
+                ExamAttempt.decision,
+                ExamAttempt.submitted_at,
+            ).where(ExamAttempt.assignment_id.in_(aid_list))
+        )
+        for aid_row, is_flagged, decision, submitted_at in att_res.all():
+            if is_flagged and decision is None:
+                flagged_counts[aid_row] = flagged_counts.get(aid_row, 0) + 1
+            if submitted_at is None:
+                live_counts[aid_row] = live_counts.get(aid_row, 0) + 1
+
+    def _base_item(a: Assignment) -> dict:
+        c = course_map.get(a.course_id)
+        return {
+            "course_id": a.course_id,
+            "course_code": c.code if c else "",
+            "course_title": c.title if c else "Course",
+            "assignment_id": a.id,
+            "assignment_title": a.title,
+            "deadline": a.deadline.isoformat() if a.deadline else None,
+        }
+
+    grading_queue = sorted(
+        [
+            {
+                **_base_item(a),
+                "pending_count": pending_counts[a.id],
+                "total_submissions": total_sub_counts.get(a.id, 0),
+            }
+            for a in assignments
+            if pending_counts.get(a.id, 0) > 0
+        ],
+        key=lambda item: (-item["pending_count"], item["assignment_id"]),
+    )[:6]
+
+    pending_appeals_queue = sorted(
+        [
+            {
+                **_base_item(a),
+                "pending_appeals": appeal_counts[a.id],
+            }
+            for a in assignments
+            if appeal_counts.get(a.id, 0) > 0
+        ],
+        key=lambda item: (-item["pending_appeals"], item["assignment_id"]),
+    )[:5]
+
+    flagged_exams_queue = sorted(
+        [
+            {
+                **_base_item(a),
+                "flagged_count": flagged_counts.get(a.id, 0),
+                "active_count": live_counts.get(a.id, 0),
+            }
+            for a in assignments
+            if flagged_counts.get(a.id, 0) > 0 or live_counts.get(a.id, 0) > 0
+        ],
+        key=lambda item: (-item["flagged_count"], -item["active_count"], item["assignment_id"]),
+    )[:5]
+
+    return {
+        "stats": {
+            "active_courses": len(courses),
+            "pending_submissions": sum(pending_counts.values()),
+            "pending_appeals": sum(appeal_counts.values()),
+            "flagged_attempts": sum(flagged_counts.values()),
+            "live_exams": sum(live_counts.values()),
+        },
+        "grading_queue": grading_queue,
+        "pending_appeals_queue": pending_appeals_queue,
+        "flagged_exams_queue": flagged_exams_queue,
+    }
+
+
 @router.put("/users/me", response_model=UserResponse)
 async def update_me(
     body: UserUpdateRequest,

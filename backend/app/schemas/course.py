@@ -3,9 +3,12 @@
 from datetime import datetime
 from typing import Optional, List
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.course import DEFAULT_AT_RISK_THRESHOLD, normalize_semester
+
+
+_SEMESTER = r"^(?:(?:Spring|Fall|Summer)(?:\s+|-)20\d{2}|Semester\s+\d{1,2}(?:\.\d)?)$"
 
 
 # ── Master Course ─────────────────────────────────────
@@ -31,6 +34,8 @@ class MasterCourseResponse(BaseModel):
 # ── CLO ───────────────────────────────────────────────
 
 class CLOCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     code: str = Field(..., min_length=1, max_length=20)
     description: str = Field(..., min_length=1)
 
@@ -67,7 +72,7 @@ class EnrollmentResponse(BaseModel):
 class CourseCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     code: str = Field(..., min_length=1, max_length=20)
-    semester: str = Field(..., min_length=1, max_length=50, pattern=r"^(?:(?:Spring|Fall|Summer)(?:\s+|-)\d{4}|Semester\s+\d+(?:\.\d+)?)$")
+    semester: str = Field(..., min_length=1, max_length=50, pattern=_SEMESTER)
     master_course_id: Optional[int] = Field(None, description="ID of the master curriculum course")
     section: Optional[str] = Field("Section A", max_length=50, pattern=r"^Section\s+[A-Za-z0-9-]+$")
     description: Optional[str] = Field(None, max_length=1000)
@@ -88,7 +93,7 @@ class CourseUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=255)
     code: Optional[str] = Field(None, min_length=1, max_length=20)
     section: Optional[str] = Field(None, max_length=50, pattern=r"^Section\s+[A-Za-z0-9-]+$")
-    semester: Optional[str] = Field(None, min_length=1, max_length=50, pattern=r"^(?:(?:Spring|Fall|Summer)(?:\s+|-)\d{4}|Semester\s+\d+(?:\.\d+)?)$")
+    semester: Optional[str] = Field(None, min_length=1, max_length=50, pattern=_SEMESTER)
     description: Optional[str] = Field(None, max_length=1000)
     professor_id: Optional[int] = Field(None, description="Admin-only: reassign course professor")
     at_risk_threshold: Optional[float] = Field(None, ge=0, le=100)

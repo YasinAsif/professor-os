@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional, List
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class UserResponse(BaseModel):
@@ -21,6 +21,8 @@ class UserResponse(BaseModel):
 
 
 class UserUpdateRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     full_name: Optional[str] = Field(None, min_length=2, max_length=255)
 
 

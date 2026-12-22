@@ -4,10 +4,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../../core/network/api_constants.dart';
+import '../../../core/utils/authenticated_download.dart';
 import '../../../core/utils/error_parser.dart';
-import '../../../core/network/dio_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/avatar_helper.dart';
@@ -21,17 +19,24 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
   const AnalyticsDashboardScreen({super.key, required this.courseId});
 
   Future<void> _exportReport(BuildContext context) async {
-    final token = await DioClient.getAccessToken();
-    if (token == null) return;
-    final url = Uri.parse(
-        '${ApiConstants.baseUrl}/courses/$courseId/analytics/pdf?token=$token');
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    } else {
-      if (context.mounted) {
+    try {
+      final ok = await downloadAuthenticatedFile(
+        '/courses/$courseId/analytics/pdf',
+        fallbackFilename: 'course_${courseId}_analytics.pdf',
+      );
+      if (!ok && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Could not trigger report download.'),
+            backgroundColor: AppColors.dangerRose,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not download report: ${ErrorParser.parse(e)}'),
             backgroundColor: AppColors.dangerRose,
           ),
         );
@@ -129,12 +134,20 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
           ),
         ),
         data: (data) {
+          // Empty until the signed-in user is known, e.g. just after a page refresh.
+          if (data.isEmpty) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (data['total_students'] == 0 &&
               (data['distribution'] as List).isEmpty) {
             return Center(
-              child: Text(
-                'No approved grades yet. Analytics will appear after the first submission is graded.',
-                style: GoogleFonts.ibmPlexSans(color: AppColors.textSecondary),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No approved grades yet. Analytics will appear after the first submission is graded.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.ibmPlexSans(color: context.t.ink2),
+                ),
               ),
             );
           }
@@ -142,12 +155,15 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
           return SingleChildScrollView(
             padding: EdgeInsets.all(
                 MediaQuery.sizeOf(context).width < 600 ? 16 : 24),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isDesktop = constraints.maxWidth > 900;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1360),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isDesktop = constraints.maxWidth > 900;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                     Padding(
                       padding: const EdgeInsets.only(bottom: 26),
                       child: Row(
@@ -181,6 +197,14 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
 
                     // HEC OBE Grade Component Breakdown (Midterm /20, Final /50, Internal /30, Total /100)
                     _AssessmentComponentBreakdownRow(data: data, isDesktop: isDesktop),
+                    if ((data['clo_attainment'] as List?)?.isNotEmpty == true) ...[
+                      const SizedBox(height: 24),
+                      _CloAttainmentPanel(
+                        clos: (data['clo_attainment'] as List<dynamic>)
+                            .whereType<Map<String, dynamic>>()
+                            .toList(),
+                      ),
+                    ],
                     const SizedBox(height: 24),
 
                     // Middle Row: Distribution & Radar
@@ -245,11 +269,13 @@ class AnalyticsDashboardScreen extends ConsumerWidget {
                               (data['at_risk_threshold'] as num?)?.toDouble() ??
                                   40.0),
                     ],
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
-          );
+          ),
+        );
         },
       ),
     );
@@ -286,8 +312,8 @@ class _KPIMetricRow extends StatelessWidget {
       ),
       _KPICard(
         title: 'Total Enrolled',
-        value: total,
-        subtitle: 'Active Cohort Students',
+        value: (data['enrolled_students'] ?? total).toString(),
+        subtitle: '$total with grades',
       ),
       _KPICard(
         title: 'At-Risk Students',
@@ -299,10 +325,10 @@ class _KPIMetricRow extends StatelessWidget {
 
     if (isDesktop) {
       return Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
             border: Border(
-          top: BorderSide(color: AppColors.marginRule),
-          bottom: BorderSide(color: AppColors.marginRule),
+          top: BorderSide(color: context.t.border),
+          bottom: BorderSide(color: context.t.border),
         )),
         child: Row(
           children: cards
@@ -314,7 +340,7 @@ class _KPIMetricRow extends StatelessWidget {
                         border: Border(
                           right: e.key == cards.length - 1
                               ? BorderSide.none
-                              : const BorderSide(color: AppColors.marginRule),
+                              : BorderSide(color: context.t.border),
                         ),
                       ),
                       child: e.value,
@@ -327,9 +353,10 @@ class _KPIMetricRow extends StatelessWidget {
       return Column(
         children: cards
             .map((c) => Container(
-                  decoration: const BoxDecoration(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
                       border: Border(
-                          bottom: BorderSide(color: AppColors.marginRule))),
+                          bottom: BorderSide(color: context.t.border))),
                   child: c,
                 ))
             .toList(),
@@ -351,33 +378,36 @@ class _KPICard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(title.toUpperCase(),
-                  style: GoogleFonts.ibmPlexMono(
-                      fontSize: 12,
-                      color: AppColors.inkSecondary,
-                      fontWeight: FontWeight.w600)),
-            ],
-          ),
-          const SizedBox(height: 16),
+          Text(title.toUpperCase(),
+              style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: context.t.ink2,
+                  fontWeight: FontWeight.w600)),
+          const SizedBox(height: 14),
           Text(value,
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 32,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
+                  color: context.t.ink)),
           const SizedBox(height: 4),
           Text(subtitle,
               style: GoogleFonts.ibmPlexSans(
-                  fontSize: 13, color: AppColors.inkSecondary)),
+                  fontSize: 13, color: context.t.ink2)),
         ],
       ),
     );
   }
+}
+
+/// Whole-number axis steps, so counts never repeat as "0, 0, 1, 1".
+double _countInterval(List<dynamic> buckets) {
+  final highest = buckets.fold<num>(
+      0, (top, b) => (b['count'] as num) > top ? b['count'] as num : top);
+  return highest <= 5 ? 1 : (highest / 5).ceilToDouble();
 }
 
 class _HistogramPanel extends StatelessWidget {
@@ -388,30 +418,14 @@ class _HistogramPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     if (data.isEmpty) return const SizedBox.shrink();
 
-    final barGroups = data.asMap().entries.map((e) {
-      final idx = e.key;
-      final bucket = e.value;
-      final count = (bucket['count'] as num).toDouble();
-      return BarChartGroupData(
-        x: idx,
-        barRods: [
-          BarChartRodData(
-            toY: count,
-            color: AppColors.inkPrimary,
-            width: 36,
-            borderRadius: BorderRadius.zero,
-          ),
-        ],
-        showingTooltipIndicators: count > 0 ? [0] : [],
-      );
-    }).toList();
-
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: AppColors.marginRule),
-          right: BorderSide(color: AppColors.marginRule),
+          bottom: BorderSide(color: context.t.border),
+          right: MediaQuery.sizeOf(context).width > 900
+              ? BorderSide(color: context.t.border)
+              : BorderSide.none,
         ),
       ),
       child: Column(
@@ -421,57 +435,85 @@ class _HistogramPanel extends StatelessWidget {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
-          Text('Normal curve & student frequency analysis',
+                  color: context.t.ink)),
+          Text('Students by average mark (%)',
               style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12, color: AppColors.inkSecondary)),
+                  fontSize: 12, color: context.t.ink2)),
           const SizedBox(height: 32),
           SizedBox(
             height: 250,
-            child: BarChart(
-              BarChartData(
-                alignment: BarChartAlignment.spaceAround,
-                barGroups: barGroups,
-                titlesData: FlTitlesData(
-                  show: true,
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      getTitlesWidget: (val, meta) {
-                        final idx = val.toInt();
-                        if (idx >= 0 && idx < data.length) {
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 8.0),
-                            child: Text(data[idx]['label'],
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 12, fontWeight: FontWeight.w500)),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final barW =
+                    (box.maxWidth / (data.length * 2.2)).clamp(12.0, 36.0);
+                final barGroups = data.asMap().entries.map((e) {
+                  final idx = e.key;
+                  final bucket = e.value;
+                  final count = (bucket['count'] as num).toDouble();
+                  return BarChartGroupData(
+                    x: idx,
+                    barRods: [
+                      BarChartRodData(
+                        toY: count,
+                        color: context.t.ink,
+                        width: barW,
+                        borderRadius: BorderRadius.zero,
+                      ),
+                    ],
+                    showingTooltipIndicators: count > 0 ? [0] : [],
+                  );
+                }).toList();
+
+                return BarChart(
+                  BarChartData(
+                    alignment: BarChartAlignment.spaceAround,
+                    barGroups: barGroups,
+                    titlesData: FlTitlesData(
+                      show: true,
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          getTitlesWidget: (val, meta) {
+                            final idx = val.toInt();
+                            if (idx >= 0 && idx < data.length) {
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 8.0),
+                                child: Text(data[idx]['label'],
+                                    style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: context.t.ink2)),
+                              );
+                            }
+                            return const SizedBox.shrink();
+                          },
+                        ),
+                      ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: _countInterval(data),
+                          getTitlesWidget: (val, meta) => Text(
+                              '${val.toInt()}',
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: 11, color: context.t.ink2)),
+                        ),
+                      ),
+                      topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false)),
+                      rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false)),
                     ),
+                    borderData: FlBorderData(show: false),
+                    gridData: FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                        getDrawingHorizontalLine: (v) =>
+                            FlLine(color: context.t.border, strokeWidth: 0.5)),
                   ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 28,
-                      getTitlesWidget: (val, meta) => Text('${val.toInt()}',
-                          style: GoogleFonts.ibmPlexSans(
-                              fontSize: 11, color: AppColors.textSecondary)),
-                    ),
-                  ),
-                  topTitles:
-                      AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                  rightTitles:
-                      AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                ),
-                borderData: FlBorderData(show: false),
-                gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    getDrawingHorizontalLine: (v) =>
-                        FlLine(color: AppColors.border, strokeWidth: 0.5)),
-              ),
+                );
+              },
             ),
           ),
         ],
@@ -500,9 +542,9 @@ class _RadarPanel extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: AppColors.marginRule),
+          bottom: BorderSide(color: context.t.border),
         ),
       ),
       child: Column(
@@ -512,17 +554,17 @@ class _RadarPanel extends StatelessWidget {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
+                  color: context.t.ink)),
           Text('Learning Outcome Mastery',
               style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12, color: AppColors.inkSecondary)),
+                  fontSize: 12, color: context.t.ink2)),
           const SizedBox(height: 24),
           if (data.keys.length < 3)
-            const SizedBox(
+            SizedBox(
               height: 250,
               child: Center(
                   child: Text('Add more criteria to render radar chart.',
-                      style: TextStyle(color: AppColors.textSecondary))),
+                      style: TextStyle(color: context.t.ink2))),
             )
           else
             SizedBox(
@@ -541,8 +583,8 @@ class _RadarPanel extends StatelessWidget {
                     ),
                     dataSets: [
                       RadarDataSet(
-                        fillColor: AppColors.primaryIndigo.withOpacity(0.20),
-                        borderColor: AppColors.primaryIndigo,
+                        fillColor: context.t.accent.withOpacity(0.20),
+                        borderColor: context.t.accent,
                         borderWidth: 2,
                         entryRadius: 4,
                         dataEntries: data.values
@@ -569,9 +611,9 @@ class _WeightagePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: AppColors.marginRule),
+          bottom: BorderSide(color: context.t.border),
         ),
       ),
       child: Column(
@@ -581,16 +623,16 @@ class _WeightagePanel extends StatelessWidget {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
+                  color: context.t.ink)),
           Text('Grading breakdown policy',
               style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12, color: AppColors.inkSecondary)),
+                  fontSize: 12, color: context.t.ink2)),
           const SizedBox(height: 16),
           AssessmentWeightageDonut(
-            quiz: data['quiz_weight'],
-            assignment: data['assignment_weight'],
-            midterm: data['midterm_weight'],
-            finalExam: data['final_weight'],
+            quiz: (data['quiz_weight'] as num?)?.round() ?? 20,
+            assignment: (data['assignment_weight'] as num?)?.round() ?? 20,
+            midterm: (data['midterm_weight'] as num?)?.round() ?? 20,
+            finalExam: (data['final_weight'] as num?)?.round() ?? 40,
           ),
         ],
       ),
@@ -636,9 +678,149 @@ class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
       final repo = ref.read(analyticsRepositoryProvider);
       await repo.refreshAnalytics(widget.courseId, threshold: _threshold);
       ref.invalidate(analyticsDashboardProvider(widget.courseId));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to update threshold: ${ErrorParser.parse(e)}'),
+            backgroundColor: AppColors.dangerRose,
+          ),
+        );
+      }
     } finally {
-      setState(() => _isRefreshing = false);
+      if (mounted) setState(() => _isRefreshing = false);
     }
+  }
+
+  void _showAtRiskStudentSheet(
+    BuildContext context,
+    Map<String, dynamic> student,
+  ) {
+    final name = student['student_name']?.toString() ?? 'Student';
+    final email = student['student_email']?.toString() ?? '';
+    final reason = student['reason']?.toString() ?? 'Below threshold';
+    final avg = (student['average_score'] as num?)?.toDouble() ?? 0.0;
+    final midterm = (student['midterm_score'] as num?)?.toDouble();
+    final fin = (student['final_score'] as num?)?.toDouble();
+    final internal = (student['internal_score'] as num?)?.toDouble();
+    final total = (student['total_score'] as num?)?.toDouble();
+    final gradedCount = (student['graded_assignments'] as num?)?.toInt() ?? 0;
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: context.t.surface,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: AvatarHelper.colorFor(name),
+                    radius: 20,
+                    child: Text(
+                      AvatarHelper.initialsFor(name),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: context.t.ink,
+                          ),
+                        ),
+                        if (email.isNotEmpty)
+                          Text(
+                            email,
+                            style: GoogleFonts.ibmPlexSans(
+                              fontSize: 12,
+                              color: context.t.ink2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: context.t.critBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${avg.toStringAsFixed(1)}%',
+                      style: GoogleFonts.ibmPlexMono(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: context.t.critInk,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Trigger: $reason',
+                style: GoogleFonts.ibmPlexMono(
+                  fontSize: 12,
+                  color: context.t.critInk,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (midterm != null || total != null)
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    _RiskMetricChip(
+                      label: 'Midterm',
+                      value: '${(midterm ?? 0).toStringAsFixed(1)} / 20',
+                    ),
+                    _RiskMetricChip(
+                      label: 'Final',
+                      value: '${(fin ?? 0).toStringAsFixed(1)} / 50',
+                    ),
+                    _RiskMetricChip(
+                      label: 'Internal',
+                      value: '${(internal ?? 0).toStringAsFixed(1)} / 30',
+                    ),
+                    _RiskMetricChip(
+                      label: 'OBE Total',
+                      value: '${(total ?? 0).toStringAsFixed(1)} / 100',
+                    ),
+                    _RiskMetricChip(
+                      label: 'Graded Items',
+                      value: '$gradedCount',
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  'No graded breakdown records available yet for this student.',
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 13,
+                    color: context.t.ink2,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -654,31 +836,34 @@ class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text('At-Risk Students',
                   style: GoogleFonts.ibmPlexSans(
                       fontSize: 22,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.inkPrimary)),
-              const SizedBox(width: 12),
+                      color: context.t.ink)),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                    color: AppColors.feedbackRed.withOpacity(0.12),
+                    color: context.t.critBg,
                     borderRadius: BorderRadius.circular(4)),
                 child: Text('ACTION REQUIRED',
                     style: GoogleFonts.ibmPlexMono(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.feedbackRed)),
+                        color: context.t.critInk)),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Text('Configure Threshold: ${_threshold.toInt()}%',
               style: GoogleFonts.ibmPlexSans(
-                  fontSize: 12, color: AppColors.inkSecondary)),
+                  fontSize: 12, color: context.t.ink2)),
           Row(
             children: [
               Expanded(
@@ -687,7 +872,7 @@ class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
                   min: 0,
                   max: 100,
                   divisions: 20,
-                  activeColor: AppColors.primaryIndigo,
+                  activeColor: context.t.accent,
                   label: '${_threshold.toInt()}%',
                   onChanged: (val) => setState(() => _threshold = val),
                   onChangeEnd: (val) => _applyThreshold(),
@@ -702,12 +887,12 @@ class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
           ),
           const SizedBox(height: 16),
           if (uniqueStudents.isEmpty)
-            const Center(
+            Center(
               child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
+                padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Text('No students currently at risk ✅',
                     style: TextStyle(
-                        color: AppColors.verified,
+                        color: context.t.passInk,
                         fontWeight: FontWeight.w500)),
               ),
             )
@@ -717,46 +902,62 @@ class _AtRiskPanelState extends ConsumerState<_AtRiskPanel> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: uniqueStudents.length,
               separatorBuilder: (_, __) =>
-                  const Divider(color: AppColors.marginRule, height: 1),
+                  Divider(color: context.t.border, height: 1),
               itemBuilder: (context, index) {
                 final s = uniqueStudents[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor:
-                            AvatarHelper.colorFor(s['student_name']),
-                        radius: 18,
-                        child: Text(AvatarHelper.initialsFor(s['student_name']),
-                            style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600)),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(s['student_name'],
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontWeight: FontWeight.w600, fontSize: 14)),
-                            Text(s['reason'],
-                                style: GoogleFonts.ibmPlexMono(
-                                    color: AppColors.feedbackRed,
-                                    fontSize: 12)),
-                          ],
+                return InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _showAtRiskStudentSheet(
+                    context,
+                    Map<String, dynamic>.from(s as Map),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor:
+                              AvatarHelper.colorFor(s['student_name']),
+                          radius: 18,
+                          child: Text(
+                              AvatarHelper.initialsFor(s['student_name']),
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600)),
                         ),
-                      ),
-                      Text(
-                        '${(s['average_score'] as num).toStringAsFixed(1)}%',
-                        style: GoogleFonts.ibmPlexMono(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.feedbackRed),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s['student_name'],
+                                  style: GoogleFonts.ibmPlexSans(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14,
+                                      color: context.t.ink)),
+                              Text(s['reason'],
+                                  style: GoogleFonts.ibmPlexMono(
+                                      color: context.t.critInk, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${(s['average_score'] as num).toStringAsFixed(1)}%',
+                          style: GoogleFonts.ibmPlexMono(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: context.t.critInk),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: context.t.ink3,
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -775,9 +976,11 @@ class _TrendPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          right: BorderSide(color: AppColors.marginRule),
+          right: MediaQuery.sizeOf(context).width > 900
+              ? BorderSide(color: context.t.border)
+              : BorderSide.none,
         ),
       ),
       child: Column(
@@ -787,17 +990,17 @@ class _TrendPanel extends StatelessWidget {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary)),
+                  color: context.t.ink)),
           Text('Average student progression over time',
               style: GoogleFonts.ibmPlexMono(
-                  fontSize: 12, color: AppColors.inkSecondary)),
+                  fontSize: 12, color: context.t.ink2)),
           const SizedBox(height: 32),
           if (data.isEmpty)
-            const SizedBox(
+            SizedBox(
               height: 250,
               child: Center(
                   child: Text('Not enough data for trend line.',
-                      style: TextStyle(color: AppColors.textSecondary))),
+                      style: TextStyle(color: context.t.ink2))),
             )
           else
             SizedBox(
@@ -808,7 +1011,7 @@ class _TrendPanel extends StatelessWidget {
                     show: true,
                     drawVerticalLine: false,
                     getDrawingHorizontalLine: (v) =>
-                        FlLine(color: AppColors.border, strokeWidth: 0.5),
+                        FlLine(color: context.t.border, strokeWidth: 0.5),
                   ),
                   titlesData: FlTitlesData(
                     bottomTitles: AxisTitles(
@@ -839,7 +1042,7 @@ class _TrendPanel extends StatelessWidget {
                               child: Text(title,
                                   style: GoogleFonts.ibmPlexSans(
                                       fontSize: 10,
-                                      color: AppColors.textSecondary,
+                                      color: context.t.ink2,
                                       fontWeight: FontWeight.w500)),
                             );
                           }
@@ -853,13 +1056,13 @@ class _TrendPanel extends StatelessWidget {
                         reservedSize: 36,
                         getTitlesWidget: (val, meta) => Text('${val.toInt()}%',
                             style: GoogleFonts.ibmPlexSans(
-                                fontSize: 10, color: AppColors.textSecondary)),
+                                fontSize: 10, color: context.t.ink2)),
                       ),
                     ),
-                    topTitles:
-                        AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles:
-                        AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false)),
+                    rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false)),
                   ),
                   minY: 0,
                   maxY: 100,
@@ -873,16 +1076,16 @@ class _TrendPanel extends StatelessWidget {
                               (e.value['average_score'] as num).toDouble()))
                           .toList(),
                       isCurved: true,
-                      color: AppColors.primaryIndigo,
+                      color: context.t.accent,
                       barWidth: 3.5,
                       isStrokeCapRound: true,
-                      dotData: FlDotData(show: true),
+                      dotData: const FlDotData(show: true),
                       belowBarData: BarAreaData(
                         show: true,
                         gradient: LinearGradient(
                           colors: [
-                            AppColors.primaryIndigo.withOpacity(0.25),
-                            AppColors.primaryIndigo.withOpacity(0.01),
+                            context.t.accent.withOpacity(0.25),
+                            context.t.accent.withOpacity(0.01),
                           ],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
@@ -899,11 +1102,11 @@ class _TrendPanel extends StatelessWidget {
   }
 }
 
-
 class _AssessmentComponentBreakdownRow extends StatelessWidget {
   final Map<String, dynamic> data;
   final bool isDesktop;
-  const _AssessmentComponentBreakdownRow({required this.data, required this.isDesktop});
+  const _AssessmentComponentBreakdownRow(
+      {required this.data, required this.isDesktop});
 
   @override
   Widget build(BuildContext context) {
@@ -915,36 +1118,40 @@ class _AssessmentComponentBreakdownRow extends StatelessWidget {
     final cards = [
       _ComponentCard(
         title: 'Midterm Average',
-        value: '${mid.toStringAsFixed(1)} / 20',
+        value: data['midterm_graded'] == false
+            ? 'Not graded'
+            : '${mid.toStringAsFixed(1)} / 20',
         subtitle: 'Max 20 marks (Fixed)',
-        color: const Color(0xFF2648C8),
+        color: context.t.accentInk,
       ),
       _ComponentCard(
         title: 'Final Exam Average',
-        value: '${fin.toStringAsFixed(1)} / 50',
+        value: data['final_graded'] == false
+            ? 'Not graded'
+            : '${fin.toStringAsFixed(1)} / 50',
         subtitle: 'Max 50 marks (Fixed)',
-        color: const Color(0xFF2648C8),
+        color: context.t.accentInk,
       ),
       _ComponentCard(
         title: 'Internal Combined',
         value: '${intScore.toStringAsFixed(1)} / 30',
         subtitle: 'Quiz, Assign, Proj (Max 30)',
-        color: const Color(0xFFF59E0B),
+        color: context.t.warnInk,
       ),
       _ComponentCard(
         title: 'Total OBE Score',
         value: '${total.toStringAsFixed(1)} / 100',
         subtitle: 'Composite Average (Max 100)',
-        color: const Color(0xFF2648C8),
+        color: context.t.accentInk,
       ),
     ];
 
     if (isDesktop) {
       return Container(
         decoration: BoxDecoration(
-          color: AppColors.bgSurface,
+          color: context.t.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.marginRule),
+          border: Border.all(color: context.t.border),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Column(
@@ -957,7 +1164,7 @@ class _AssessmentComponentBreakdownRow extends StatelessWidget {
                 style: GoogleFonts.ibmPlexSans(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: context.t.ink,
                 ),
               ),
             ),
@@ -977,6 +1184,7 @@ class _AssessmentComponentBreakdownRow extends StatelessWidget {
       );
     } else {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: cards
             .map((c) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -1003,11 +1211,12 @@ class _ComponentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.04),
+        color: color.withOpacity(0.06),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withOpacity(0.22)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1022,11 +1231,204 @@ class _ComponentCard extends StatelessWidget {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary)),
+                  color: context.t.ink)),
           const SizedBox(height: 2),
           Text(subtitle,
               style: GoogleFonts.ibmPlexSans(
-                  fontSize: 11, color: AppColors.textMuted)),
+                  fontSize: 11, color: context.t.ink2)),
+        ],
+      ),
+    );
+  }
+}
+
+class _RiskMetricChip extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _RiskMetricChip({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: context.t.canvas,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: context.t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: GoogleFonts.ibmPlexMono(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: context.t.ink2,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: context.t.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CloAttainmentPanel extends StatelessWidget {
+  final List<Map<String, dynamic>> clos;
+
+  const _CloAttainmentPanel({required this.clos});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: context.t.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'CLO Attainment & OBE Mastery',
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: context.t.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Course learning outcome mastery aggregated from linked graded assessments',
+            style: GoogleFonts.ibmPlexSans(
+              fontSize: 12.5,
+              color: context.t.ink2,
+            ),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 720;
+              final cards = clos.map((clo) {
+                final code = clo['clo_code']?.toString() ?? 'CLO';
+                final desc = clo['clo_description']?.toString() ?? '';
+                final avgPct = (clo['average_pct'] as num?)?.toDouble() ?? 0.0;
+                final passPct = (clo['passing_pct'] as num?)?.toDouble() ?? 0.0;
+                final aCount = (clo['assignment_count'] as num?)?.toInt() ?? 0;
+                final gradedCount =
+                    (clo['graded_submissions'] as num?)?.toInt() ?? 0;
+                final tone = avgPct >= 70
+                    ? context.t.passInk
+                    : (avgPct >= 50 ? context.t.warnInk : context.t.critInk);
+
+                return Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: context.t.canvas,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: context.t.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: context.t.accentSoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              code,
+                              style: GoogleFonts.ibmPlexMono(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: context.t.accentInk,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${avgPct.toStringAsFixed(1)}% avg',
+                            style: GoogleFonts.ibmPlexMono(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: tone,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (desc.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          desc,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 13,
+                            color: context.t.ink,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      LinearProgressIndicator(
+                        value: (avgPct / 100.0).clamp(0.0, 1.0),
+                        minHeight: 6,
+                        borderRadius: BorderRadius.circular(4),
+                        backgroundColor: context.t.surface2,
+                        color: tone,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '$aCount assessments • $gradedCount graded • ${passPct.toStringAsFixed(0)}% >= 50%',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 11,
+                          color: context.t.ink2,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList();
+
+              if (!twoCols) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 12),
+                      cards[i],
+                    ],
+                  ],
+                );
+              }
+
+              final itemWidth = (constraints.maxWidth - 14) / 2;
+              return Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: cards
+                    .map((c) => SizedBox(width: itemWidth, child: c))
+                    .toList(),
+              );
+            },
+          ),
         ],
       ),
     );

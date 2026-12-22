@@ -3,11 +3,12 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from starlette.staticfiles import NotModifiedResponse
 
 from app.core.config import get_settings
 from app.db.base import engine
@@ -201,7 +202,16 @@ async def ready():
 # ── Serve Flutter Web App ─────────────────────────────
 if STATIC_DIR.exists():
     # Serve static assets (JS, CSS, icons, etc.)
-    app.mount("/static_assets", StaticFiles(directory=str(STATIC_DIR)), name="static_assets")
+    static_files = StaticFiles(directory=str(STATIC_DIR))
+    app.mount("/static_assets", static_files, name="static_assets")
+
+    def _revalidated(request: Request, path: Path) -> Response:
+        """Flutter reuses file names between builds, so browsers must ask before using a saved copy.
+        Unchanged files answer 304 without being sent again."""
+        response = FileResponse(path, headers={"Cache-Control": "no-cache"}, stat_result=path.stat())
+        if static_files.is_not_modified(response.headers, request.headers):
+            return NotModifiedResponse(response.headers)
+        return response
 
     @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
     async def serve_flutter(request: Request, full_path: str):
@@ -229,29 +239,15 @@ if STATIC_DIR.exists():
         except (ValueError, RuntimeError):
             raise HTTPException(status_code=403, detail="Access denied.")
 
-        # Cache immutable static assets (wasm, fonts, images) for performance, but serve main.dart.js and html with no-cache
-        file_suffix = file_path.suffix.lower()
-        file_name_lower = file_path.name.lower()
-        if file_suffix in {".wasm", ".ttf", ".woff", ".woff2", ".otf", ".png", ".jpg", ".jpeg", ".svg", ".ico"} or ("canvaskit" in file_name_lower and file_suffix == ".js"):
-            headers = {
-                "Cache-Control": "public, max-age=31536000, immutable",
-            }
-        else:
-            headers = {
-                "Cache-Control": "no-cache, must-revalidate, max-age=0",
-                "Pragma": "no-cache",
-                "Expires": "0",
-            }
-
         if file_path.is_file():
-            return FileResponse(str(file_path), headers=headers)
+            return _revalidated(request, file_path)
 
         # Do not return index.html for missing file/asset requests with an extension
         if file_path.suffix:
             raise HTTPException(status_code=404, detail="Resource not found.")
 
         # Fallback to index.html for Flutter router
-        return FileResponse(str(STATIC_DIR / "index.html"), headers=headers)
+        return _revalidated(request, STATIC_DIR / "index.html")
 else:
     @app.get("/")
     async def root():

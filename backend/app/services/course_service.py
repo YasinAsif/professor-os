@@ -4,15 +4,17 @@ import csv
 import io
 from typing import List, Optional
 
+from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.course import (
-    CLO, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester, semester_key,
+    CLO, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester, same_semester,
 )
 from app.db.base import lock_row
+from app.models.assignment import assignment_clo_table
 from app.models.user import User
 from app.schemas.course import CourseCreate, CourseUpdate
 from app.services.student_access import can_student_join_course
@@ -36,6 +38,27 @@ _OFFERING_UNIQUE = {
     "uq_courses_active_offering": "This course section is already assigned for this semester.",
 }
 _CLO_UNIQUE = {"uq_clos_course_code": "This CLO code already exists in this course."}
+
+
+_OWNER_ENROLL = "This person already teaches the course."
+
+
+def _read_roster(content: bytes) -> csv.DictReader:
+    """Open a roster CSV as Excel really saves it: UTF-8, UTF-16 or Windows text; comma,
+    semicolon or tab separated; headers in any letter case."""
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = content.decode("utf-16", errors="replace")
+    else:
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = content.decode("cp1252", errors="replace")
+    header = text.lstrip().split("\n", 1)[0]
+    reader = csv.DictReader(io.StringIO(text.lstrip()), delimiter=max(",;\t", key=header.count))
+    reader.fieldnames = [(name or "").strip().lower() for name in reader.fieldnames or []]
+    if "email" not in reader.fieldnames:
+        raise ValueError("The file needs a header row with an 'email' column.")
+    return reader
 
 
 def _validate_enrollee(user: User, role: str) -> Optional[str]:
@@ -71,7 +94,7 @@ class CourseService:
         """
         stmt = select(Course).where(
             func.lower(Course.section) == section.lower(),
-            semester_key(Course.semester) == normalize_semester(semester).lower(),
+            same_semester(Course.semester, semester),
             Course.is_archived.isnot(True),
         )
         if master_course_id:
@@ -307,17 +330,22 @@ class CourseService:
         
         return course
 
-    async def verify_course_management_access(self, course_id: int, user: User) -> Course:
-        """Verify user can manage course (edit enrollments, CLOs, etc.)."""
+    async def verify_course_management_access(
+        self, course_id: int, user: User, *, active_only: bool = False
+    ) -> Course:
+        """Verify user can manage course (edit enrollments, CLOs, etc.).
+
+        `active_only` also refuses archived courses, for calls that add or change content.
+        """
         course = await self.get_course(course_id)
-        
+
         # Only professor owner or admin can manage
-        if user.role == "admin":
-            return course
-        
-        if user.role != "professor" or course.professor_id != user.id:
+        if user.role != "admin" and (user.role != "professor" or course.professor_id != user.id):
             raise PermissionError("No permission to manage this course.")
-        
+        if active_only and course.is_archived:
+            raise HTTPException(
+                status_code=409, detail="This course is archived. Restore it before making changes."
+            )
         return course
 
     async def update_course(self, course_id: int, data: CourseUpdate, user: User) -> Course:
@@ -424,7 +452,6 @@ class CourseService:
         return course
 
     async def delete_course(self, course_id: int, user: User) -> None:
-        from fastapi import HTTPException
         from app.models.assignment import Assignment
         from app.models.exam_attempt import ExamAttempt
 
@@ -477,7 +504,7 @@ class CourseService:
                 Enrollment.role == "student",
                 Course.id != course.id,
                 Course.is_archived.isnot(True),
-                semester_key(Course.semester) == normalize_semester(course.semester or "").lower(),
+                same_semester(Course.semester, course.semester or ""),
             )
         )
         if course.master_course_id is not None:
@@ -501,10 +528,12 @@ class CourseService:
         )
         if result.scalar_one_or_none():
             raise ValueError("User already enrolled.")
+        course = await self.db.get(Course, course_id)
+        if not course:
+            raise ValueError("Course not found.")
+        if course.professor_id == user_id:
+            raise ValueError(_OWNER_ENROLL)
         if role == "student":
-            course = await self.db.get(Course, course_id)
-            if not course:
-                raise ValueError("Course not found.")
             await lock_row(self.db, User, user_id)
             await self._ensure_no_other_section_enrollment(course, user_id)
         enrollment = Enrollment(course_id=course_id, user_id=user_id, role=role)
@@ -525,9 +554,9 @@ class CourseService:
     async def import_enrollments_csv(self, course_id: int, file_content: bytes) -> dict:
         created = 0
         errors = []
-        text = file_content.decode("utf-8-sig")
-        reader = csv.DictReader(io.StringIO(text))
-        rows = list(enumerate(reader, start=2))
+        rows = list(enumerate(_read_roster(file_content), start=2))
+        if not rows:
+            raise ValueError("The file has no students in it.")
         normalized = []
         emails = set()
         for row_num, row in rows:
@@ -568,6 +597,9 @@ class CourseService:
             reason = _validate_enrollee(user, role)
             if reason:
                 errors.append({"row": row_num, "email": email, "reason": reason})
+                continue
+            if course is not None and course.professor_id == user.id:
+                errors.append({"row": row_num, "email": email, "reason": _OWNER_ENROLL})
                 continue
             if user.id in seen_ids:
                 errors.append({"row": row_num, "email": email, "reason": "Already enrolled."})
@@ -617,6 +649,16 @@ class CourseService:
         clo = result.scalar_one_or_none()
         if not clo:
             raise ValueError("CLO not found.")
+        linked = await self.db.scalar(
+            select(func.count()).select_from(assignment_clo_table)
+            .where(assignment_clo_table.c.clo_id == clo_id)
+        )
+        if linked:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{clo.code} is linked to {linked} assessment{'' if linked == 1 else 's'}. "
+                "Link them to another CLO before deleting it.",
+            )
         await self.db.delete(clo)
         await self.db.flush()
 

@@ -781,17 +781,9 @@ async def trigger_ai_grading(
                 student_submission_content=content,
                 submission_type=submission.submission_type or "text",
             )
-            submission.score = fallback_eval.total_score
-            from app.services.grading_pipeline import apply_late_penalty_if_applicable
-            apply_late_penalty_if_applicable(assignment, submission)
-            submission.feedback = fallback_eval.student_feedback
-            submission.status = "graded"
-            submission.graded_by_id = user.id
-            submission.graded_at = datetime.now(timezone.utc)
-            submission.evaluator_model = "fallback_rubric_evaluator"
-            submission.evaluation_metadata = json.dumps({
-                "total_score": submission.score,
-                "raw_ai_score": fallback_eval.total_score,
+            # A keyword-based draft is never a grade: keep the work pending for a human.
+            draft = {
+                "proposed_score": fallback_eval.total_score,
                 "max_marks": fallback_eval.max_marks,
                 "percentage": fallback_eval.percentage,
                 "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
@@ -801,22 +793,18 @@ async def trigger_ai_grading(
                 "triage_reasons": ["llm_fallback_used"],
                 "student_feedback": fallback_eval.student_feedback,
                 "evaluation_timestamp": datetime.now(timezone.utc).isoformat(),
-            })
+            }
+            submission.evaluator_model = "fallback_rubric_evaluator"
+            submission.evaluation_metadata = json.dumps(draft)
             await db.commit()
             return {
-                "status": submission.status,
+                **draft,
+                "status": "needs_review",
                 "mode": "fallback_evaluation",
                 "submission_id": sid,
-                "score": submission.score,
-                "max_marks": fallback_eval.max_marks,
-                "percentage": fallback_eval.percentage,
-                "feedback": submission.feedback,
-                "diagnostic_reasoning": fallback_eval.diagnostic_reasoning,
-                "criteria_evaluations": [c.model_dump() for c in fallback_eval.criteria_evaluations],
-                "needs_review": True,
-                "review_reasons": ["llm_fallback_used"],
-                "triage_reasons": ["llm_fallback_used"],
-                "message": "LLM unavailable; fallback heuristic draft applied (requires instructor review).",
+                "score": fallback_eval.total_score,
+                "feedback": fallback_eval.student_feedback,
+                "message": "LLM unavailable; fallback heuristic draft held for instructor review.",
             }
 
 

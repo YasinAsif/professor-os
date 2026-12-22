@@ -111,3 +111,56 @@ def test_fallback_rubric_evaluation_produces_valid_grading():
     assert eval_res.needs_review is True
     assert "llm_fallback_used" in eval_res.review_reasons
 
+
+
+# ── AI failures must never become grades ─────────────
+
+_RUBRIC = [{"name": n, "weight": w, "max_score": w} for n, w in (("Accuracy", 50), ("Clarity", 50))]
+
+
+def _evaluation(*scores):
+    from app.services.grading_pipeline import GradingEvaluationSchema
+
+    return GradingEvaluationSchema.model_validate({
+        "diagnostic_reasoning": "ok", "max_marks": 100, "total_score": sum(s for _, s in scores),
+        "criteria_evaluations": [
+            {"criterion_name": n, "weight": 50, "max_score": 50, "score_awarded": s, "rationale": "r"}
+            for n, s in scores
+        ],
+    })
+
+
+def _grade_with(monkeypatch, *replies):
+    from app.services import grading_pipeline
+
+    calls = []
+
+    class Client:
+        def complete_structured(self, **kwargs):
+            calls.append(kwargs["messages"])
+            reply = replies[len(calls) - 1]
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+    monkeypatch.setattr(grading_pipeline, "get_llm_client", lambda: Client())
+    result = grading_pipeline._grade_submission_core("Essay", "Explain it.", 100, _RUBRIC, "A normal student answer.")
+    return result, calls
+
+
+def test_skipped_criterion_is_asked_for_again(monkeypatch):
+    result, calls = _grade_with(
+        monkeypatch, _evaluation(("Accuracy", 40)), _evaluation(("Accuracy", 40), ("Clarity", 30))
+    )
+    assert result.total_score == 70
+    assert "Clarity" in calls[1][-1]["content"] and "Accuracy" not in calls[1][-1]["content"]
+
+
+def test_criterion_skipped_twice_is_refused(monkeypatch):
+    with pytest.raises(ValueError, match="Clarity"):
+        _grade_with(monkeypatch, _evaluation(("Accuracy", 40)), _evaluation(("Accuracy", 40)))
+
+
+def test_ai_outage_is_reported_instead_of_guessing_a_mark(monkeypatch):
+    with pytest.raises(RuntimeError, match="AI down"):
+        _grade_with(monkeypatch, RuntimeError("AI down"))

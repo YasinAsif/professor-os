@@ -1,7 +1,7 @@
 """ProfessorOS – Submission schemas."""
 
 from datetime import datetime
-from typing import Optional, List
+from typing import Dict, Optional, List
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +17,7 @@ class SubmissionGrade(BaseModel):
     score: float = Field(..., ge=0, allow_inf_nan=False)
     feedback: Optional[str] = None
     expected_graded_at: Optional[datetime] = None
+    rubric_levels: Optional[Dict[str, str]] = None  # criterion name -> level; None leaves it unchanged
 
 
 class SubmissionResponse(BaseModel):

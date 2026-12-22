@@ -169,6 +169,7 @@ async def get_my_course_grades(
         internal_score=grade["internal_score"],
         total_score=grade["total_score"],
         letter_grade=grade["letter_grade"],
+        grade_point=grade["grade_point"],
         is_passing=grade["is_passing"],
         midterm_graded=grade["midterm_graded"],
         final_graded=grade["final_graded"],
@@ -309,7 +310,7 @@ async def enroll_user(
     svc = CourseService(db)
     try:
         # Verify access - only course professor or admin can enroll users
-        await svc.verify_course_management_access(course_id, user)
+        await svc.verify_course_management_access(course_id, user, active_only=True)
         user_id = body.user_id
         if user_id is None and body.email:
             from sqlalchemy import select
@@ -446,7 +447,7 @@ async def enroll_csv(
     svc = CourseService(db)
     try:
         # Verify access - only course professor or admin can bulk enroll
-        await svc.verify_course_management_access(course_id, user)
+        await svc.verify_course_management_access(course_id, user, active_only=True)
         if not (file.filename or '').lower().endswith('.csv'):
             raise HTTPException(status_code=400, detail='Only .csv files are supported.')
         content = await _read_upload_with_limit(file, MAX_ROSTER_CSV_BYTES)
@@ -484,7 +485,7 @@ async def create_clo(
     svc = CourseService(db)
     try:
         # Verify access - only course professor or admin can create CLOs
-        await svc.verify_course_management_access(course_id, user)
+        await svc.verify_course_management_access(course_id, user, active_only=True)
         clo = await svc.create_clo(course_id, body.code, body.description)
         return CLOResponse.model_validate(clo)
     except (ValueError, PermissionError) as e:
@@ -501,7 +502,7 @@ async def delete_clo(
     svc = CourseService(db)
     try:
         # Verify access - only course professor or admin can delete CLOs
-        await svc.verify_course_management_access(course_id, user)
+        await svc.verify_course_management_access(course_id, user, active_only=True)
         await svc.delete_clo(course_id, clo_id)
         return {"message": "CLO deleted."}
     except (ValueError, PermissionError) as e:
@@ -519,7 +520,7 @@ async def delegate_ta(
     svc = CourseService(db)
     try:
         # Verify access - only course professor or admin can delegate TA role
-        await svc.verify_course_management_access(course_id, user)
+        await svc.verify_course_management_access(course_id, user, active_only=True)
         target_user_id = body.user_id
         if target_user_id is None and body.email:
             from sqlalchemy import select
@@ -721,7 +722,7 @@ async def export_course_gradebook_csv(
     header = ["Student ID", "Student Name", "Email"]
     for a in assignments:
         header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks})"))
-    header.extend(["Total Earned", "Total Possible", "Overall Percentage", "Grade So Far (%)", "HEC Letter Grade"])
+    header.extend(["Total Earned", "Total Possible", "Overall Percentage", "Grade So Far (%)", "Letter Grade", "Grade Point"])
     writer.writerow(header)
 
     for e in students:
@@ -748,6 +749,7 @@ async def export_course_gradebook_csv(
         row.extend([
             round(total_earned, 2), round(total_possible, 2), grade["total_score"],
             "-" if so_far is None else so_far, grade["letter_grade"],
+            "-" if so_far is None else f"{grade['grade_point']:.2f}",
         ])
         writer.writerow(row)
 

@@ -8,7 +8,7 @@ final analyticsRepositoryProvider = Provider((ref) => AnalyticsRepository());
 
 final analyticsDashboardProvider =
     FutureProvider.family<Map<String, dynamic>, int>((ref, courseId) async {
-  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  final uid = await signedInUserId(ref);
   if (uid == null) return <String, dynamic>{};
   final repo = ref.read(analyticsRepositoryProvider);
   return await repo.getDashboard(courseId);

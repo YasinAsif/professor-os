@@ -11,6 +11,7 @@ import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
+import 'widgets/professor_command_center.dart';
 
 class CourseListScreen extends ConsumerStatefulWidget {
   const CourseListScreen({super.key});
@@ -239,13 +240,23 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
     final isAdmin = role == 'admin';
     final isProf = role == 'professor' || role == 'admin';
     final coursesAsync = ref.watch(courseListProvider);
+    final profDash = isProf ? ref.watch(professorDashboardProvider).valueOrNull : null;
+    final activeCourses = (coursesAsync.valueOrNull?['courses'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .where((c) => c['is_archived'] != true)
+        .toList();
 
     final bgPage = context.t.canvas;
-    final surfaceColor = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final surfaceColor = context.t.surface;
     final ruleColor = context.t.border;
     final inkPrimary = context.t.ink;
     final inkSecondary = context.t.ink2;
-    final isNarrow = MediaQuery.sizeOf(context).width < 640;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final isNarrow = screenW < 640;
+    final outerPad = ((screenW - 1380) / 2).clamp(
+      isNarrow ? 20.0 : 34.0,
+      double.infinity,
+    );
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -279,10 +290,12 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ProfBreadcrumbs(
-                      items: [
-                        BreadcrumbItem(label: 'Home', path: homePath),
-                        const BreadcrumbItem(label: 'Courses'),
-                      ],
+                      items: homePath == '/courses'
+                          ? const [BreadcrumbItem(label: 'Courses')]
+                          : [
+                              BreadcrumbItem(label: 'Home', path: homePath),
+                              const BreadcrumbItem(label: 'Courses'),
+                            ],
                     ),
                     Text(
                       isProf ? 'Your courses' : 'My courses',
@@ -311,8 +324,8 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         Container(
                           width: 7,
                           height: 7,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF2648C8),
+                          decoration: BoxDecoration(
+                            color: context.t.accent,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -331,12 +344,14 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                   ],
                 );
 
+                final canJoin = role == 'student' || role == 'ta';
+                final hasActionBtn = isAdmin || canJoin;
                 final actionButton = isAdmin
                     ? ElevatedButton.icon(
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Create Course'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF2648C8),
+                          backgroundColor: context.t.accent,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 18,
@@ -349,7 +364,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         ),
                         onPressed: () => context.go('/courses/new'),
                       )
-                    : (role == 'student' || role == 'ta'
+                    : (canJoin
                           ? ElevatedButton.icon(
                               icon: const Icon(
                                 Icons.group_add_rounded,
@@ -357,7 +372,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                               ),
                               label: const Text('Join Course'),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF2648C8),
+                                backgroundColor: context.t.accent,
                                 foregroundColor: Colors.white,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 18,
@@ -375,9 +390,9 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
 
                 return Padding(
                   padding: EdgeInsets.fromLTRB(
+                    outerPad,
                     isNarrow ? 20 : 34,
-                    isNarrow ? 24 : 34,
-                    isNarrow ? 20 : 34,
+                    outerPad,
                     18,
                   ),
                   child: isNarrow
@@ -385,15 +400,17 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             heading,
-                            const SizedBox(height: 16),
-                            actionButton,
+                            if (hasActionBtn) ...[
+                              const SizedBox(height: 16),
+                              actionButton,
+                            ],
                           ],
                         )
                       : Row(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Expanded(child: heading),
-                            actionButton,
+                            if (hasActionBtn) actionButton,
                           ],
                         ),
                 );
@@ -401,10 +418,27 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
             ),
           ),
 
+          if (isProf && profDash != null)
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(outerPad, 0, outerPad, 16),
+              sliver: SliverToBoxAdapter(
+                child: ProfessorCommandCenter(
+                  dashboardData: profDash,
+                  activeCourses: activeCourses,
+                  onOpenAssignment: (cid, aid) =>
+                      context.go('/courses/$cid/assignments/$aid'),
+                  onNewAssessment: (cid) =>
+                      context.go('/courses/$cid/assignments/new'),
+                  onOpenAnalytics: (cid) =>
+                      context.go('/courses/$cid/analytics'),
+                ),
+              ),
+            ),
+
           // Search and Filter Bar
           SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: isNarrow ? 20 : 34),
+              padding: EdgeInsets.symmetric(horizontal: outerPad),
               child: Column(
                 children: [
                   Row(
@@ -507,9 +541,9 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
           // Course Grid / List
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
-              isNarrow ? 20 : 34,
+              outerPad,
               12,
-              isNarrow ? 20 : 34,
+              outerPad,
               30,
             ),
             sliver: coursesAsync.when(
@@ -631,9 +665,8 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         crossAxisCount: crossAxisCount,
                         crossAxisSpacing: 14,
                         mainAxisSpacing: 14,
-                        // Leave extra vertical room for the course metadata
-                        // at phone widths and under text scaling.
-                        childAspectRatio: crossAxisCount == 1 ? 1.7 : 1.22,
+                        // Consistent card height accommodating multi-section chips across 360px-1920px.
+                        mainAxisExtent: crossAxisCount == 1 ? 288 : 284,
                       ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final group = courseGroups[index];
@@ -642,11 +675,13 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                           isProf: isProf,
                           isDark: isDark,
                           onUnarchive: (isProf && group.isArchived)
-                              ? (cid) async {
+                              ? (cids) async {
                                   try {
-                                    await CourseRepository().unarchiveCourse(cid);
+                                    for (final cid in cids) {
+                                      await CourseRepository().unarchiveCourse(cid);
+                                      ref.invalidate(courseDetailProvider(cid));
+                                    }
                                     ref.invalidate(courseListProvider);
-                                    ref.invalidate(courseDetailProvider(cid));
                                     if (mounted) {
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(const SnackBar(
@@ -754,7 +789,7 @@ class _CourseCard extends StatefulWidget {
   final _CourseGroup group;
   final bool isProf;
   final bool isDark;
-  final Future<void> Function(int courseId)? onUnarchive;
+  final Future<void> Function(List<int> courseIds)? onUnarchive;
 
   const _CourseCard({
     required this.group,
@@ -822,7 +857,7 @@ class _CourseCardState extends State<_CourseCard> {
                         ),
                       ),
                       subtitle: Text(
-                        '$stuCount students',
+                        '$stuCount student${stuCount == 1 ? '' : 's'}',
                         style: GoogleFonts.ibmPlexSans(
                           fontSize: 12.5,
                           color: context.t.ink2,
@@ -916,7 +951,7 @@ class _CourseCardState extends State<_CourseCard> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF2648C8).withOpacity(0.1),
+                            color: context.t.accentSoft,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -924,7 +959,7 @@ class _CourseCardState extends State<_CourseCard> {
                             style: GoogleFonts.ibmPlexMono(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF2648C8),
+                              color: context.t.accentInk,
                             ),
                           ),
                         ),
@@ -936,9 +971,7 @@ class _CourseCardState extends State<_CourseCard> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: hasMultipleSections
-                                  ? const Color(0xFF2648C8).withOpacity(0.12)
-                                  : const Color(0xFF2648C8).withOpacity(0.1),
+                              color: context.t.accentSoft,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -948,9 +981,7 @@ class _CourseCardState extends State<_CourseCard> {
                               style: GoogleFonts.ibmPlexSans(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
-                                color: hasMultipleSections
-                                    ? const Color(0xFF2648C8)
-                                    : const Color(0xFF2648C8),
+                                color: context.t.accentInk,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -963,8 +994,17 @@ class _CourseCardState extends State<_CourseCard> {
                     const SizedBox(width: 6),
                     InkWell(
                       onTap: () {
-                        final cid = primaryCourse['id'] as int?;
-                        if (cid != null) widget.onUnarchive!(cid);
+                        final archivedIds = sections
+                            .where((s) => s['is_archived'] == true)
+                            .map((s) => (s['id'] as num?)?.toInt())
+                            .whereType<int>()
+                            .toList();
+                        if (archivedIds.isNotEmpty) {
+                          widget.onUnarchive!(archivedIds);
+                        } else {
+                          final cid = (primaryCourse['id'] as num?)?.toInt();
+                          if (cid != null) widget.onUnarchive!([cid]);
+                        }
                       },
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
@@ -1170,7 +1210,7 @@ class _CourseCardState extends State<_CourseCard> {
                           Text(
                             hasMultipleSections
                                 ? '${group.totalEnrollment} students (${sections.length} sec)'
-                                : '${primaryCourse['enrollment_count'] ?? 0} students',
+                                : '${primaryCourse['enrollment_count'] ?? 0} student${primaryCourse['enrollment_count'] == 1 ? '' : 's'}',
                             style: GoogleFonts.ibmPlexSans(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,

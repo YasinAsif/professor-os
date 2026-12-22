@@ -4,6 +4,7 @@ import json
 import re
 from typing import List, Optional
 
+from fastapi import HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -221,9 +222,42 @@ def internal_weight_used(assignments, *, quizzes: bool, exclude_id: Optional[int
     )
 
 
+def _question_paper(description: Optional[str]):
+    """The part of a description students are marked on; the instructions may still be reworded."""
+    try:
+        payload = json.loads(description or "")
+        return payload["questions"]
+    except (ValueError, KeyError, TypeError):
+        return (description or "").strip()
+
+
 class AssignmentService:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def _ensure_no_student_work(self, assignment_id: int, what: str) -> None:
+        """Students must be marked against what they were given, so freeze it once they start."""
+        from app.models.exam_attempt import ExamAttempt
+
+        for model in (Submission, ExamAttempt):
+            found = await self.db.execute(
+                select(model.id).where(model.assignment_id == assignment_id).limit(1)
+            )
+            if found.first():
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{what} cannot change once students have started or submitted work.",
+                )
+
+    async def delete_rubric(self, assignment_id: int) -> bool:
+        """Delete the rubric; False when there is none."""
+        rubric = await self.get_rubric(assignment_id)
+        if not rubric:
+            return False
+        await self._ensure_no_student_work(assignment_id, "The rubric")
+        await self.db.delete(rubric)
+        await self.db.commit()
+        return True
 
     async def _check_weight_split(self, course_id, category, weightage, existing, exclude_id=None) -> None:
         """Keep quizzes and assignments/projects inside the split set for the course."""
@@ -451,7 +485,6 @@ class AssignmentService:
         await self.db.flush()
 
     async def update_assignment(self, assignment_id: int, data: AssignmentUpdate) -> Assignment:
-        from fastapi import HTTPException
         from app.models.exam_attempt import ExamAttempt
 
         assignment = await self.get_assignment(assignment_id)
@@ -474,7 +507,17 @@ class AssignmentService:
                         detail="Cannot modify maximum attempts: exam attempts have already commenced for this assignment.",
                     )
 
-        if "max_marks" in update_data and update_data["max_marks"] != assignment.max_marks:
+        if "description" in update_data and _question_paper(update_data["description"]) != _question_paper(
+            assignment.description
+        ):
+            await self._ensure_no_student_work(assignment_id, "Questions and answer keys")
+
+        regrades = [
+            label
+            for key, label in (("max_marks", "Total marks"), ("weightage", "Weightage"), ("category", "Category"))
+            if key in update_data and update_data[key] != getattr(assignment, key)
+        ]
+        if regrades:
             graded = await self.db.execute(
                 select(Submission.id)
                 .where(Submission.assignment_id == assignment_id, Submission.status == "graded")
@@ -483,7 +526,7 @@ class AssignmentService:
             if graded.first():
                 raise HTTPException(
                     status_code=409,
-                    detail="Total marks cannot change once students have been graded.",
+                    detail=f"{regrades[0]} cannot change once students have been graded.",
                 )
 
         if (update_data.get("category", assignment.category) or "").lower() in ("midterm", "final"):
@@ -624,6 +667,7 @@ class AssignmentService:
         # Delete existing rubric if any
         existing = await self.get_rubric(assignment_id)
         if existing:
+            await self._ensure_no_student_work(assignment_id, "The rubric")
             await self.db.delete(existing)
             await self.db.flush()
 

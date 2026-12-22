@@ -435,6 +435,27 @@ async def test_flutter_static_cache_headers_prevent_stale_bundles():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", [
+    "/", "/main.dart.js", "/favicon.png", "/canvaskit/canvaskit.wasm", "/canvaskit/canvaskit.js",
+    "/assets/fonts/MaterialIcons-Regular.otf",
+])
+async def test_static_files_are_revalidated_and_unchanged_ones_are_not_resent(path):
+    """Icons, fonts and the engine keep their names between builds, so none may be cached blindly."""
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        first = await client.get(path)
+        assert first.status_code == 200 and first.content
+        assert first.headers["cache-control"] == "no-cache"
+
+        unchanged = await client.get(path, headers={"If-None-Match": first.headers["etag"]})
+        assert unchanged.status_code == 304 and not unchanged.content
+        changed = await client.get(path, headers={"If-None-Match": '"older-build"'})
+        assert changed.status_code == 200 and changed.content == first.content
+
+
+@pytest.mark.asyncio
 async def test_cors_is_allowlist_only_and_security_headers_are_present():
     """Unknown hosted origins must not receive credentialed CORS access."""
     from httpx import ASGITransport, AsyncClient

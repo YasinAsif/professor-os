@@ -196,6 +196,7 @@ class CourseRepository {
     double score,
     String? feedback, {
     DateTime? expectedGradedAt,
+    Map<String, String>? rubricLevels,
   }) async {
     final response = await _dio.put(
       ApiConstants.gradeSubmission(sid),
@@ -203,6 +204,7 @@ class CourseRepository {
         'score': score,
         'feedback': feedback,
         'expected_graded_at': expectedGradedAt?.toUtc().toIso8601String(),
+        if (rubricLevels != null) 'rubric_levels': rubricLevels,
       },
     );
     return response.data as Map<String, dynamic>;
@@ -287,7 +289,12 @@ class CourseRepository {
   }
 
   Future<Map<String, dynamic>> getTaDashboard() async {
-    final response = await _dio.get('/users/me/ta-dashboard');
+    final response = await _dio.get(ApiConstants.taDashboard);
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getProfessorDashboard() async {
+    final response = await _dio.get(ApiConstants.professorDashboard);
     return response.data as Map<String, dynamic>;
   }
 

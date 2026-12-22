@@ -395,6 +395,15 @@ def _fallback_rubric_evaluation(
     )
 
 
+def _unscored_criteria(evaluation, rubric_criteria: List[Dict[str, Any]]) -> List[str]:
+    """Rubric criteria the model left out; their marks would otherwise be lost silently."""
+    names = [str(c.get("name") or "").strip() for c in rubric_criteria]
+    scored = {(c.criterion_name or "").strip().lower() for c in evaluation.criteria_evaluations}
+    if len(evaluation.criteria_evaluations) >= len(names):
+        return []  # all present, possibly reworded
+    return [n for n in names if n.lower() not in scored]
+
+
 def _grade_submission_core(
     assignment_title: str,
     assignment_prompt: str,
@@ -446,27 +455,26 @@ Remember:
     ]
 
     logger.info("Executing rubric-anchored grading for '%s' via Llama-3.3-70B...", assignment_title)
-    try:
+    # Failures propagate: every caller holds the work for a human when the model gives no
+    # usable result, so a guess can never become a student's saved grade.
+    for attempt in range(2):
         evaluation = llm.complete_structured(
             pipeline=LLMPipeline.GRADING,
             messages=messages,
             response_model=GradingEvaluationSchema,
             temperature=0.1,  # Low temperature for deterministic adherence to rubric
         )
-    except Exception as llm_err:
-        logger.warning(
-            "Primary LLM grading encountered an error (%s); applying semantic fallback evaluation.",
-            llm_err,
-        )
-        evaluation = _fallback_rubric_evaluation(
-            assignment_title=assignment_title,
-            assignment_prompt=assignment_prompt,
-            max_marks=max_marks,
-            rubric_criteria=rubric_criteria,
-            student_submission_content=student_submission_content,
-            submission_type=submission_type,
-            teacher_reference_answer=teacher_ref,
-        )
+        missing = _unscored_criteria(evaluation, rubric_criteria)
+        if not missing:
+            break
+        logger.warning("AI grading skipped criteria %s (attempt %d).", missing, attempt + 1)
+        messages = messages[:2] + [{
+            "role": "user",
+            "content": "Your last reply left out these rubric criteria: "
+            + ", ".join(missing) + ". Reply again with every criterion scored.",
+        }]
+    else:
+        raise ValueError(f"AI grading left criteria unscored: {', '.join(missing)}")
 
     if not evaluation.highlights and evaluation.criteria_evaluations:
         derived = []

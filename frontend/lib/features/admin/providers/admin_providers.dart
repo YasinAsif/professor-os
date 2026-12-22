@@ -36,7 +36,7 @@ class AdminUserQuery {
 final adminUsersProvider =
     FutureProvider.family<Map<String, dynamic>, AdminUserQuery>(
         (ref, query) async {
-  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  final uid = await signedInUserId(ref);
   if (uid == null) return {'users': <dynamic>[], 'total': 0};
   final repo = ref.read(adminRepositoryProvider);
   return await repo.listUsers(
@@ -49,21 +49,21 @@ final adminUsersProvider =
 
 final adminUserStatsProvider =
     FutureProvider<Map<String, dynamic>>((ref) async {
-  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  final uid = await signedInUserId(ref);
   if (uid == null) return <String, dynamic>{};
   final repo = ref.read(adminRepositoryProvider);
   return await repo.getUserStats();
 });
 
 final pendingUsersProvider = FutureProvider<List<dynamic>>((ref) async {
-  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  final uid = await signedInUserId(ref);
   if (uid == null) return <dynamic>[];
   final repo = ref.read(adminRepositoryProvider);
   return await repo.listPendingUsers();
 });
 
 final professorsListProvider = FutureProvider<List<dynamic>>((ref) async {
-  final uid = ref.watch(authProvider.select((s) => s.valueOrNull?['id']));
+  final uid = await signedInUserId(ref);
   if (uid == null) return <dynamic>[];
   final repo = ref.read(adminRepositoryProvider);
   return await repo.listProfessors();

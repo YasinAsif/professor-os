@@ -21,6 +21,15 @@ class _ToggleSidebarIntent extends Intent {
   const _ToggleSidebarIntent();
 }
 
+/// Routes whose screens render their own AppBar (breadcrumbs/actions/tabs),
+/// so mobile [JournalScaffold] avoids stacking a duplicate outer AppBar above them.
+bool routeProvidesOwnAppBar(String path) {
+  return path == '/profile' ||
+      path == '/ta-dashboard' ||
+      path == '/courses/new' ||
+      RegExp(r'^/courses/\d+').hasMatch(path);
+}
+
 class JournalScaffold extends ConsumerWidget {
   final String currentPath;
   final Widget workspace;
@@ -49,39 +58,42 @@ class JournalScaffold extends ConsumerWidget {
             annotationColumn != null;
 
         if (isMobile) {
+          final hideOuterAppBar = routeProvidesOwnAppBar(currentPath);
           return Scaffold(
             backgroundColor: canvasBg,
-            appBar: AppBar(
-              backgroundColor: context.t.surface,
-              elevation: 0,
-              title: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: context.t.accent,
-                      borderRadius: BorderRadius.circular(6),
+            appBar: hideOuterAppBar
+                ? null
+                : AppBar(
+                    backgroundColor: context.t.surface,
+                    elevation: 0,
+                    title: Row(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: context.t.accent,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Icon(Icons.school_rounded,
+                              color: Colors.white, size: 16),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'ProfessorOS',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: context.t.ink,
+                          ),
+                        ),
+                      ],
                     ),
-                    child: const Icon(Icons.school_rounded,
-                        color: Colors.white, size: 16),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'ProfessorOS',
-                    style: GoogleFonts.ibmPlexSans(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: context.t.ink,
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(1),
+                      child: Divider(height: 1, color: ruleColor),
                     ),
                   ),
-                ],
-              ),
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Divider(height: 1, color: ruleColor),
-              ),
-            ),
             drawer: _buildMobileDrawer(context, ref, isDark),
             body: workspace,
             bottomNavigationBar: _buildMobileBottomNav(context, ref, isDark),

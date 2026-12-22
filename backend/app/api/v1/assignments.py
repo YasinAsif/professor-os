@@ -168,7 +168,7 @@ async def create_assignment(
     course_svc = CourseService(db)
     try:
         # Verify user can manage this course
-        await course_svc.verify_course_management_access(course_id, user)
+        await course_svc.verify_course_management_access(course_id, user, active_only=True)
         
         svc = AssignmentService(db)
         assignment = await svc.create_assignment(course_id, body)
@@ -204,7 +204,7 @@ async def update_assignment(
         resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         return resp
     except (ValueError, PermissionError) as e:
-        code = 403 if isinstance(e, PermissionError) else 404
+        code = 403 if isinstance(e, PermissionError) else (404 if str(e).endswith("not found.") else 400)
         raise HTTPException(status_code=code, detail=str(e))
 
 
@@ -217,7 +217,7 @@ async def publish_assignment(
     course_svc = CourseService(db)
     try:
         # Verify user can manage this course
-        await course_svc.verify_course_management_access(course_id, user)
+        await course_svc.verify_course_management_access(course_id, user, active_only=True)
         
         svc = AssignmentService(db)
         assignment = await svc.get_assignment(aid)
@@ -380,7 +380,7 @@ async def create_rubric(
     svc = AssignmentService(db)
     try:
         # Verify user can manage this course
-        await course_svc.verify_course_management_access(course_id, user)
+        await course_svc.verify_course_management_access(course_id, user, active_only=True)
 
         assignment = await svc.get_assignment(aid)
         # Verify assignment belongs to this course
@@ -404,7 +404,7 @@ async def update_rubric(
     svc = AssignmentService(db)
     try:
         # Verify user can manage this course
-        await course_svc.verify_course_management_access(course_id, user)
+        await course_svc.verify_course_management_access(course_id, user, active_only=True)
 
         assignment = await svc.get_assignment(aid)
         # Verify assignment belongs to this course
@@ -472,18 +472,15 @@ async def delete_rubric(
     svc = AssignmentService(db)
     try:
         # Verify user can manage this course
-        await course_svc.verify_course_management_access(course_id, user)
+        await course_svc.verify_course_management_access(course_id, user, active_only=True)
 
         assignment = await svc.get_assignment(aid)
         # Verify assignment belongs to this course
         if assignment.course_id != course_id:
             raise PermissionError("Assignment not found in this course.")
 
-        rubric = await svc.get_rubric(aid)
-        if not rubric:
+        if not await svc.delete_rubric(aid):
             raise HTTPException(status_code=404, detail="Rubric not found.")
-        await db.delete(rubric)
-        await db.commit()
         return {"message": "Rubric deleted."}
     except HTTPException:
         raise
@@ -538,7 +535,7 @@ async def create_or_update_assignment_rubric(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
-        await course_svc.verify_course_management_access(assignment.course_id, user)
+        await course_svc.verify_course_management_access(assignment.course_id, user, active_only=True)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
 
@@ -564,15 +561,12 @@ async def delete_assignment_rubric(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
-        await course_svc.verify_course_management_access(assignment.course_id, user)
+        await course_svc.verify_course_management_access(assignment.course_id, user, active_only=True)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
 
-    rubric = await svc.get_rubric(aid)
-    if not rubric:
+    if not await svc.delete_rubric(aid):
         raise HTTPException(status_code=404, detail="Rubric not found.")
-    await db.delete(rubric)
-    await db.commit()
     return {"message": "Rubric deleted."}
 
 

@@ -107,11 +107,11 @@ class AuthService:
                     minutes=self.settings.LOCKOUT_DURATION_MINUTES
                 )
                 user.failed_attempts = 0
-                await self.db.flush()
+                await self.db.commit()  # the error below rolls the request back; the lock must survive it
                 raise ValueError(
                     f"Too many failed attempts. Account locked for {self.settings.LOCKOUT_DURATION_MINUTES} minutes."
                 )
-            await self.db.flush()
+            await self.db.commit()  # keep the count although this request ends in an error
             remaining_attempts = self.settings.MAX_LOGIN_ATTEMPTS - user.failed_attempts
             raise ValueError(
                 f"Incorrect password. {remaining_attempts} attempt(s) remaining."

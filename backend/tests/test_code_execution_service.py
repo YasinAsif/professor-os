@@ -251,3 +251,22 @@ async def test_judge0_base64_and_compile_error_short_circuit():
     assert exec_count == 1
     assert suite.status == "compile_error"
     assert suite.passed_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure,expected", [
+    (httpx.ReadTimeout(""), "endless loop"),
+    (httpx.ConnectError("dns secret-host"), "could not be reached"),
+])
+async def test_runner_failures_give_students_a_useful_message(failure, expected):
+    from app.services.code_execution import ExecutionRequest, OnlineCompilerProvider
+
+    def _fail(request):
+        raise failure
+
+    provider = OnlineCompilerProvider(
+        api_key="k", base_url="https://runner.test", transport=httpx.MockTransport(_fail)
+    )
+    result = await provider.execute(ExecutionRequest(language="python", source_code="while True: pass"))
+    assert result.status == "provider_error"  # never graded as a failed test
+    assert expected in result.stderr and "secret-host" not in result.stderr

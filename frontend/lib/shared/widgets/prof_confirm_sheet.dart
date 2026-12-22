@@ -2,7 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/theme/app_theme.dart';
+import '../../core/theme/professor_tokens.dart';
 
 class ProfConfirmSheet {
   static Future<bool?> show(
@@ -12,11 +12,10 @@ class ProfConfirmSheet {
     String confirmLabel = 'Confirm',
     bool isDangerous = true,
   }) {
+    final tokens = context.t;
     return showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: Theme.of(context).brightness == Brightness.dark
-          ? AppColors.surface
-          : AppColorsLight.surface,
+      backgroundColor: tokens.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -31,9 +30,7 @@ class ProfConfirmSheet {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.ruleStrong
-                      : AppColorsLight.ruleStrong,
+                  color: tokens.border2,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -45,9 +42,7 @@ class ProfConfirmSheet {
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.inkPrimary
-                      : AppColorsLight.inkTitle),
+                  color: tokens.ink),
             ),
             const SizedBox(height: 8),
             Text(
@@ -55,9 +50,7 @@ class ProfConfirmSheet {
               style: GoogleFonts.ibmPlexSans(
                   fontSize: 14,
                   height: 1.5,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.inkSecondary
-                      : AppColorsLight.inkSecondary),
+                  color: tokens.ink2),
             ),
             const SizedBox(height: 24),
             Row(
@@ -81,8 +74,8 @@ class ProfConfirmSheet {
                     onPressed: () => Navigator.pop(ctx, true),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isDangerous
-                          ? const Color(0xFFB91C1C)
-                          : const Color(0xFF2648C8),
+                          ? tokens.critInk
+                          : tokens.accent,
                       foregroundColor: Colors.white,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),

@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional, List, Dict
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.course import DEFAULT_AT_RISK_THRESHOLD
 
@@ -11,6 +11,16 @@ from app.models.course import DEFAULT_AT_RISK_THRESHOLD
 class DistributionBucket(BaseModel):
     label: str  # "0-20", "21-40", etc.
     count: int
+
+
+class CloAttainmentItem(BaseModel):
+    clo_id: int
+    clo_code: str
+    clo_description: str
+    assignment_count: int = 0
+    graded_submissions: int = 0
+    average_pct: float = 0.0
+    passing_pct: float = 0.0
 
 
 class AtRiskStudentResponse(BaseModel):
@@ -21,6 +31,11 @@ class AtRiskStudentResponse(BaseModel):
     last_submission: Optional[datetime] = None
     reason: str
     detected_at: datetime
+    midterm_score: Optional[float] = None
+    final_score: Optional[float] = None
+    internal_score: Optional[float] = None
+    total_score: Optional[float] = None
+    graded_assignments: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -39,6 +54,7 @@ class StudentCourseGradeSummary(BaseModel):
     internal_score: float # out of 30
     total_score: float    # out of 100
     letter_grade: str = "F"
+    grade_point: Optional[float] = None
     is_passing: bool = False
     midterm_graded: bool = False
     final_graded: bool = False
@@ -49,7 +65,10 @@ class StudentCourseGradeSummary(BaseModel):
 class AnalyticsDashboardResponse(BaseModel):
     course_id: int
     semester: Optional[str] = None
-    total_students: int
+    total_students: int  # students with at least one grade
+    enrolled_students: int = 0
+    midterm_graded: bool = False
+    final_graded: bool = False
     mean: float
     median: float
     std_dev: float
@@ -69,4 +88,5 @@ class AnalyticsDashboardResponse(BaseModel):
     final_score: Optional[float] = 0.0
     internal_score: Optional[float] = 0.0
     total_score: Optional[float] = 0.0
+    clo_attainment: List[CloAttainmentItem] = Field(default_factory=list)
     computed_at: Optional[datetime] = None

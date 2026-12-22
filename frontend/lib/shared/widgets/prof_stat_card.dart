@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/professor_tokens.dart';
 
 class ProfStatCard extends StatelessWidget {
   final String value;
@@ -20,10 +21,10 @@ class ProfStatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final topBorderColor = accentColor ?? (isDark ? AppColors.ruleStrong : AppColorsLight.ruleStrong);
-    final bgColor = isDark ? AppColors.surface : AppColorsLight.surface;
-    final borderColor = isDark ? AppColors.rule : AppColorsLight.rule;
+    final tokens = context.t;
+    final topBorderColor = accentColor ?? tokens.border2;
+    final bgColor = tokens.surface;
+    final borderColor = tokens.border;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -45,20 +46,27 @@ class ProfStatCard extends StatelessWidget {
           ),
           Text(
             label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.ibmPlexSans(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.5,
-              color: isDark ? AppColors.inkSecondary : AppColorsLight.inkSecondary,
+              color: tokens.ink2,
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            value,
-            style: GoogleFonts.ibmPlexMono(
-              fontSize: 28,
-              fontWeight: FontWeight.w600,
-              color: isDark ? AppColors.inkPrimary : AppColorsLight.inkPrimary,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: GoogleFonts.ibmPlexMono(
+                fontSize: 28,
+                fontWeight: FontWeight.w600,
+                color: tokens.ink,
+              ),
             ),
           ),
           if (delta != null) ...[
@@ -69,17 +77,19 @@ class ProfStatCard extends StatelessWidget {
                 Icon(
                   deltaPositive ? Icons.arrow_upward : Icons.arrow_downward,
                   size: 14,
-                  color: deltaPositive
-                      ? AppColors.verified
-                      : AppColors.feedbackRed,
+                  color: deltaPositive ? tokens.passInk : tokens.critInk,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  delta!,
-                  style: GoogleFonts.ibmPlexSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.inkSecondary,
+                Flexible(
+                  child: Text(
+                    delta!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.ink2,
+                    ),
                   ),
                 ),
               ],

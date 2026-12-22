@@ -257,7 +257,7 @@ class StudentDashboardScreen extends ConsumerWidget {
               Row(
                 children: [
                   for (final item in [
-                    ('Pending', '${stats['pending'] ?? 0}'),
+                    ('Awaiting marks', '${stats['pending'] ?? 0}'),
                     ('Graded', '${stats['graded'] ?? 0}'),
                   ]) ...[
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -265,15 +265,18 @@ class StudentDashboardScreen extends ConsumerWidget {
                       const SizedBox(height: 3),
                       Text(item.$1.toUpperCase(), style: GoogleFonts.ibmPlexSans(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: .7, color: context.t.ink2)),
                     ])),
-                    if (item.$1 == 'Pending') Container(width: 1, height: 36, color: context.t.border),
-                    if (item.$1 == 'Pending') const SizedBox(width: 20),
+                    if (item.$1 == 'Awaiting marks') Container(width: 1, height: 36, color: context.t.border),
+                    if (item.$1 == 'Awaiting marks') const SizedBox(width: 20),
                   ],
                 ],
               ),
               const SizedBox(height: 24),
 
               // Upcoming Deadlines Section
-              UpcomingDeadlinesWidget(items: upcoming),
+              UpcomingDeadlinesWidget(
+                  items: upcoming
+                      .where((item) => item['submitted'] != true)
+                      .toList()),
               const SizedBox(height: 24),
 
               Text('Action Queue',

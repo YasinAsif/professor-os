@@ -21,13 +21,18 @@ def generate_join_code() -> str:
 
 
 def normalize_semester(value: str) -> str:
-    """Canonical semester text: "Fall-2026" and "Fall  2026" both become "Fall 2026"."""
-    return " ".join(value.replace("-", " ").split())
+    """Canonical semester text: "Fall-2026" becomes "Fall 2026", "Semester 4.0" becomes "Semester 4"."""
+    return " ".join(value.replace("-", " ").split()).removesuffix(".0")
 
 
 def semester_key(column):
     """SQL expression matching normalize_semester().lower(), so legacy "Fall-2026" rows still compare equal."""
     return func.replace(func.lower(column), "-", " ")
+
+
+def same_semester(column, value: str):
+    """SQL condition: stored semester equals `value`, also for legacy rows saved as "Semester 4.0"."""
+    return func.replace(semester_key(column), ".0", "") == normalize_semester(value).lower()
 
 
 class MasterCourse(Base):

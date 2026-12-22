@@ -158,17 +158,25 @@ class _SecondaryButtonState extends State<SecondaryButton> {
             border: Border.all(color: borderColor, width: 1),
             borderRadius: BorderRadius.circular(AppRadius.r4),
           ),
-          alignment: Alignment.center,
-          child: Text(
-            widget.isLoading
-                ? (widget.loadingLabel ?? '${widget.label}…')
-                : widget.label,
-            style: GoogleFonts.ibmPlexSans(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: widget.isLoading ? AppColors.inkGhost : textColor,
-            ),
-            overflow: TextOverflow.ellipsis,
+          alignment: widget.width != null ? Alignment.center : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  widget.isLoading
+                      ? (widget.loadingLabel ?? '${widget.label}…')
+                      : widget.label,
+                  style: GoogleFonts.ibmPlexSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: widget.isLoading ? AppColors.inkGhost : textColor,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ),

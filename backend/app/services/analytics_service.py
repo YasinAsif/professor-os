@@ -1,5 +1,6 @@
 """ProfessorOS – Analytics service (grade stats, at-risk detection, HEC grade)."""
 
+import math
 import statistics
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
@@ -12,6 +13,7 @@ from app.models.analytics import AnalyticsSnapshot, AtRiskRecord
 from app.models.course import Course, Enrollment
 
 
+# HEC quality rating of a whole class. Students are graded with STUDENT_GRADES instead.
 HEC_GRADES = {
     "W": {"min": 80, "label": "World Class"},
     "X": {"min": 60, "label": "Acceptable"},
@@ -28,6 +30,20 @@ def compute_hec_grade(average_score: float) -> tuple:
     return "Z", "Below Standard"
 
 
+# University grading key for undergraduate programs: lowest %, letter, grade point.
+STUDENT_GRADES = (
+    (85, "A", 4.00), (80, "A-", 3.66), (75, "B+", 3.33), (70, "B", 3.00), (67, "B-", 2.66),
+    (64, "C+", 2.33), (60, "C", 2.00), (57, "C-", 1.66), (54, "D+", 1.33), (50, "D", 1.00),
+    (0, "F", 0.00),
+)
+
+
+def compute_student_grade(percentage: float) -> tuple[str, float]:
+    """Letter and grade point, from the percentage rounded to a whole mark (84.5 counts as 85)."""
+    whole = math.floor(percentage + 0.5)  # round() would send 84.5 to 84
+    return next((letter, point) for lowest, letter, point in STUDENT_GRADES if whole >= lowest)
+
+
 def compute_student_course_grade(
     assignments,
     submissions,
@@ -41,7 +57,7 @@ def compute_student_course_grade(
     """Single unified HEC course grade calculator.
 
     Produces Midterm (/20), Final (/50), Internal (/30), Total (/100),
-    HEC letter grade, and pass status from graded submissions.
+    letter grade, grade point and pass status from graded submissions.
 
     `total_score` is marks collected out of 100. `current_percentage` is the grade so
     far: marks collected out of `graded_weight`, the course marks decided up to now, so
@@ -125,7 +141,8 @@ def compute_student_course_grade(
     else:
         internal_raw = weighted_internal_sum
 
-    internal_score = min(round(internal_raw, 1), internal_cap)
+    internal_raw = min(internal_raw, internal_cap)
+    internal_score = round(internal_raw, 1)
     total_score = round(midterm_score + final_score + internal_score, 1)
 
     internal_decided = internal_cap if unweighted_internal_pcts else min(weighted_internal_budget, internal_cap)
@@ -135,16 +152,19 @@ def compute_student_course_grade(
         + internal_decided
     )
     current_percentage = (
-        min(100.0, round(total_score / graded_weight * 100.0, 1)) if graded_weight > 0 else None
+        min(100.0, round((midterm_score + final_score + internal_raw) / graded_weight * 100.0, 1)) if graded_weight > 0 else None
     )
-    letter_grade = compute_hec_grade(current_percentage)[0] if current_percentage is not None else "N/A"
+    letter_grade, grade_point = (
+        compute_student_grade(current_percentage) if current_percentage is not None else ("N/A", None)
+    )
     return {
         "midterm_score": midterm_score,
         "final_score": final_score,
         "internal_score": internal_score,
         "total_score": total_score,
         "letter_grade": letter_grade,
-        "is_passing": current_percentage is not None and current_percentage >= 50.0,
+        "grade_point": grade_point,
+        "is_passing": letter_grade not in ("N/A", "F"),
         "midterm_graded": midterm_decided,
         "final_graded": final_decided,
         "graded_weight": round(graded_weight, 1),
@@ -276,14 +296,12 @@ class AnalyticsService:
             {"cid": course_id},
         )
         rows = score_result.fetchall()
-        scores = []
         student_scores_map: Dict[int, List[float]] = {}
         criterion_pcts: Dict[str, List[float]] = {}
         for r in rows:
             raw_score = float(r[0])
             max_m = float(r[1]) if r[1] and float(r[1]) > 0 else 100.0
             pct = min(100.0, max(0.0, (raw_score / max_m) * 100.0))
-            scores.append(round(pct, 2))
             sid = int(r[2])
             student_scores_map.setdefault(sid, []).append(pct)
             raw_meta = r[3] if len(r) > 3 else None
@@ -307,21 +325,21 @@ class AnalyticsService:
             if vals
         }
 
-        snapshot = await self.compute_analytics(
-            course_id,
-            scores,
-            total_students_override=len(student_scores_map),
-            criterion_scores=aggregated_criteria,
-        )
-
-        # Detect at-risk students using student course average across assignments
+        # One average per student, so the class figures count people and not marked papers.
         student_scores = {
             sid: round(statistics.mean(pct_list), 2)
             for sid, pct_list in student_scores_map.items()
         }
 
+        snapshot = await self.compute_analytics(
+            course_id,
+            list(student_scores.values()),
+            criterion_scores=aggregated_criteria,
+        )
+
         from app.models.course import Course, DEFAULT_AT_RISK_THRESHOLD
         from app.models.assignment import Assignment
+        from app.models.submission import Submission
         course = await self.db.get(Course, course_id)
         threshold = (course.at_risk_threshold if course else None) or DEFAULT_AT_RISK_THRESHOLD
 
@@ -350,8 +368,15 @@ class AnalyticsService:
                     )
                 )
                 if hasattr(enroll_res, "scalars"):
+                    # Work that is only waiting to be marked is not low participation.
+                    waiting_res = await self.db.execute(
+                        select(Submission.student_id)
+                        .join(Assignment, Assignment.id == Submission.assignment_id)
+                        .where(Assignment.course_id == course_id)
+                    )
+                    submitted_sids = set(waiting_res.scalars().all())
                     for enrolled_sid in enroll_res.scalars().all():
-                        if enrolled_sid not in student_scores:
+                        if enrolled_sid not in student_scores and enrolled_sid not in submitted_sids:
                             student_scores[enrolled_sid] = 0.0
                             reason_overrides[enrolled_sid] = "No Submissions / Low Participation"
         except Exception:

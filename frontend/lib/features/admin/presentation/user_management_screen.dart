@@ -545,7 +545,7 @@ class _UserManagementTabState extends ConsumerState<UserManagementTab> {
                 style: GoogleFonts.ibmPlexSans(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: Colors.white),
+                    color: AppColorsLight.inkTitle),
               ),
             ),
             const SizedBox(width: 14),

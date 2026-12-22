@@ -1,5 +1,7 @@
 /// ProfessorOS – Auth provider (Riverpod AsyncNotifier).
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
 import '../data/auth_repository.dart';
@@ -88,3 +90,13 @@ class AuthNotifier extends AsyncNotifier<Map<String, dynamic>?> {
 final authProvider = AsyncNotifierProvider<AuthNotifier, Map<String, dynamic>?>(
   () => AuthNotifier(),
 );
+
+/// Waits for the saved login to be restored after a page refresh, so screens show
+/// their loading state instead of an empty course ("null • null", "Not graded").
+Future<Object?> signedInUserId(Ref ref) {
+  final (id, restoring) = ref.watch(authProvider.select(
+      (auth) => (auth.valueOrNull?['id'], auth.isLoading && !auth.hasValue)));
+  // Stays pending; the caller is rebuilt as soon as the login is known.
+  if (restoring) return Completer<Object?>().future;
+  return Future.value(id);
+}

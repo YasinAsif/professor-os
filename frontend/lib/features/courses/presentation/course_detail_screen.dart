@@ -19,8 +19,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/utils/error_parser.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../../core/network/dio_client.dart';
+import '../../../core/utils/authenticated_download.dart';
 import '../../../core/network/api_constants.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
@@ -76,21 +75,16 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
 
   Future<void> _exportCourseGradebookCsv() async {
     try {
-      final token = await DioClient.getAccessToken();
-      if (token == null || token.isEmpty) return;
-      final url = Uri.parse(
-        '${ApiConstants.baseUrl}${ApiConstants.courseGradebookCsv(widget.courseId)}?token=$token',
+      final ok = await downloadAuthenticatedFile(
+        ApiConstants.courseGradebookCsv(widget.courseId),
+        fallbackFilename: 'course_${widget.courseId}_gradebook.csv',
       );
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          JournalToastManager.show(
-            context,
-            'Could not trigger CSV export',
-            status: ToastStatus.critical,
-          );
-        }
+      if (!ok && mounted) {
+        JournalToastManager.show(
+          context,
+          'Could not trigger CSV export',
+          status: ToastStatus.critical,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -169,18 +163,21 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isNarrow = MediaQuery.sizeOf(context).width < 1100;
+    final width = MediaQuery.sizeOf(context).width;
+    final isNarrow = width < 1100;
+    final isMobile = width < 600;
     final isProf = _isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
-    final isTeacher = currentUser?['role'] == 'professor';
+    final role = currentUser?['role'] as String?;
+    final canCreateAssessment = role == 'professor' || role == 'admin';
     final bgPage = context.t.canvas;
     final surfaceColor = context.t.surface;
     final inkSecondary = context.t.ink2;
 
     final courseAsync = ref.watch(courseDetailProvider(widget.courseId));
     final courseInfo = courseAsync.valueOrNull;
-    final canLeave = (courseInfo?['my_role'] ?? ref.watch(authProvider).valueOrNull?['role']) ==
-            'student' &&
+    // The server sends my_role only for a course that exists and is loaded.
+    final canLeave = courseInfo?['my_role'] == 'student' &&
         courseInfo?['is_archived'] != true;
 
     return Scaffold(
@@ -201,12 +198,6 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         actions: isNarrow
             ? (isProf
                 ? [
-                    IconButton(
-                      tooltip: 'Ask Course AI',
-                      icon: const Icon(Icons.auto_awesome, color: AppColors.signal),
-                      onPressed: () => _showCourseChat(
-                          courseAsync.valueOrNull?['title'] as String?),
-                    ),
                     PopupMenuButton<String>(
                       tooltip: 'Course actions',
                       onSelected: (action) {
@@ -240,13 +231,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     if (canLeave)
                       IconButton(
                         tooltip: 'Leave Course',
-                        icon: const Icon(Icons.logout_rounded,
-                            color: AppColors.dangerRose),
+                        icon: Icon(Icons.logout_rounded,
+                            color: context.t.critInk),
                         onPressed: _leaveCourse,
                       ),
                     IconButton(
                       tooltip: 'Ask Course AI',
-                      icon: const Icon(Icons.auto_awesome, color: AppColors.signal),
+                      icon: Icon(Icons.auto_awesome, color: context.t.accentInk),
                       onPressed: () => _showCourseChat(
                           courseAsync.valueOrNull?['title'] as String?),
                     ),
@@ -256,15 +247,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: OutlinedButton.icon(
-                      icon: const Icon(Icons.logout_rounded,
-                          size: 16, color: AppColors.dangerRose),
-                      label: isNarrow
-                          ? const SizedBox.shrink()
-                          : const Text('Leave Course',
-                              style: TextStyle(color: AppColors.dangerRose)),
+                      icon: Icon(Icons.logout_rounded,
+                          size: 16, color: context.t.critInk),
+                      label: Text('Leave Course',
+                          style: TextStyle(color: context.t.critInk)),
                       onPressed: _leaveCourse,
                       style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: AppColors.dangerRose),
+                        side: BorderSide(color: context.t.critInk),
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 8),
                       ),
@@ -274,15 +263,13 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                   padding: const EdgeInsets.only(right: 8),
                   child: OutlinedButton.icon(
                     icon: const Icon(Icons.psychology, size: 16),
-                    label: isNarrow
-                        ? const SizedBox.shrink()
-                        : const Text('Ask Course AI'),
+                    label: const Text('Ask Course AI'),
                     onPressed: () => _showCourseChat(
                         courseAsync.valueOrNull?['title'] as String?),
                     style: OutlinedButton.styleFrom(
-                      backgroundColor: AppColors.surfaceMid,
-                      foregroundColor: AppColors.inkPrimary,
-                      side: const BorderSide(color: AppColors.ruleStrong),
+                      backgroundColor: context.t.surface2,
+                      foregroundColor: context.t.ink,
+                      side: BorderSide(color: context.t.border2),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
                     ),
@@ -293,14 +280,12 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     padding: const EdgeInsets.only(right: 8),
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.file_download_outlined, size: 16),
-                      label: isNarrow
-                          ? const SizedBox.shrink()
-                          : const Text('Gradebook CSV'),
+                      label: const Text('Gradebook CSV'),
                       onPressed: _exportCourseGradebookCsv,
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: AppColors.surfaceMid,
-                        foregroundColor: AppColors.inkPrimary,
-                        side: const BorderSide(color: AppColors.ruleStrong),
+                        backgroundColor: context.t.surface2,
+                        foregroundColor: context.t.ink,
+                        side: BorderSide(color: context.t.border2),
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 8),
                       ),
@@ -310,25 +295,23 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     padding: const EdgeInsets.only(right: 8),
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.insights_rounded, size: 16),
-                      label: isNarrow
-                          ? const SizedBox.shrink()
-                          : const Text('Cohort Analytics'),
+                      label: const Text('Cohort Analytics'),
                       onPressed: () =>
                           context.go('/courses/${widget.courseId}/analytics'),
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: AppColors.surfaceMid,
-                        foregroundColor: AppColors.inkPrimary,
+                        backgroundColor: context.t.surface2,
+                        foregroundColor: context.t.ink,
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 8),
-                        side: const BorderSide(color: AppColors.ruleStrong),
+                        side: BorderSide(color: context.t.border2),
                       ),
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(right: 16),
                     child: IconButton(
-                      icon: const Icon(Icons.settings_outlined,
-                          color: AppColors.inkPrimary),
+                      icon: Icon(Icons.settings_outlined,
+                          color: context.t.ink),
                       tooltip: 'Course Settings',
                       onPressed: () =>
                           context.go('/courses/${widget.courseId}/edit'),
@@ -339,6 +322,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         bottom: TabBar(
           controller: _tabCtrl,
           isScrollable: true,
+          tabAlignment: TabAlignment.start,
           labelColor: context.t.accentInk,
           unselectedLabelColor: inkSecondary,
           indicatorSize: TabBarIndicatorSize.label,
@@ -370,24 +354,57 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
         data: (course) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              margin: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 22),
-              decoration: BoxDecoration(
-                color: context.t.invertBg,
-                borderRadius: BorderRadius.circular(22),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Container(
+                  margin: EdgeInsets.fromLTRB(
+                      isMobile ? 16 : 24, isMobile ? 12 : 20, isMobile ? 16 : 24, 0),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: isMobile ? 18 : 26,
+                      vertical: isMobile ? 16 : 22),
+                  decoration: BoxDecoration(
+                    color: context.t.invertBg,
+                    borderRadius:
+                        BorderRadius.circular(isMobile ? 16 : 22),
+                  ),
+                  child: Row(children: [
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          Text('COURSE ROOM  /  ${course['code'] ?? ''}',
+                              style: GoogleFonts.ibmPlexMono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: .8,
+                                  color: context.t.accent)),
+                          SizedBox(height: isMobile ? 6 : 9),
+                          Text(course['title'] as String? ?? 'Course',
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: isMobile ? 20 : 28,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: isMobile ? -0.5 : -1,
+                                  color: context.t.invertInk)),
+                          const SizedBox(height: 5),
+                          Text(
+                              'Materials, people, and assessments gathered in one room.',
+                              style: GoogleFonts.ibmPlexSans(
+                                  fontSize: isMobile ? 12.5 : 13,
+                                  color: context.t.invertInk.withOpacity(.68))),
+                        ])),
+                    if (!isNarrow)
+                      Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                              color: context.t.accent.withOpacity(.14),
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Icon(Icons.auto_stories_rounded,
+                              color: context.t.accent, size: 21)),
+                  ]),
+                ),
               ),
-              child: Row(children: [
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('COURSE ROOM  /  ${course['code'] ?? ''}', style: GoogleFonts.ibmPlexMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: .8, color: context.t.accent)),
-                  const SizedBox(height: 9),
-                  Text(course['title'] as String? ?? 'Course', style: GoogleFonts.ibmPlexSans(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -1, color: context.t.invertInk)),
-                  const SizedBox(height: 5),
-                  Text('Materials, people, and assessments gathered in one room.', style: GoogleFonts.ibmPlexSans(fontSize: 13, color: context.t.invertInk.withOpacity(.68))),
-                ])),
-                if (!isNarrow)
-                  Container(width: 44, height: 44, decoration: BoxDecoration(color: context.t.accent.withOpacity(.14), borderRadius: BorderRadius.circular(14)), child: Icon(Icons.auto_stories_rounded, color: context.t.accent, size: 21)),
-              ]),
             ),
             Expanded(
               child: TabBarView(
@@ -408,7 +425,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
           ],
         ),
       ),
-      floatingActionButton: (isTeacher && _tabCtrl.index == 0)
+      floatingActionButton: (canCreateAssessment && _tabCtrl.index == 0)
           ? FloatingActionButton.extended(
               onPressed: () =>
                   context.go('/courses/${widget.courseId}/assignments/new'),
@@ -475,13 +492,15 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
             title: Text('Assign TAs · $title'),
-            content: SizedBox(
-              width: 420,
-              child: tas.isEmpty
-                  ? const Text(
-                      'Enroll at least one user as a TA in this course first.')
-                  : ListView(
-                      shrinkWrap: true,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: SizedBox(
+                width: (MediaQuery.sizeOf(ctx).width - 48).clamp(240.0, 420.0),
+                child: tas.isEmpty
+                    ? const Text(
+                        'Enroll at least one user as a TA in this course first.')
+                    : ListView(
+                        shrinkWrap: true,
                       children: tas.map((ta) {
                         final id = ta['user_id'] as int;
                         return CheckboxListTile(
@@ -498,6 +517,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                         );
                       }).toList(),
                     ),
+              ),
             ),
             actions: [
               TextButton(
@@ -541,11 +561,11 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
     final courseId = widget.courseId;
     final isProf = widget.isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
-    final isTeacher = currentUser?['role'] == 'professor';
+    final role = (currentUser?['role'] as String?) ?? 'student';
+    final isTeacher = role == 'professor' || role == 'admin';
     final myRole =
-        ref.watch(courseDetailProvider(courseId)).valueOrNull?['my_role'] ??
-            currentUser?['role'];
-    final isStudent = !isProf && myRole != 'ta';
+        ref.watch(courseDetailProvider(courseId)).valueOrNull?['my_role'] ?? role;
+    final isStudent = !isProf && myRole == 'student';
     final assignmentsAsync = ref.watch(assignmentListProvider(courseId));
     return assignmentsAsync.when(
       loading: () => ListView.separated(
@@ -583,133 +603,203 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                 : null,
           );
         }
-        return ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-          itemCount: assignments.length + (isStudent ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (isStudent && index == 0) {
-              return _StudentGradeSummaryCard(courseId: courseId);
-            }
-            final aIndex = isStudent ? index - 1 : index;
-            final a = assignments[aIndex] as Map<String, dynamic>;
-            final status = (a['status'] as String? ?? 'draft').toLowerCase();
-            final statusColor = status == 'published'
-                ? AppColors.verified
-                : (status == 'closed'
-                    ? AppColors.inkSecondary
-                    : AppColors.pending);
+        final isMobile = MediaQuery.sizeOf(context).width < 680;
+        int pendingAppealsCountFor(Map<String, dynamic> a) =>
+            (a['pending_appeals_count'] as int?) ?? 0;
 
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () =>
-                    context.go('/courses/$courseId/assignments/${a['id']}'),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                        bottom:
-                            BorderSide(color: AppColors.marginRule, width: 1)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(_getAssignmentIcon(a['type'] ?? 'text'),
-                          color: AppColors.inkSecondary, size: 24),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(a['title'],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.inkPrimary)),
-                            const SizedBox(height: 4),
-                            Text(
-                                '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
-                                style: GoogleFonts.ibmPlexMono(
-                                    fontSize: 13,
-                                    color: AppColors.inkSecondary)),
-                          ],
-                        ),
-                      ),
-                      ProfBadge(
-                          label: status.toUpperCase(), color: statusColor),
-                      if (isProf && ((a['pending_appeals_count'] as int?) ?? 0) > 0) ...[
-                        const SizedBox(width: 8),
-                        ProfBadge(
-                          label: '${a['pending_appeals_count']} Dispute${((a['pending_appeals_count'] as int?) ?? 0) > 1 ? 's' : ''}',
-                          color: AppColors.accentAmber,
-                        ),
-                      ],
-                      const SizedBox(width: 16),
-                      if (isProf) ...[
-                        IconButton(
-                          icon: const Icon(Icons.group_add_rounded,
-                              color: AppColors.primaryIndigo, size: 20),
-                          tooltip: 'Assign Teaching Assistant',
-                          onPressed: () => _showAssignTADialog(
-                              context, a['id'] as int, a['title'] as String),
-                        ),
-                        if (status == 'draft')
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _PublishButton(
-                              courseId: courseId,
-                              assignmentId: a['id'] as int,
-                              onPublished: () => ref
-                                  .invalidate(assignmentListProvider(courseId)),
-                            ),
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded,
-                              color: AppColors.dangerRose, size: 20),
-                          tooltip: 'Delete Assessment',
-                          onPressed: () async {
-                            final confirm = await ProfConfirmSheet.show(
-                              context,
-                              title: 'Delete Assessment',
-                              body:
-                                  'Are you sure you want to permanently delete "${a['title']}" and its submissions?',
-                            );
-                            if (confirm == true) {
-                              try {
-                                await CourseRepository()
-                                    .deleteAssignment(courseId, a['id'] as int);
-                                ref.invalidate(
-                                    assignmentListProvider(courseId));
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(const SnackBar(
-                                    content: Text('Assessment deleted.'),
-                                    backgroundColor: AppColors.successGreen,
-                                  ));
-                                }
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(
-                                    content: Text(ErrorParser.parse(e)),
-                                    backgroundColor: AppColors.dangerRose,
-                                  ));
-                                }
-                              }
-                            }
-                          },
-                        ),
-                      ],
-                      const Icon(Icons.chevron_right_rounded,
-                          color: AppColors.inkSecondary),
-                    ],
-                  ),
+        Widget buildStatusAndActions(
+          Map<String, dynamic> a,
+          String status,
+          Color statusColor,
+        ) {
+          final disputes = pendingAppealsCountFor(a);
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ProfBadge(label: status.toUpperCase(), color: statusColor),
+              if (isProf && disputes > 0)
+                ProfBadge(
+                  label: '$disputes Dispute${disputes > 1 ? 's' : ''}',
+                  color: context.t.warnInk,
                 ),
-              ),
-            );
-          },
+              if (isProf) ...[
+                IconButton(
+                  icon: Icon(Icons.group_add_rounded,
+                      color: context.t.accentInk, size: 20),
+                  tooltip: 'Assign Teaching Assistant',
+                  onPressed: () => _showAssignTADialog(
+                      context, a['id'] as int, a['title'] as String),
+                ),
+                if (status == 'draft')
+                  _PublishButton(
+                    courseId: courseId,
+                    assignmentId: a['id'] as int,
+                    onPublished: () {
+                      ref.invalidate(assignmentListProvider(courseId));
+                      ref.invalidate(courseDetailProvider(courseId));
+                      ref.invalidate(courseListProvider);
+                    },
+                  ),
+                IconButton(
+                  icon: Icon(Icons.delete_outline_rounded,
+                      color: context.t.critInk, size: 20),
+                  tooltip: 'Delete Assessment',
+                  onPressed: () async {
+                    final confirm = await ProfConfirmSheet.show(
+                      context,
+                      title: 'Delete Assessment',
+                      body:
+                          'Are you sure you want to permanently delete "${a['title']}" and its submissions?',
+                    );
+                    if (confirm == true) {
+                      try {
+                        await CourseRepository()
+                            .deleteAssignment(courseId, a['id'] as int);
+                        ref.invalidate(assignmentListProvider(courseId));
+                        ref.invalidate(courseDetailProvider(courseId));
+                        ref.invalidate(courseListProvider);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text('Assessment deleted.'),
+                              backgroundColor: context.t.passInk,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(ErrorParser.parse(e)),
+                              backgroundColor: context.t.critInk,
+                            ),
+                          );
+                        }
+                      }
+                    }
+                  },
+                ),
+              ],
+            ],
+          );
+        }
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: ListView.builder(
+              padding: EdgeInsets.fromLTRB(
+                  isMobile ? 16 : 32, 20, isMobile ? 16 : 32, 96),
+              itemCount: assignments.length + (isStudent ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (isStudent && index == 0) {
+                  return _StudentGradeSummaryCard(courseId: courseId);
+                }
+                final aIndex = isStudent ? index - 1 : index;
+                final a = assignments[aIndex] as Map<String, dynamic>;
+                final status =
+                    (a['status'] as String? ?? 'draft').toLowerCase();
+                final statusColor = status == 'published'
+                    ? context.t.passInk
+                    : (status == 'closed'
+                        ? context.t.ink2
+                        : context.t.warnInk);
+
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => context
+                        .go('/courses/$courseId/assignments/${a['id']}'),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                          vertical: isMobile ? 14 : 20,
+                          horizontal: isMobile ? 12 : 16),
+                      decoration: BoxDecoration(
+                        border: Border(
+                            bottom: BorderSide(
+                                color: context.t.border, width: 1)),
+                      ),
+                      child: isMobile
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                        _getAssignmentIcon(
+                                            a['type'] ?? 'text'),
+                                        color: context.t.ink2,
+                                        size: 22),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(a['title'],
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.ibmPlexSans(
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: context.t.ink)),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                              '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
+                                              style: GoogleFonts.ibmPlexMono(
+                                                  fontSize: 12,
+                                                  color: context.t.ink2)),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right_rounded,
+                                        color: context.t.ink2),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                buildStatusAndActions(a, status, statusColor),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Icon(_getAssignmentIcon(a['type'] ?? 'text'),
+                                    color: context.t.ink2, size: 24),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(a['title'],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.ibmPlexSans(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              color: context.t.ink)),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                          '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
+                                          style: GoogleFonts.ibmPlexMono(
+                                              fontSize: 13,
+                                              color: context.t.ink2)),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                buildStatusAndActions(a, status, statusColor),
+                                const SizedBox(width: 8),
+                                Icon(Icons.chevron_right_rounded,
+                                    color: context.t.ink2),
+                              ],
+                            ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         );
       },
     );
@@ -800,6 +890,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
         final intScore = (grades['internal_score'] as num?)?.toDouble() ?? 0.0;
         final total = (grades['total_score'] as num?)?.toDouble() ?? 0.0;
         final letter = grades['letter_grade'] as String? ?? 'N/A';
+        final point = (grades['grade_point'] as num?)?.toDouble();
         final soFar = (grades['current_percentage'] as num?)?.toDouble();
         final decided = (grades['graded_weight'] as num?)?.toDouble() ?? 0.0;
         final isPassing = grades['is_passing'] as bool? ?? false;
@@ -826,7 +917,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                     child: const Icon(Icons.school_rounded, color: Color(0xFF2648C8), size: 20),
                   ),
                   const SizedBox(width: 12),
-                  Column(
+                  Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
@@ -842,8 +933,8 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                         style: GoogleFonts.ibmPlexSans(fontSize: 12, color: AppColors.textMuted),
                       ),
                     ],
-                  ),
-                  const Spacer(),
+                  )),
+                  const SizedBox(width: 8),
                   if (soFar != null) Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -853,7 +944,9 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      'Grade: $letter',
+                      point == null
+                          ? 'Grade: $letter'
+                          : 'Grade: $letter (${point.toStringAsFixed(2)})',
                       style: GoogleFonts.ibmPlexMono(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -933,6 +1026,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
 
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+  int? _removingUserId;
 
   /// Removes a roster entry. The server refuses (409) when the student has
   /// graded work; an admin may then confirm an audited override.
@@ -968,67 +1062,106 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
   Future<void> _enrollDialog() async {
     final emailCtrl = TextEditingController();
     String role = 'student';
+    bool saving = false;
+    String? errorMsg;
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Enroll Student or TA',
-            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                    labelText: 'Student Email',
-                    hintText: 'e.g. student@univ.edu.pk'),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: role,
-                decoration: const InputDecoration(labelText: 'Role'),
-                items: const [
-                  DropdownMenuItem(value: 'student', child: Text('Student')),
-                  DropdownMenuItem(
-                      value: 'ta', child: Text('Teaching Assistant (TA)')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Enroll Student or TA',
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  onChanged: (_) {
+                    if (errorMsg != null) setDlgState(() => errorMsg = null);
+                  },
+                  decoration: const InputDecoration(
+                      labelText: 'Student Email',
+                      hintText: 'e.g. student@univ.edu.pk'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  decoration: const InputDecoration(labelText: 'Role'),
+                  items: const [
+                    DropdownMenuItem(value: 'student', child: Text('Student')),
+                    DropdownMenuItem(
+                        value: 'ta', child: Text('Teaching Assistant (TA)')),
+                  ],
+                  onChanged: saving ? null : (val) => role = val ?? 'student',
+                ),
+                if (errorMsg != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    errorMsg!,
+                    style: GoogleFonts.ibmPlexSans(
+                        fontSize: 12, color: AppColors.dangerRose),
+                  ),
                 ],
-                onChanged: (val) => role = val!,
-              ),
-            ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final email = emailCtrl.text.trim();
+                      if (email.isEmpty) {
+                        setDlgState(
+                            () => errorMsg = 'Please enter a user email.');
+                        return;
+                      }
+                      setDlgState(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        await CourseRepository()
+                            .enrollUserByEmail(widget.courseId, email, role);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ref.invalidate(
+                              courseEnrollmentsProvider(widget.courseId));
+                          ref.invalidate(courseDetailProvider(widget.courseId));
+                          ref.invalidate(courseListProvider);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('User enrolled successfully.'),
+                                  backgroundColor: AppColors.successGreen));
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlgState(() {
+                            saving = false;
+                            errorMsg = ErrorParser.parse(e);
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Enroll'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final email = emailCtrl.text.trim();
-              if (email.isEmpty) return;
-              try {
-                await CourseRepository()
-                    .enrollUserByEmail(widget.courseId, email, role);
-                if (mounted) {
-                  Navigator.pop(ctx);
-                  ref.invalidate(courseEnrollmentsProvider(widget.courseId));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('User enrolled successfully.'),
-                      backgroundColor: AppColors.successGreen));
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(ErrorParser.parse(e)),
-                      backgroundColor: AppColors.dangerRose));
-                }
-              }
-            },
-            child: const Text('Enroll'),
-          ),
-        ],
       ),
     );
+    emailCtrl.dispose();
   }
 
   Future<void> _uploadCsv() async {
@@ -1050,11 +1183,11 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
         }
         return;
       }
-      const maxBytes = 10 * 1024 * 1024; // 10MB
+      const maxBytes = 5 * 1024 * 1024; // 5MB (matches backend MAX_ROSTER_CSV_BYTES)
       if (file.size > maxBytes) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('File too large. Maximum CSV size is 10 MB.'),
+            content: Text('File too large. Maximum CSV size is 5 MB.'),
             backgroundColor: AppColors.dangerRose,
           ));
         }
@@ -1066,6 +1199,8 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
         final res = await CourseRepository()
             .importEnrollmentsCsv(widget.courseId, bytes, name);
         ref.invalidate(courseEnrollmentsProvider(widget.courseId));
+        ref.invalidate(courseDetailProvider(widget.courseId));
+        ref.invalidate(courseListProvider);
         if (mounted) {
           final created = res['created'] ?? 0;
           final errors = (res['errors'] as List? ?? []);
@@ -1096,8 +1231,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
         ref.watch(courseEnrollmentsProvider(widget.courseId));
     final courseAsync = ref.watch(courseDetailProvider(widget.courseId));
 
+    final isMobile = MediaQuery.sizeOf(context).width < 560;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
@@ -1108,58 +1245,70 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                 if (widget.isProf) ...[
                   courseAsync.when(
                     data: (course) {
-                      final code = course['join_code'] ?? 'N/A';
+                      final rawCode = course['join_code']?.toString().trim() ?? '';
+                      final hasCode = rawCode.isNotEmpty && rawCode != 'N/A';
+                      final code = hasCode ? rawCode : 'N/A';
                       return Container(
                         margin: const EdgeInsets.only(bottom: 24),
-                        padding: const EdgeInsets.all(16),
+                        padding: EdgeInsets.all(isMobile ? 14 : 16),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryIndigo.withOpacity(0.06),
+                          color: context.t.accentSoft,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                              color: AppColors.primaryIndigo.withOpacity(0.15)),
+                              color: context.t.accent.withOpacity(0.25)),
                         ),
-                        child: Row(
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            const Icon(Icons.vpn_key_rounded,
-                                color: AppColors.primaryIndigo, size: 20),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Course Join Code',
-                                      style: GoogleFonts.ibmPlexSans(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.textMuted,
-                                          letterSpacing: 0.5)),
-                                  const SizedBox(height: 2),
-                                  Text(code,
-                                      style: GoogleFonts.ibmPlexSans(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.primaryIndigo,
-                                          letterSpacing: 1.5)),
-                                ],
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.vpn_key_rounded,
+                                    color: context.t.accentInk, size: 20),
+                                const SizedBox(width: 12),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Course Join Code',
+                                        style: GoogleFonts.ibmPlexSans(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: context.t.ink2,
+                                            letterSpacing: 0.5)),
+                                    const SizedBox(height: 2),
+                                    Text(code,
+                                        style: GoogleFonts.ibmPlexSans(
+                                            fontSize: isMobile ? 18 : 20,
+                                            fontWeight: FontWeight.w800,
+                                            color: context.t.accentInk,
+                                            letterSpacing: 1.5)),
+                                  ],
+                                ),
+                              ],
                             ),
                             OutlinedButton.icon(
                               icon: const Icon(Icons.copy_rounded, size: 14),
                               label: const Text('Copy'),
-                              onPressed: () {
-                                Clipboard.setData(ClipboardData(text: code));
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(const SnackBar(
-                                  content:
-                                      Text('Course code copied to clipboard!'),
-                                  behavior: SnackBarBehavior.floating,
-                                ));
-                              },
+                              onPressed: !hasCode
+                                  ? null
+                                  : () {
+                                      Clipboard.setData(
+                                          ClipboardData(text: code));
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                        content: Text(
+                                            'Course code copied to clipboard!'),
+                                        behavior: SnackBarBehavior.floating,
+                                      ));
+                                    },
                               style: OutlinedButton.styleFrom(
+                                foregroundColor: context.t.accentInk,
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 12, vertical: 8),
-                                side: const BorderSide(
-                                    color: AppColors.primaryIndigo),
+                                side: BorderSide(color: context.t.accentInk),
                               ),
                             ),
                           ],
@@ -1259,53 +1408,135 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                                 .toUpperCase()
                             : 'U';
 
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                AppColors.primaryIndigo.withOpacity(0.1),
-                            child: Text(initials,
-                                style: GoogleFonts.ibmPlexSans(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryIndigo)),
-                          ),
-                          title: Text(name,
-                              style: GoogleFonts.ibmPlexSans(
-                                  fontWeight: FontWeight.w600)),
-                          subtitle: Text(
-                              email.isNotEmpty
-                                  ? '$email • Role: $role'
-                                  : 'Role: $role',
-                              style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 12, color: AppColors.textMuted)),
-                          trailing: Wrap(
-                            spacing: 8,
-                            alignment: WrapAlignment.end,
+                        final deleteBtn = widget.isProf
+                            ? IconButton(
+                                icon: _removingUserId == item['user_id']
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : Icon(Icons.delete_outline_rounded,
+                                        color: context.t.critInk, size: 20),
+                                onPressed: _removingUserId != null
+                                    ? null
+                                    : () async {
+                                        final userId =
+                                            (item['user_id'] as num?)?.toInt();
+                                        if (userId == null) return;
+                                        final confirm =
+                                            await ProfConfirmSheet.show(
+                                          context,
+                                          title: 'Remove Student',
+                                          body:
+                                              'Are you sure you want to remove "$name" from this course?',
+                                        );
+                                        if (confirm == true) {
+                                          setState(
+                                              () => _removingUserId = userId);
+                                          try {
+                                            if (!await _removeWithAdminOverride(
+                                                userId, name)) {
+                                              return;
+                                            }
+                                            ref.invalidate(
+                                                courseEnrollmentsProvider(
+                                                    widget.courseId));
+                                            ref.invalidate(courseDetailProvider(
+                                                widget.courseId));
+                                            ref.invalidate(courseListProvider);
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(SnackBar(
+                                                content: Text(
+                                                    'Removed $name from course.'),
+                                                backgroundColor:
+                                                    context.t.passInk,
+                                              ));
+                                            }
+                                          } catch (e) {
+                                            if (mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(SnackBar(
+                                                content: Text(
+                                                    ErrorParser.parse(e)),
+                                                backgroundColor:
+                                                    context.t.critInk,
+                                              ));
+                                            }
+                                          } finally {
+                                            if (mounted) {
+                                              setState(
+                                                  () => _removingUserId = null);
+                                            }
+                                          }
+                                        }
+                                      },
+                              )
+                            : const SizedBox.shrink();
+
+                        final roleBadge = ProfBadge(
+                          label: role,
+                          color: role == 'TA'
+                              ? context.t.warnInk
+                              : context.t.ink,
+                        );
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              ProfBadge(
-                                  label: role,
-                                  color: role == 'TA'
-                                      ? AppColors.accentAmber
-                                      : AppColors.inkPrimary),
-                              if (widget.isProf) ...[
-                                const SizedBox(width: 8),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded,
-                                      color: AppColors.dangerRose, size: 20),
-                                  onPressed: () async {
-                                    final confirm = await ProfConfirmSheet.show(
-                                      context,
-                                      title: 'Remove Student',
-                                      body:
-                                          'Are you sure you want to remove "$name" from this course?',
-                                    );
-                                    if (confirm == true &&
-                                        await _removeWithAdminOverride(
-                                            (item['user_id'] as num).toInt(),
-                                            name)) {
-                                      ref.invalidate(courseEnrollmentsProvider(
-                                          widget.courseId));
-                                    }
-                                  },
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: context.t.accentSoft,
+                                    child: Text(initials,
+                                        style: GoogleFonts.ibmPlexSans(
+                                            fontWeight: FontWeight.w700,
+                                            color: context.t.accentInk)),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.ibmPlexSans(
+                                                fontWeight: FontWeight.w600,
+                                                color: context.t.ink)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                            email.isNotEmpty
+                                                ? '$email • Role: $role'
+                                                : 'Role: $role',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.ibmPlexSans(
+                                                fontSize: 12,
+                                                color: context.t.ink2)),
+                                      ],
+                                    ),
+                                  ),
+                                  if (!isMobile) ...[
+                                    const SizedBox(width: 8),
+                                    roleBadge,
+                                  ],
+                                  if (widget.isProf) ...[
+                                    const SizedBox(width: 4),
+                                    deleteBtn,
+                                  ],
+                                ],
+                              ),
+                              if (isMobile) ...[
+                                const SizedBox(height: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 52),
+                                  child: roleBadge,
                                 ),
                               ],
                             ],
@@ -1343,61 +1574,101 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
       BuildContext context, WidgetRef ref, int courseId) async {
     final codeCtrl = TextEditingController(text: 'CLO-');
     final descCtrl = TextEditingController();
-    await showDialog(
+    bool saving = false;
+    String? errorMsg;
+
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Add Course Learning Outcome',
-            style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: codeCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'CLO Code', hintText: 'e.g. CLO-2'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descCtrl,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                  labelText: 'Description',
-                  hintText: 'e.g. Design relational database schemas'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Add Course Learning Outcome',
+              style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w700)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: codeCtrl,
+                onChanged: (_) {
+                  if (errorMsg != null) setDlgState(() => errorMsg = null);
+                },
+                decoration: const InputDecoration(
+                    labelText: 'CLO Code', hintText: 'e.g. CLO-2'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                onChanged: (_) {
+                  if (errorMsg != null) setDlgState(() => errorMsg = null);
+                },
+                decoration: const InputDecoration(
+                    labelText: 'Description',
+                    hintText: 'e.g. Design relational database schemas'),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  errorMsg!,
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12, color: AppColors.dangerRose),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim();
+                      final desc = descCtrl.text.trim();
+                      if (code.isEmpty || desc.isEmpty) {
+                        setDlgState(() => errorMsg =
+                            'Both CLO code and description are required.');
+                        return;
+                      }
+                      setDlgState(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        await CourseRepository().createClo(courseId, code, desc);
+                        ref.invalidate(courseClosProvider(courseId));
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                            content: Text('✓ Learning outcome added.'),
+                            backgroundColor: AppColors.successGreen,
+                          ));
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlgState(() {
+                            saving = false;
+                            errorMsg = ErrorParser.parse(e);
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add CLO'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              final code = codeCtrl.text.trim();
-              final desc = descCtrl.text.trim();
-              if (code.isEmpty || desc.isEmpty) return;
-              try {
-                await CourseRepository().createClo(courseId, code, desc);
-                ref.invalidate(courseClosProvider(courseId));
-                if (context.mounted) {
-                  Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text('✓ Learning outcome added.'),
-                    backgroundColor: AppColors.successGreen,
-                  ));
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(ErrorParser.parse(e)),
-                    backgroundColor: AppColors.dangerRose,
-                  ));
-                }
-              }
-            },
-            child: const Text('Add CLO'),
-          ),
-        ],
       ),
     );
+    codeCtrl.dispose();
+    descCtrl.dispose();
   }
 
   Future<void> _confirmDeleteClo(BuildContext context, WidgetRef ref,
@@ -1447,19 +1718,15 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
   Future<void> _downloadCourseGradebookStatic(
       BuildContext context, int courseId) async {
     try {
-      final token = await DioClient.getAccessToken();
-      if (token == null || token.isEmpty) return;
-      final url = Uri.parse(
-          '${ApiConstants.baseUrl}${ApiConstants.courseGradebookCsv(courseId)}?token=$token');
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not trigger Gradebook CSV download.'),
-            backgroundColor: AppColors.dangerRose,
-          ));
-        }
+      final ok = await downloadAuthenticatedFile(
+        ApiConstants.courseGradebookCsv(courseId),
+        fallbackFilename: 'course_${courseId}_gradebook.csv',
+      );
+      if (!ok && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Could not trigger Gradebook CSV download.'),
+          backgroundColor: AppColors.dangerRose,
+        ));
       }
     } catch (e) {
       if (context.mounted) {
@@ -1796,6 +2063,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                               final cid = course['id'] as int;
                               await CourseRepository()
                                   .permanentlyDeleteCourse(cid);
+                              ref.invalidate(courseDetailProvider(cid));
                               ref.invalidate(courseListProvider);
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1870,7 +2138,7 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
   final _scrollCtrl = ScrollController();
   final _chatFocusNode = FocusNode();
   bool _loading = false;
-  late final String _sessionId;
+  late String _sessionId;
   final Set<int> _expandedSourceIndexes = {};
 
   final List<String> _quickPrompts = [
@@ -1985,8 +2253,12 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
   }
 
   void _clearChat() {
+    if (_loading) return;
     setState(() {
       _messages.clear();
+      _expandedSourceIndexes.clear();
+      _sessionId =
+          'session_${widget.courseId}_${DateTime.now().millisecondsSinceEpoch}';
       _messages.add(
         CourseChatMessage(
           isUser: false,
@@ -2000,52 +2272,59 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    final viewInsets = MediaQuery.viewInsetsOf(context);
     final isMobile = size.width < 640;
     final isSheet = widget.isBottomSheet;
+    final maxHeight = ((size.height - viewInsets.bottom) * (isSheet ? 0.92 : 0.85))
+        .clamp(260.0, 680.0);
 
-    final chatContainer = Container(
-      width: isMobile ? double.infinity : 760,
-      height: isMobile ? size.height * 0.85 : 700,
-      decoration: BoxDecoration(
-        color: AppColors.bgSurface,
-        borderRadius: isSheet
-            ? const BorderRadius.vertical(top: Radius.circular(20))
-            : BorderRadius.circular(16),
+    final chatContainer = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: isMobile ? size.width : 760,
+        maxHeight: maxHeight,
       ),
-      child: Column(
-        children: [
-          // Sheet drag handle when in bottom sheet mode
-          if (isSheet)
-            Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 4),
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.ruleStrong,
-                borderRadius: BorderRadius.circular(2),
+      child: Container(
+        width: isMobile ? double.infinity : 760,
+        decoration: BoxDecoration(
+          color: context.t.surface,
+          borderRadius: isSheet
+              ? const BorderRadius.vertical(top: Radius.circular(20))
+              : BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            // Sheet drag handle when in bottom sheet mode
+            if (isSheet)
+              Container(
+                margin: const EdgeInsets.only(top: 10, bottom: 4),
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: context.t.border2,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-          // Dialog Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.bgPage,
-              borderRadius: isSheet
-                  ? BorderRadius.zero
-                  : const BorderRadius.vertical(top: Radius.circular(16)),
-              border: const Border(bottom: BorderSide(color: AppColors.border)),
-            ),
+            // Dialog Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              decoration: BoxDecoration(
+                color: context.t.canvas,
+                borderRadius: isSheet
+                    ? BorderRadius.zero
+                    : const BorderRadius.vertical(top: Radius.circular(16)),
+                border: Border(bottom: BorderSide(color: context.t.border)),
+              ),
               child: Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.surfaceMid,
+                      color: context.t.surface2,
                       borderRadius: BorderRadius.circular(AppRadius.r4),
-                      border: Border.all(color: AppColors.rule, width: 1),
+                      border: Border.all(color: context.t.border, width: 1),
                     ),
-                    child: const Icon(Icons.psychology,
-                        color: AppColors.inkPrimary, size: 20),
+                    child: Icon(Icons.psychology,
+                        color: context.t.ink, size: 20),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -2056,23 +2335,25 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                             style: GoogleFonts.ibmPlexSans(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.inkPrimary)),
+                                color: context.t.ink)),
                         Text(widget.courseTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.ibmPlexSans(
-                                fontSize: 12, color: AppColors.textMuted)),
+                                fontSize: 12, color: context.t.ink2)),
                       ],
                     ),
                   ),
                   IconButton(
                     tooltip: 'Clear Conversation',
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                    icon: Icon(Icons.refresh_rounded,
+                        size: 20, color: context.t.ink2),
                     onPressed: _clearChat,
                   ),
                   IconButton(
                     tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded, size: 20),
+                    icon: Icon(Icons.close_rounded,
+                        size: 20, color: context.t.ink2),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -2083,9 +2364,9 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: const BoxDecoration(
-                color: AppColors.bgSurface,
-                border: Border(bottom: BorderSide(color: AppColors.border)),
+              decoration: BoxDecoration(
+                color: context.t.surface,
+                border: Border(bottom: BorderSide(color: context.t.border)),
               ),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -2128,19 +2409,21 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                 child: Row(
                   children: [
-                    const SizedBox(
+                    SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: AppColors.signal),
+                          strokeWidth: 2, color: context.t.accent),
                     ),
                     const SizedBox(width: 10),
-                    Text(
-                      'AI is retrieving course materials & synthesizing answer...',
-                      style: GoogleFonts.ibmPlexSans(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                          fontStyle: FontStyle.italic),
+                    Expanded(
+                      child: Text(
+                        'AI is retrieving course materials & synthesizing answer...',
+                        style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            color: context.t.ink2,
+                            fontStyle: FontStyle.italic),
+                      ),
                     ),
                   ],
                 ),
@@ -2155,61 +2438,54 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                 bottom: 14 + (isSheet ? MediaQuery.paddingOf(context).bottom : 0),
               ),
               decoration: BoxDecoration(
-                color: AppColors.bgPage,
+                color: context.t.canvas,
                 borderRadius: isSheet
                     ? BorderRadius.zero
                     : const BorderRadius.vertical(bottom: Radius.circular(16)),
-                border: const Border(top: BorderSide(color: AppColors.border)),
+                border: Border(top: BorderSide(color: context.t.border)),
               ),
               child: Row(
                 children: [
                   Expanded(
-                    child: KeyboardListener(
+                    child: TextField(
+                      controller: _inputCtrl,
                       focusNode: _chatFocusNode,
-                      onKeyEvent: (event) {
-                        if (event is KeyDownEvent &&
-                            event.logicalKey == LogicalKeyboardKey.enter &&
-                            !HardwareKeyboard.instance.isShiftPressed) {
-                          _sendMessage();
-                        }
-                      },
-                      child: TextField(
-                        controller: _inputCtrl,
-                        minLines: 1,
-                        maxLines: 4,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: (_) => _sendMessage(),
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13.5, color: context.t.ink),
                       decoration: InputDecoration(
                         hintText:
                             'Ask any question about lectures, assignments, or concepts...',
                         hintStyle: GoogleFonts.ibmPlexSans(
-                            fontSize: 13, color: AppColors.textMuted),
+                            fontSize: 13, color: context.t.ink3),
                         filled: true,
-                        fillColor: AppColors.bgSurface,
+                        fillColor: context.t.surface,
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 12),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: context.t.border),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AppColors.border),
+                          borderSide: BorderSide(color: context.t.border),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(color: AppColors.signal),
+                          borderSide: BorderSide(color: context.t.accent),
                         ),
                       ),
-                    ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   FilledButton(
                     onPressed: _loading ? null : () => _sendMessage(),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.inkPrimary,
-                      foregroundColor: AppColors.canvas,
+                      backgroundColor: context.t.invertBg,
+                      foregroundColor: context.t.invertInk,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadius.r4)),
                       padding: const EdgeInsets.symmetric(
@@ -2222,7 +2498,8 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
             ),
           ],
         ),
-      );
+      ),
+    );
 
     if (isSheet) {
       return chatContainer;
@@ -2426,12 +2703,21 @@ class _CourseAiChatDialogState extends State<CourseAiChatDialog> {
                                     color: AppColors.inkPrimary),
                               ),
                             ),
-                            if (score != null)
-                              ProfBadge(
-                                label:
-                                    '${((score as num) * 100).toStringAsFixed(0)}% match',
-                                color: AppColors.primaryIndigo,
-                              ),
+                            if (score != null) ...[
+                              () {
+                                final parsedScore = score is num
+                                    ? score.toDouble()
+                                    : double.tryParse(score.toString());
+                                if (parsedScore == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return ProfBadge(
+                                  label:
+                                      '${(parsedScore * 100).toStringAsFixed(0)}% match',
+                                  color: AppColors.primaryIndigo,
+                                );
+                              }(),
+                            ],
                           ],
                         ),
                         if (snippet.isNotEmpty) ...[
@@ -2481,101 +2767,118 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
     final courseId = widget.courseId;
     final isProf = widget.isProf;
     final materialsAsync = ref.watch(courseMaterialsProvider(courseId));
+    final isMobile = MediaQuery.sizeOf(context).width < 640;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
                 children: [
-                  Text(
-                    'Course Lecture Materials',
-                    style: GoogleFonts.ibmPlexSans(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkPrimary,
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Course Lecture Materials',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: context.t.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Course lecture materials indexed for AI teaching assistant.',
+                        style: GoogleFonts.ibmPlexSans(
+                          fontSize: 13,
+                          color: context.t.ink2,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Course lecture materials indexed for AI teaching assistant.',
-                    style: GoogleFonts.ibmPlexSans(
-                      fontSize: 13,
-                      color: AppColors.inkSecondary,
+                  if (isProf)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        IconButton(
+                          tooltip: 'Refresh indexing status',
+                          icon: const Icon(Icons.refresh_rounded, size: 20),
+                          onPressed: () =>
+                              ref.invalidate(courseMaterialsProvider(courseId)),
+                        ),
+                        SecondaryButton(
+                      label: '+ Upload Lecture File',
+                      onPressed: () async {
+                        const allowedExts = ['pdf', 'pptx', 'docx', 'txt', 'md'];
+                        final result = await FilePicker.platform.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: allowedExts,
+                          withData: true,
+                        );
+                        final file = result?.files.single;
+                        if (file == null || file.bytes == null) return;
+                        final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : '';
+                        if (!allowedExts.contains(ext)) {
+                          if (context.mounted) {
+                            JournalToastManager.show(
+                              context,
+                              'Invalid file format',
+                              secondary: 'Allowed formats: .pdf, .pptx, .docx, .txt, .md',
+                              status: ToastStatus.critical,
+                            );
+                          }
+                          return;
+                        }
+                        const maxBytes = 25 * 1024 * 1024;
+                        if (file.size > maxBytes) {
+                          if (context.mounted) {
+                            JournalToastManager.show(
+                              context,
+                              'File too large',
+                              secondary: 'Maximum size is 25 MB.',
+                              status: ToastStatus.critical,
+                            );
+                          }
+                          return;
+                        }
+                        try {
+                          await CourseRepository().ingestCourseMaterial(
+                            courseId,
+                            file.bytes!.toList(),
+                            file.name,
+                          );
+                          ref.invalidate(courseMaterialsProvider(courseId));
+                          if (context.mounted) {
+                            JournalToastManager.show(
+                              context,
+                              'Material uploaded and queued for AI indexing',
+                              secondary: file.name,
+                              status: ToastStatus.pass,
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            JournalToastManager.show(
+                              context,
+                              'Upload failed',
+                              secondary: ErrorParser.parse(e),
+                              status: ToastStatus.critical,
+                            );
+                          }
+                        }
+                      },
                     ),
-                  ),
-                ],
-              ),
-              if (isProf)
-                SecondaryButton(
-                  label: '+ Upload Lecture File',
-                  onPressed: () async {
-                    const allowedExts = ['pdf', 'pptx', 'docx', 'txt', 'md'];
-                    final result = await FilePicker.platform.pickFiles(
-                      type: FileType.custom,
-                      allowedExtensions: allowedExts,
-                      withData: true,
-                    );
-                    final file = result?.files.single;
-                    if (file == null || file.bytes == null) return;
-                    final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : '';
-                    if (!allowedExts.contains(ext)) {
-                      if (context.mounted) {
-                        JournalToastManager.show(
-                          context,
-                          'Invalid file format',
-                          secondary: 'Allowed formats: .pdf, .pptx, .docx, .txt, .md',
-                          status: ToastStatus.critical,
-                        );
-                      }
-                      return;
-                    }
-                    const maxBytes = 25 * 1024 * 1024;
-                    if (file.size > maxBytes) {
-                      if (context.mounted) {
-                        JournalToastManager.show(
-                          context,
-                          'File too large',
-                          secondary: 'Maximum size is 25 MB.',
-                          status: ToastStatus.critical,
-                        );
-                      }
-                      return;
-                    }
-                    try {
-                      await CourseRepository().ingestCourseMaterial(
-                        courseId,
-                        file.bytes!.toList(),
-                        file.name,
-                      );
-                      ref.invalidate(courseMaterialsProvider(courseId));
-                      if (context.mounted) {
-                        JournalToastManager.show(
-                          context,
-                          'Material uploaded and queued for AI indexing',
-                          secondary: file.name,
-                          status: ToastStatus.pass,
-                        );
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        JournalToastManager.show(
-                          context,
-                          'Upload failed',
-                          secondary: ErrorParser.parse(e),
-                          status: ToastStatus.critical,
-                        );
-                      }
-                    }
-                  },
+                  ],
                 ),
             ],
           ),
@@ -2628,7 +2931,7 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: materials.length,
                 separatorBuilder: (_, __) =>
-                    const Divider(color: AppColors.rule, height: 1),
+                    Divider(color: context.t.border, height: 1),
                 itemBuilder: (ctx, i) {
                   final mat = materials[i];
                   final matId = mat['material_id']?.toString() ?? '';
@@ -2639,81 +2942,121 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
                   final chunksCount = mat['chunks_count'] as int? ?? 0;
                   final status = mat['status']?.toString() ?? 'indexed';
 
+                  final metaWrap = Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '$sizeMb MB',
+                        style: GoogleFonts.ibmPlexMono(
+                          fontSize: 12,
+                          color: context.t.ink3,
+                        ),
+                      ),
+                      if (chunksCount > 0)
+                        Text(
+                          '·  $chunksCount AI Knowledge Chunks',
+                          style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12,
+                            color: context.t.ink2,
+                          ),
+                        ),
+                    ],
+                  );
+
+                  final actionChildren = [
+                    StampBadge(
+                      label: status == 'indexed' ? 'Indexed' : 'Indexing…',
+                      type: status == 'indexed'
+                          ? StampType.pass
+                          : StampType.pending,
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.download_rounded,
+                          size: 20, color: context.t.ink),
+                      tooltip: 'Download File',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _downloadMaterial(matId, filename),
+                    ),
+                    if (isProf)
+                      IconButton(
+                        icon: Icon(Icons.delete_outline_rounded,
+                            size: 20, color: context.t.critInk),
+                        tooltip: 'Delete Material',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _deleteMaterial(matId, filename),
+                      ),
+                  ];
+
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      children: [
-                        StampBadge(
-                          label: fileType,
-                          type: StampType.neutral,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
+                    child: isMobile
+                        ? Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                filename,
-                                style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
                               Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    '$sizeMb MB',
-                                    style: GoogleFonts.ibmPlexMono(
-                                      fontSize: 12,
-                                      color: AppColors.inkGhost,
+                                  StampBadge(
+                                    label: fileType,
+                                    type: StampType.neutral,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          filename,
+                                          style: GoogleFonts.ibmPlexSans(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: context.t.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        metaWrap,
+                                      ],
                                     ),
                                   ),
-                                  if (chunksCount > 0) ...[
-                                    const Text('  ·  ',
-                                        style: TextStyle(
-                                            color: AppColors.inkGhost)),
-                                    Text(
-                                      '$chunksCount AI Knowledge Chunks',
-                                      style: GoogleFonts.ibmPlexSans(
-                                        fontSize: 12,
-                                        color: AppColors.inkSecondary,
-                                      ),
-                                    ),
-                                  ],
                                 ],
                               ),
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: actionChildren,
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              StampBadge(
+                                label: fileType,
+                                type: StampType.neutral,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      filename,
+                                      style: GoogleFonts.ibmPlexSans(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: context.t.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    metaWrap,
+                                  ],
+                                ),
+                              ),
+                              ...actionChildren,
                             ],
                           ),
-                        ),
-                        StampBadge(
-                          label: status == 'indexed' ? 'Indexed' : 'Indexing…',
-                          type: status == 'indexed'
-                              ? StampType.pass
-                              : StampType.pending,
-                        ),
-                        const SizedBox(width: 10),
-                        // Download Material
-                        IconButton(
-                          icon: const Icon(Icons.download_rounded,
-                              size: 20, color: AppColors.inkPrimary),
-                          tooltip: 'Download File',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _downloadMaterial(matId, filename),
-                        ),
-                        if (isProf) ...[
-                          // Delete Material
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded,
-                                size: 20, color: AppColors.statusCritical),
-                            tooltip: 'Delete Material',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _deleteMaterial(matId, filename),
-                          ),
-                        ],
-                      ],
-                    ),
                   );
                 },
               );
@@ -2721,26 +3064,23 @@ class _MaterialsTabState extends ConsumerState<_MaterialsTab>
           ),
         ],
       ),
-    );
+    ),
+  ),
+);
   }
 
   Future<void> _downloadMaterial(String matId, String filename) async {
-    final token = await DioClient.getAccessToken();
-    if (token == null || token.isEmpty) return;
-    final url = Uri.parse(
-      '${ApiConstants.baseUrl}/courses/${widget.courseId}/materials/$matId/download?token=$token',
-    );
     try {
-      if (await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          JournalToastManager.show(
-            context,
-            'Could not trigger download for $filename',
-            status: ToastStatus.critical,
-          );
-        }
+      final ok = await downloadAuthenticatedFile(
+        ApiConstants.downloadCourseMaterial(widget.courseId, matId),
+        fallbackFilename: filename,
+      );
+      if (!ok && mounted) {
+        JournalToastManager.show(
+          context,
+          'Could not trigger download for $filename',
+          status: ToastStatus.critical,
+        );
       }
     } catch (e) {
       if (mounted) {

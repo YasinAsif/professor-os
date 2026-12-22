@@ -189,12 +189,12 @@ class _TADashboardScreenState extends ConsumerState<TADashboardScreen> {
                     ],
                   ),
                   Container(width: 1, height: 22, color: context.t.border),
-                  Text('$totalCourses assigned courses',
+                  Text('$totalCourses assigned course${totalCourses == 1 ? '' : 's'}',
                       style: GoogleFonts.ibmPlexSans(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: context.t.ink)),
-                  Text('across ${tasks.length} assignments',
+                  Text('across ${tasks.length} assignment${tasks.length == 1 ? '' : 's'}',
                       style: GoogleFonts.ibmPlexSans(
                           fontSize: 13, color: context.t.ink2)),
                 ],

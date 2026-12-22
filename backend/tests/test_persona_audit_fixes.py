@@ -160,10 +160,10 @@ def test_analytics_schemas_and_distinct_student_count():
         final_score=40.0,
         internal_score=24.0,
         total_score=80.0,
-        letter_grade="W",
+        letter_grade="A-",
         is_passing=True,
     )
-    assert summary.letter_grade == "W"
+    assert summary.letter_grade == "A-"
     assert summary.is_passing is True
 
     dash = AnalyticsDashboardResponse(

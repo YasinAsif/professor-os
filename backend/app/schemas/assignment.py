@@ -1,9 +1,11 @@
 """ProfessorOS – Assignment schemas."""
 
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import Annotated, Optional, List
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
 def _validate_deadline_not_past(value: Optional[datetime]) -> Optional[datetime]:
@@ -16,12 +18,12 @@ def _validate_deadline_not_past(value: Optional[datetime]) -> Optional[datetime]
 
 
 class AssignmentCreate(BaseModel):
-    title: str = Field(..., min_length=1, max_length=255)
+    title: Title
     description: Optional[str] = None
     type: str = Field(..., pattern="^(text|file|mcq|programming)$")
     category: Optional[str] = Field("assignment", pattern="^(midterm|final|quiz|assignment|project)$")
     weightage: Optional[float] = Field(0.0, ge=0)
-    max_marks: float = Field(default=100.0, gt=0)
+    max_marks: float = Field(default=100.0, gt=0, le=1000)
     deadline: Optional[datetime] = None
     allow_late: bool = False
 
@@ -29,21 +31,21 @@ class AssignmentCreate(BaseModel):
     @classmethod
     def deadline_is_not_past(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _validate_deadline_not_past(value)
-    late_penalty_per_day: float = Field(default=0.0, ge=0)
+    late_penalty_per_day: float = Field(default=0.0, ge=0, le=100)
     max_penalty_cap: float = Field(default=100.0, ge=0, le=100)
     time_limit_minutes: Optional[int] = Field(default=None, ge=0)
-    max_attempts: int = Field(default=1, ge=1)
+    max_attempts: int = Field(default=1, ge=1, le=100)
     randomize_questions: bool = False
     show_results_after: bool = True
     clo_ids: List[int] = Field(default_factory=list)
 
 
 class AssignmentUpdate(BaseModel):
-    title: Optional[str] = Field(None, min_length=1, max_length=255)
+    title: Optional[Title] = None
     description: Optional[str] = None
     category: Optional[str] = Field(None, pattern="^(midterm|final|quiz|assignment|project)$")
     weightage: Optional[float] = Field(None, ge=0)
-    max_marks: Optional[float] = Field(None, gt=0)
+    max_marks: Optional[float] = Field(None, gt=0, le=1000)
     deadline: Optional[datetime] = None
     allow_late: Optional[bool] = None
 
@@ -51,10 +53,10 @@ class AssignmentUpdate(BaseModel):
     @classmethod
     def deadline_is_not_past(cls, value: Optional[datetime]) -> Optional[datetime]:
         return _validate_deadline_not_past(value)
-    late_penalty_per_day: Optional[float] = Field(None, ge=0)
+    late_penalty_per_day: Optional[float] = Field(None, ge=0, le=100)
     max_penalty_cap: Optional[float] = Field(None, ge=0, le=100)
     time_limit_minutes: Optional[int] = Field(default=None, ge=0)
-    max_attempts: Optional[int] = Field(default=None, ge=1)
+    max_attempts: Optional[int] = Field(default=None, ge=1, le=100)
     randomize_questions: Optional[bool] = None
     show_results_after: Optional[bool] = None
     status: Optional[str] = Field(None, pattern="^(published|closed)$")

@@ -272,6 +272,11 @@ def test_missed_deadline_is_a_zero_but_awaiting_marks_is_not():
     assert grade["graded_weight"] == 10 and grade["current_percentage"] == 45
 
 
+def test_grade_so_far_is_not_skewed_by_rounded_components():
+    grade = compute_student_course_grade([_task(1), _task(2, "quiz")], [_graded(1, 85), _graded(2, 100)])
+    assert grade["current_percentage"] == 92.5
+
+
 def test_no_grade_before_anything_is_graded():
     grade = compute_student_course_grade([_task(1)], [], submitted_ids=set())
     assert grade["current_percentage"] is None
@@ -283,3 +288,56 @@ def test_complete_course_percentage_equals_total():
     grade = compute_student_course_grade(tasks, [_graded(1, 50), _graded(2, 80), _graded(3, 60)])
     assert grade["graded_weight"] == 100
     assert grade["current_percentage"] == grade["total_score"] == 61
+
+
+# ── Defects found in system testing ──────────────────
+
+@pytest.mark.asyncio
+async def test_account_locks_after_five_wrong_passwords(call, factory, monkeypatch):
+    """Each failure ends in an error reply, which must not undo the failure count."""
+    from app.core.security import hash_password
+    from app.services import cache_service
+
+    async def _allow(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(cache_service, "allow_login_attempt", _allow)
+    async with factory() as s:
+        (await s.get(User, NEWCOMER)).hashed_password = hash_password("Right-pass-1")
+        await s.commit()
+    login = {"email": f"u{NEWCOMER}@example.com", "password": "Wrong-pass-1"}
+    async with factory() as s:
+        (await s.get(User, NEWCOMER)).email = login["email"]
+        await s.commit()
+    replies = [await call(NEWCOMER, "POST", "/auth/login", json=login) for _ in range(5)]
+    assert "3 attempt(s)" in replies[1].json()["detail"] and "locked" in replies[4].json()["detail"]
+    async with factory() as s:
+        assert (await s.get(User, NEWCOMER)).locked_until is not None
+
+
+@pytest.mark.asyncio
+async def test_work_waiting_to_be_marked_is_not_low_participation(factory):
+    from app.services.analytics_service import AnalyticsService
+
+    async with factory() as s:
+        (await s.get(Assignment, 1)).deadline = NOW - timedelta(days=1)
+        s.add(Enrollment(course_id=1, user_id=NEWCOMER))
+        await s.commit()
+        svc = AnalyticsService(s)
+        await svc.compute_analytics_from_db(1)
+        flagged = {r.student_id for r in await svc.get_at_risk_students(1)}
+    assert NEWCOMER in flagged  # handed in nothing
+    assert OTHER not in flagged  # submitted, not marked yet
+
+
+def test_report_is_a_pdf_without_weasyprint(monkeypatch):
+    import sys
+
+    from app.api.v1.analytics import _render_report_pdf
+
+    monkeypatch.setitem(sys.modules, "weasyprint", None)
+    pdf = _render_report_pdf("<h1>Cohort report</h1><table><tr><td>Sara</td></tr></table>")
+    import fitz
+
+    text = "".join(page.get_text() for page in fitz.open(stream=pdf, filetype="pdf"))
+    assert pdf.startswith(b"%PDF") and "Cohort report" in text and "Sara" in text

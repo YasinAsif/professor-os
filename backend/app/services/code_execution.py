@@ -180,6 +180,20 @@ class ExecutionRequest(BaseModel):
     compiler_flags: str = ""
 
 
+def _unreachable_message(exc: Exception) -> str:
+    """What the student reads when the code runner gave no result.
+
+    The status stays "provider_error": a timeout may be the runner's fault, and graders
+    must not count it as a failed test.
+    """
+    if isinstance(exc, httpx.TimeoutException):
+        return (
+            "Your program did not finish in time. Check it for an endless loop or for input "
+            "it is still waiting for, then run it again."
+        )
+    return "The code runner could not be reached. Your code is safe; please try again in a moment."
+
+
 class ExecutionResult(BaseModel):
     status: str  # accepted | compile_error | runtime_error | tle | mle | provider_error
     stdout: str = ""
@@ -372,7 +386,7 @@ class OnlineCompilerProvider:
             logger.warning("OnlineCompiler execution failed: %s", exc)
             return ExecutionResult(
                 status="provider_error",
-                stderr=f"OnlineCompiler request error: {exc}",
+                stderr=_unreachable_message(exc),
                 provider=self.name,
             )
 
@@ -509,7 +523,7 @@ class Judge0Provider:
             logger.warning("Judge0 execution failed: %s", exc)
             return ExecutionResult(
                 status="provider_error",
-                stderr=f"Judge0 request error: {exc}",
+                stderr=_unreachable_message(exc),
                 provider=self.name,
             )
 
@@ -678,7 +692,7 @@ class E2BProvider:
                     logger.warning("E2B batch execution failed: %s", exc)
                     err = ExecutionResult(
                         status="provider_error",
-                        stderr=f"E2B request error: {exc}",
+                        stderr=_unreachable_message(exc),
                         provider=self.name,
                     )
                     return [err for _ in test_cases]
