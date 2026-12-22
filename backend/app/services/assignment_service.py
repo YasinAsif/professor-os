@@ -13,6 +13,7 @@ from app.db.base import lock_row
 from app.models.course import CLO, Course, Enrollment
 from app.models.user import User
 from app.services.assignment_access import can_access_assignment
+from app.models.submission import Submission
 from app.models.rubric import Rubric, RubricCriterion, RubricLevel, LevelName
 from app.schemas.assignment import AssignmentCreate, AssignmentUpdate
 from app.schemas.rubric import RubricCreate
@@ -209,9 +210,38 @@ def _is_auto_graded_coding_without_rubric(assignment: Assignment) -> bool:
     return has_coding
 
 
+def internal_weight_used(assignments, *, quizzes: bool, exclude_id: Optional[int] = None) -> float:
+    """Course marks already given to quizzes, or to assignments and projects."""
+    return sum(
+        float(a.weightage or 0.0)
+        for a in assignments
+        if a.id != exclude_id
+        and (a.category or "assignment").lower() not in ("midterm", "final")
+        and ((a.category or "assignment").lower() == "quiz") == quizzes
+    )
+
+
 class AssignmentService:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def _check_weight_split(self, course_id, category, weightage, existing, exclude_id=None) -> None:
+        """Keep quizzes and assignments/projects inside the split set for the course."""
+        cat = (category or "assignment").lower()
+        if cat in ("midterm", "final") or not weightage:
+            return
+        course = await self.db.get(Course, course_id)
+        if course is None:
+            return
+        quizzes = cat == "quiz"
+        budget = float(course.quiz_weight if quizzes else course.assignment_weight)
+        left = max(0.0, budget - internal_weight_used(existing, quizzes=quizzes, exclude_id=exclude_id))
+        if weightage > left + 0.01:
+            kind = "quizzes" if quizzes else "assignments and projects"
+            raise ValueError(
+                f"This course gives {budget:g} marks to {kind} and {left:g} are left. "
+                "Lower the weightage, or change the split in Course Settings."
+            )
 
     async def list_assignments(self, course_id: int, status_filter: Optional[str] = None) -> List[Assignment]:
         query = select(Assignment).where(Assignment.course_id == course_id)
@@ -234,6 +264,7 @@ class AssignmentService:
             existing_assignments=existing,
             editing_assignment_id=None,
         )
+        await self._check_weight_split(course_id, data.category, data.weightage, existing)
         assignment = Assignment(
             course_id=course_id,
             title=data.title,
@@ -327,9 +358,20 @@ class AssignmentService:
         )
         return {row[0] for row in result.all()}
 
-    async def verify_assignment_access(self, assignment_id: int, user: User) -> Assignment:
+    async def verify_assignment_access(
+        self, assignment_id: int, user: User, *, staff_only: bool = False
+    ) -> Assignment:
+        """Check access by the user's role in this course, not their account type.
+
+        A student account can be a TA here and a TA account a student here.
+        `staff_only` also refuses students, for grading and export routes.
+        """
+        from app.core.auth_guards import course_role
+
         assignment = await self.get_assignment(assignment_id)
-        role = getattr(user.role, "value", user.role)
+        role = await course_role(self.db, assignment.course_id, user)
+        if staff_only and role == "student":
+            raise PermissionError("Only course staff can do this.")
         enrolled_students = None
         if role == "student":
             enrolled_students = await self.enrolled_student_ids(assignment.course_id)
@@ -340,7 +382,7 @@ class AssignmentService:
             return assignment
 
         if not can_access_assignment(
-            user_role=user.role,
+            user_role=role or "",
             user_id=user.id,
             assignment=assignment,
             delegated_ta_ids=await self.delegated_ta_ids(assignment_id),
@@ -432,6 +474,18 @@ class AssignmentService:
                         detail="Cannot modify maximum attempts: exam attempts have already commenced for this assignment.",
                     )
 
+        if "max_marks" in update_data and update_data["max_marks"] != assignment.max_marks:
+            graded = await self.db.execute(
+                select(Submission.id)
+                .where(Submission.assignment_id == assignment_id, Submission.status == "graded")
+                .limit(1)
+            )
+            if graded.first():
+                raise HTTPException(
+                    status_code=409,
+                    detail="Total marks cannot change once students have been graded.",
+                )
+
         if (update_data.get("category", assignment.category) or "").lower() in ("midterm", "final"):
             await lock_row(self.db, Course, assignment.course_id)
         existing = await self.list_assignments(assignment.course_id)
@@ -444,6 +498,12 @@ class AssignmentService:
             existing_assignments=existing,
             editing_assignment_id=assignment.id,
         )
+        new_category = update_data.get("category", assignment.category)
+        new_weightage = update_data.get("weightage", assignment.weightage)
+        if (new_category, new_weightage) != (assignment.category, assignment.weightage):
+            await self._check_weight_split(
+                assignment.course_id, new_category, new_weightage, existing, exclude_id=assignment.id
+            )
 
         clo_ids = update_data.pop("clo_ids", None)
         new_status = update_data.pop("status", None)

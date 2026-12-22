@@ -84,7 +84,7 @@ async def get_student_dashboard(
 
 @router.get("/users/me/ta-dashboard")
 async def get_ta_dashboard(
-    user: Annotated[User, Depends(require_roles("ta", "admin"))],
+    user: Annotated[User, Depends(get_current_user)],  # only returns courses where the user is a TA
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Aggregated TA workload dashboard in one round-trip (avoids client N+1+M fan-out)."""

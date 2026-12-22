@@ -349,7 +349,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         ),
                         onPressed: () => context.go('/courses/new'),
                       )
-                    : (role == 'student'
+                    : (role == 'student' || role == 'ta'
                           ? ElevatedButton.icon(
                               icon: const Icon(
                                 Icons.group_add_rounded,
@@ -482,7 +482,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                         ),
                         const SizedBox(width: 8),
                         _FilterTab(
-                          label: 'Archived',
+                          label: isProf ? 'Archived' : 'Past courses',
                           active: _filter == 'archived',
                           isDark: isDark,
                           onTap: () => setState(() => _filter = 'archived'),
@@ -575,7 +575,9 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                                   : 'You have not been assigned to any active courses yet. Contact an administrator.')
                             : (hasSearch
                                   ? 'Try a different title, course code, or semester.'
-                                  : 'You are not enrolled in any courses. Click Join Course above.'));
+                                  : _filter == 'archived'
+                                      ? 'Courses move here when they end. Your grades stay available.'
+                                      : 'You are not enrolled in any courses. Click Join Course above.'));
                   return SliverToBoxAdapter(
                     child: ProfEmptyState(
                       icon: Icons.menu_book_rounded,

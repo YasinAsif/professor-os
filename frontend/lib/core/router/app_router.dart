@@ -95,7 +95,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Role-based route guards
       if (isAuth) {
         final path = state.uri.path;
-        if (path == '/dashboard' && role != 'student') {
+        if (path == '/dashboard' && role != 'student' && role != 'ta') {
           return roleHome;
         }
         if (path == '/courses/new' && role != 'admin') {
@@ -104,9 +104,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         if (path.startsWith('/admin') && role != 'admin') {
           return '/courses';
         }
-        if (path == '/ta-dashboard' && role != 'ta' && role != 'admin') {
-          return '/courses';
-        }
+        // '/ta-dashboard' is open to everyone: being a TA is set per course, and the
+        // server returns only the courses where this user is one.
         if (RegExp(r'^/courses/\d+/(edit|assignments/new)$').hasMatch(path) &&
             role != 'professor' &&
             role != 'admin') {

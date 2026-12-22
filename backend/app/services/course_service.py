@@ -45,7 +45,7 @@ def _validate_enrollee(user: User, role: str) -> Optional[str]:
     if not user.is_active or not user.is_approved:
         return "User is inactive or not approved."
     platform_role = getattr(user.role, "value", user.role)
-    if role == "student" and platform_role != "student":
+    if role == "student" and platform_role not in ("student", "ta"):
         return f"Cannot enroll user with platform role '{platform_role}' as student."
     if role == "ta" and platform_role not in ("student", "ta", "professor"):
         return "Invalid user role for TA delegation."
@@ -172,10 +172,7 @@ class CourseService:
             result = await self.db.execute(
                 select(Course).options(*options)
                 .join(Enrollment)
-                .where(
-                    Enrollment.user_id == user.id,
-                    Course.is_archived.isnot(True),
-                )
+                .where(Enrollment.user_id == user.id)  # archived ones are listed as past courses
                 .order_by(Course.created_at.desc())
             )
             courses = list(result.scalars().unique().all())
@@ -387,6 +384,16 @@ class CourseService:
             q = update_data.get("quiz_weight", course.quiz_weight)
             a = update_data.get("assignment_weight", course.assignment_weight)
             _validate_weights(q, a)
+            from app.services.assignment_service import internal_weight_used
+            for label, new, old, quizzes in (
+                ("Quizzes", q, course.quiz_weight, True),
+                ("Assignments and projects", a, course.assignment_weight, False),
+            ):
+                used = internal_weight_used(course.assignments, quizzes=quizzes)
+                if new < old and new < used - 0.01:
+                    raise ValueError(
+                        f"{label} already use {used:g} marks in this course, so their share cannot drop to {new:g}."
+                    )
             update_data["midterm_weight"] = 20
             update_data["final_weight"] = 50
         for key, value in update_data.items():

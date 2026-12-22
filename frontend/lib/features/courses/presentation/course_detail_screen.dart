@@ -178,6 +178,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
     final inkSecondary = context.t.ink2;
 
     final courseAsync = ref.watch(courseDetailProvider(widget.courseId));
+    final courseInfo = courseAsync.valueOrNull;
+    final canLeave = (courseInfo?['my_role'] ?? ref.watch(authProvider).valueOrNull?['role']) ==
+            'student' &&
+        courseInfo?['is_archived'] != true;
 
     return Scaffold(
       backgroundColor: bgPage,
@@ -233,7 +237,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     ),
                   ]
                 : [
-                    if (ref.watch(authProvider).valueOrNull?['role'] == 'student')
+                    if (canLeave)
                       IconButton(
                         tooltip: 'Leave Course',
                         icon: const Icon(Icons.logout_rounded,
@@ -248,7 +252,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                     ),
                   ])
             : [
-                if (ref.watch(authProvider).valueOrNull?['role'] == 'student')
+                if (canLeave)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: OutlinedButton.icon(
@@ -538,6 +542,10 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
     final isProf = widget.isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
     final isTeacher = currentUser?['role'] == 'professor';
+    final myRole =
+        ref.watch(courseDetailProvider(courseId)).valueOrNull?['my_role'] ??
+            currentUser?['role'];
+    final isStudent = !isProf && myRole != 'ta';
     final assignmentsAsync = ref.watch(assignmentListProvider(courseId));
     return assignmentsAsync.when(
       loading: () => ListView.separated(
@@ -550,7 +558,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
       data: (data) {
         final assignments = data['assignments'] as List<dynamic>;
         if (assignments.isEmpty) {
-          if (!isProf) {
+          if (isStudent) {
             return ListView(
               padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
               children: [
@@ -577,12 +585,12 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
         }
         return ListView.builder(
           padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-          itemCount: assignments.length + (!isProf ? 1 : 0),
+          itemCount: assignments.length + (isStudent ? 1 : 0),
           itemBuilder: (context, index) {
-            if (!isProf && index == 0) {
+            if (isStudent && index == 0) {
               return _StudentGradeSummaryCard(courseId: courseId);
             }
-            final aIndex = !isProf ? index - 1 : index;
+            final aIndex = isStudent ? index - 1 : index;
             final a = assignments[aIndex] as Map<String, dynamic>;
             final status = (a['status'] as String? ?? 'draft').toLowerCase();
             final statusColor = status == 'published'
@@ -792,6 +800,8 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
         final intScore = (grades['internal_score'] as num?)?.toDouble() ?? 0.0;
         final total = (grades['total_score'] as num?)?.toDouble() ?? 0.0;
         final letter = grades['letter_grade'] as String? ?? 'N/A';
+        final soFar = (grades['current_percentage'] as num?)?.toDouble();
+        final decided = (grades['graded_weight'] as num?)?.toDouble() ?? 0.0;
         final isPassing = grades['is_passing'] as bool? ?? false;
 
         return Container(
@@ -834,7 +844,7 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                     ],
                   ),
                   const Spacer(),
-                  Container(
+                  if (soFar != null) Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: isPassing
@@ -858,10 +868,22 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  _gradeStatCard('Midterm', '${mid.toStringAsFixed(1)} / 20', 'Max 20 marks', const Color(0xFF2648C8)),
-                  _gradeStatCard('Final Exam', '${fin.toStringAsFixed(1)} / 50', 'Max 50 marks', const Color(0xFF2648C8)),
+                  _gradeStatCard(
+                    'Grade So Far',
+                    soFar == null ? 'Not graded yet' : '${soFar.toStringAsFixed(1)}%',
+                    soFar == null
+                        ? 'Appears after your first mark'
+                        : '${total.toStringAsFixed(1)} of ${decided.toStringAsFixed(decided % 1 == 0 ? 0 : 1)} marks decided',
+                    soFar == null
+                        ? AppColors.textMuted
+                        : isPassing
+                            ? const Color(0xFF2648C8)
+                            : AppColors.dangerRose,
+                  ),
+                  _gradeStatCard('Midterm', grades['midterm_graded'] == true ? '${mid.toStringAsFixed(1)} / 20' : 'Not graded', 'Max 20 marks', const Color(0xFF2648C8)),
+                  _gradeStatCard('Final Exam', grades['final_graded'] == true ? '${fin.toStringAsFixed(1)} / 50' : 'Not graded', 'Max 50 marks', const Color(0xFF2648C8)),
                   _gradeStatCard('Internal', '${intScore.toStringAsFixed(1)} / 30', 'Quiz, Assign, Proj', const Color(0xFFF59E0B)),
-                  _gradeStatCard('Total Grade', '${total.toStringAsFixed(1)} / 100', isPassing ? 'Passing' : 'Below par', isPassing ? const Color(0xFF2648C8) : AppColors.dangerRose),
+                  _gradeStatCard('Marks Collected', '${total.toStringAsFixed(1)} / 100', decided >= 100 ? 'All marks decided' : '${(100 - decided).toStringAsFixed(decided % 1 == 0 ? 0 : 1)} marks not decided', const Color(0xFF2648C8)),
                 ],
               ),
             ],

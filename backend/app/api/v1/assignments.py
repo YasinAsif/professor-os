@@ -5,6 +5,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth_guards import course_role
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
 from app.models.user import User
@@ -113,7 +114,7 @@ async def list_assignments(
         
         svc = AssignmentService(db)
         assignments = await svc.list_assignments(course_id, status)
-        role = getattr(user.role, "value", user.role)
+        role = await course_role(db, course_id, user)
         if role == "ta":
             delegated_ids = await svc.delegated_ta_ids_for_user(course_id, user.id)
             assignments = [a for a in assignments if a.id in delegated_ids]
@@ -251,7 +252,9 @@ async def get_assignment(
         resp.clo_codes = [c.code for c in assignment.clos] if assignment.clos else []
         resp.has_rubric = assignment.rubric is not None
         resp.is_proctored = is_proc
-        role = getattr(user.role, "value", user.role)
+        role = await course_role(db, course_id, user)
+        resp.my_role = role
+        resp.course_archived = bool(assignment.course and assignment.course.is_archived)
         if role == "student":
             if is_proc:
                 att_res = await db.execute(
@@ -577,7 +580,7 @@ async def delete_assignment_rubric(
 async def export_assignment_grades_csv(
     course_id: int,
     aid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Export all submissions and grades for an assignment as CSV."""
@@ -589,7 +592,7 @@ async def export_assignment_grades_csv(
 
     svc = AssignmentService(db)
     try:
-        assignment = await svc.verify_assignment_access(aid, user)
+        assignment = await svc.verify_assignment_access(aid, user, staff_only=True)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:

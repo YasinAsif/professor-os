@@ -91,6 +91,8 @@ class AssignmentResponse(BaseModel):
     submissions_count: Optional[int] = 0
     graded_count: Optional[int] = 0
     pending_appeals_count: Optional[int] = 0
+    my_role: Optional[str] = None  # the caller's role in this course
+    course_archived: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

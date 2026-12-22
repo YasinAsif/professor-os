@@ -122,6 +122,7 @@ class CourseResponse(BaseModel):
     professor_name: Optional[str] = None
     enrollment_count: Optional[int] = 0
     assignment_count: Optional[int] = 0
+    my_role: Optional[str] = None  # the caller's role in this course
     created_at: datetime
 
     model_config = {"from_attributes": True}

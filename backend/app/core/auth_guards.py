@@ -10,6 +10,25 @@ from app.models.assignment import Assignment, assignment_ta_table
 from app.models.user import User
 
 
+async def course_role(db: AsyncSession, course_id: int, user: User) -> Optional[str]:
+    """The user's role in one course: admin, professor, ta, student, or None if not a member."""
+    account_role = getattr(user.role, "value", user.role)
+    if account_role == "admin":
+        return "admin"
+    if account_role == "professor":
+        owner = await db.execute(
+            select(Course.id).where(Course.id == course_id, Course.professor_id == user.id)
+        )
+        if owner.scalar_one_or_none() is not None:
+            return "professor"
+    enrollment = await db.execute(
+        select(Enrollment.role).where(
+            Enrollment.course_id == course_id, Enrollment.user_id == user.id
+        )
+    )
+    return enrollment.scalar_one_or_none()
+
+
 async def verify_course_staff_access(
     db: AsyncSession,
     course_id: int,

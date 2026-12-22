@@ -43,6 +43,8 @@ class SubmissionResponse(BaseModel):
     injection_detected: bool = False
     can_retake: bool = False
     retake_granted: bool = False
+    days_late: int = 0
+    late_penalty_pct: float = 0.0  # suggested deduction; the grader decides the final mark
 
     model_config = {"from_attributes": True}
 

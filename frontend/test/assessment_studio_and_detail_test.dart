@@ -30,6 +30,9 @@ void main() {
         ProviderScope(
           overrides: [
             authProvider.overrideWith(_ProfessorAuthNotifier.new),
+            courseDetailProvider(1).overrideWith(
+              (ref) async => {'quiz_weight': 30, 'assignment_weight': 0},
+            ),
             courseClosProvider(1).overrideWith(
               (ref) async => <dynamic>[
                 {'id': 1, 'code': 'CLO-1', 'description': 'Core logic'},
@@ -75,7 +78,7 @@ void main() {
       // 1. Live internal budget and Midterm lock badge visible, no construction icon
       expect(
         find.text(
-          'Course Internal Weightage Budget: 20 / 30 used  •  10 marks remaining',
+          'Quizzes: 20 of 30 marks used  •  10 left',
         ),
         findsOneWidget,
       );

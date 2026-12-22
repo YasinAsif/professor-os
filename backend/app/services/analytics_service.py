@@ -32,6 +32,8 @@ def compute_student_course_grade(
     assignments,
     submissions,
     *,
+    submitted_ids: Optional[set] = None,
+    now: Optional[datetime] = None,
     midterm_weight: float = 20.0,
     final_weight: float = 50.0,
     internal_cap: float = 30.0,
@@ -40,7 +42,27 @@ def compute_student_course_grade(
 
     Produces Midterm (/20), Final (/50), Internal (/30), Total (/100),
     HEC letter grade, and pass status from graded submissions.
+
+    `total_score` is marks collected out of 100. `current_percentage` is the grade so
+    far: marks collected out of `graded_weight`, the course marks decided up to now, so
+    an ungraded final does not read as a zero. The letter and pass status follow it.
+    With `submitted_ids` (everything the student handed in, graded or not), work whose
+    deadline passed without a submission counts as zero.
     """
+    now = now or datetime.now(timezone.utc)
+
+    def _missed(a) -> bool:
+        if submitted_ids is None or getattr(a, "id", None) in submitted_ids:
+            return False
+        if getattr(getattr(a, "status", None), "value", getattr(a, "status", None)) == "closed":
+            return True
+        deadline = getattr(a, "deadline", None)
+        if deadline is None or getattr(a, "allow_late", False):
+            return False
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        return deadline < now
+
     latest_sub_by_aid = {}
     for s in submissions:
         status_val = getattr(getattr(s, "status", None), "value", getattr(s, "status", None))
@@ -67,11 +89,12 @@ def compute_student_course_grade(
     weighted_internal_sum = 0.0
     weighted_internal_budget = 0.0
     unweighted_internal_pcts: List[float] = []
+    midterm_decided = final_decided = False
 
     for a in assignments:
         aid = getattr(a, "id", None)
         sub = latest_sub_by_aid.get(aid)
-        if sub is None:
+        if sub is None and not _missed(a):
             continue
         max_m = float(getattr(a, "max_marks", None) or 100.0)
         if max_m <= 0:
@@ -81,8 +104,10 @@ def compute_student_course_grade(
         cat = (getattr(a, "category", None) or "assignment").lower()
 
         if cat == "midterm":
+            midterm_decided = True
             midterm_score = max(midterm_score, round(pct * midterm_weight, 1))
         elif cat == "final":
+            final_decided = True
             final_score = max(final_score, round(pct * final_weight, 1))
         else:
             w = float(getattr(a, "weightage", None) or 0.0)
@@ -102,14 +127,28 @@ def compute_student_course_grade(
 
     internal_score = min(round(internal_raw, 1), internal_cap)
     total_score = round(midterm_score + final_score + internal_score, 1)
-    letter_grade, _ = compute_hec_grade(total_score)
+
+    internal_decided = internal_cap if unweighted_internal_pcts else min(weighted_internal_budget, internal_cap)
+    graded_weight = (
+        (midterm_weight if midterm_decided else 0.0)
+        + (final_weight if final_decided else 0.0)
+        + internal_decided
+    )
+    current_percentage = (
+        min(100.0, round(total_score / graded_weight * 100.0, 1)) if graded_weight > 0 else None
+    )
+    letter_grade = compute_hec_grade(current_percentage)[0] if current_percentage is not None else "N/A"
     return {
         "midterm_score": midterm_score,
         "final_score": final_score,
         "internal_score": internal_score,
         "total_score": total_score,
         "letter_grade": letter_grade,
-        "is_passing": total_score >= 50.0,
+        "is_passing": current_percentage is not None and current_percentage >= 50.0,
+        "midterm_graded": midterm_decided,
+        "final_graded": final_decided,
+        "graded_weight": round(graded_weight, 1),
+        "current_percentage": current_percentage,
     }
 
 

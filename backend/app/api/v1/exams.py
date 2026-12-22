@@ -469,7 +469,7 @@ def _make_attempt_payload(
 async def start_exam(
     course_id: int,
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Start or resume an exam attempt."""
@@ -482,9 +482,14 @@ async def start_exam(
     if not assignment or assignment.course_id != course_id:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
-        await CourseService(db).get_course_with_access_check(course_id, user)
+        course = await CourseService(db).get_course_with_access_check(course_id, user)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    from app.core.auth_guards import course_role
+    if await course_role(db, course_id, user) == "ta":
+        raise HTTPException(status_code=403, detail="You are a TA in this course, so you cannot sit its exams.")
+    if course.is_archived:
+        raise HTTPException(status_code=409, detail="This course is archived and no longer accepts work.")
     if assignment.status != "published":
         raise HTTPException(status_code=400, detail="Assignment is not published.")
 
@@ -570,7 +575,7 @@ async def start_exam(
 async def report_attempt_violation(
     attempt_id: int,
     payload: ViolationRequest,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Universal atomic anti-cheat telemetry violation endpoint."""
@@ -602,7 +607,7 @@ async def report_attempt_violation(
 @router.post("/attempts/{attempt_id}/heartbeat")
 async def attempt_heartbeat(
     attempt_id: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     body: Optional[HeartbeatRequest] = None,
 ):
@@ -700,11 +705,7 @@ async def get_attempt_state(
     if not attempt:
         raise HTTPException(status_code=404, detail="Exam attempt not found.")
     
-    role = getattr(user.role, "value", user.role)
-    if role == "student":
-        if attempt.student_id != user.id:
-            raise HTTPException(status_code=403, detail="Access denied.")
-    else:
+    if attempt.student_id != user.id:
         from app.core.auth_guards import verify_course_staff_access
         assignment = attempt.assignment or await db.get(Assignment, attempt.assignment_id)
         await verify_course_staff_access(db, assignment.course_id, user, allow_ta=True)
@@ -726,7 +727,7 @@ async def get_attempt_state(
 async def get_exam_state(
     course_id: int,
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Query current student exam state for resume on refresh."""
@@ -761,7 +762,7 @@ async def get_exam_state(
 async def submit_exam(
     course_id: int,
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     body: Optional[SubmitExamRequest] = None,
 ):
@@ -921,7 +922,7 @@ async def submit_exam(
 async def list_exam_attempts(
     course_id: int,
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     status_filter: Optional[str] = Query(None, description="Optional filter: flagged, auto_submitted, has_violations"),
 ):
@@ -1144,7 +1145,7 @@ async def update_exam_attempt_decision(
 async def export_exam_attempts_csv(
     course_id: int,
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Export all student attempts and proctoring audit metadata as a CSV file."""

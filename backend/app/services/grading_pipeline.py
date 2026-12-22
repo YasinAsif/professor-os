@@ -825,42 +825,39 @@ def grade_mcq_submission(assignment, submission) -> dict:
     }
 
 
-def apply_late_penalty_if_applicable(assignment, submission) -> float:
-    """Applies late penalty per day after assignment deadline up to max penalty cap.
-    Returns the adjusted final score.
-    """
+def late_penalty_for(assignment, submitted_at) -> tuple[int, float]:
+    """(days late, percent of the mark to deduct) for work handed in at `submitted_at`."""
     import math
     from datetime import timezone
 
-    score = getattr(submission, "score", None)
-    if score is None:
-        return 0.0
-
     deadline = getattr(assignment, "deadline", None)
-    submitted_at = getattr(submission, "submitted_at", None)
-    penalty_per_day = float(getattr(assignment, "late_penalty_per_day", 0.0) or 0.0)
-    raw_cap = getattr(assignment, "max_penalty_cap", None)
-    max_cap = 100.0 if raw_cap is None else float(raw_cap)
-
-    if not deadline or not submitted_at or penalty_per_day <= 0:
-        return float(score)
-
+    if not deadline or not submitted_at:
+        return 0, 0.0
     if deadline.tzinfo is None:
         deadline = deadline.replace(tzinfo=timezone.utc)
     if submitted_at.tzinfo is None:
         submitted_at = submitted_at.replace(tzinfo=timezone.utc)
-
     if submitted_at <= deadline:
-        return float(score)
+        return 0, 0.0
 
-    delta = submitted_at - deadline
-    days_late = math.ceil(delta.total_seconds() / 86400.0)
-    if days_late <= 0:
-        return float(score)
+    days_late = math.ceil((submitted_at - deadline).total_seconds() / 86400.0)
+    per_day = float(getattr(assignment, "late_penalty_per_day", 0.0) or 0.0)
+    raw_cap = getattr(assignment, "max_penalty_cap", None)
+    cap = 100.0 if raw_cap is None else float(raw_cap)
+    return days_late, min(days_late * per_day, cap, 100.0) if per_day > 0 else 0.0
 
-    total_penalty_pct = min(days_late * penalty_per_day, max_cap)
-    penalty_factor = max(0.0, 1.0 - (total_penalty_pct / 100.0))
-    adjusted_score = round(float(score) * penalty_factor, 2)
+
+def apply_late_penalty_if_applicable(assignment, submission) -> float:
+    """Applies late penalty per day after assignment deadline up to max penalty cap.
+    Returns the adjusted final score.
+    """
+    score = getattr(submission, "score", None)
+    if score is None:
+        return 0.0
+    _, penalty_pct = late_penalty_for(assignment, getattr(submission, "submitted_at", None))
+    if penalty_pct <= 0:
+        return float(score)
+    adjusted_score = round(float(score) * (1.0 - penalty_pct / 100.0), 2)
     submission.score = adjusted_score
     return adjusted_score
 

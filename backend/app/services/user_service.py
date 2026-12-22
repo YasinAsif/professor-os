@@ -160,6 +160,17 @@ class UserService:
                 detail="Cannot delete professor account because they own active courses. Reassign or delete courses first.",
             )
 
+        # Deleting cascades to submissions and grades, so keep anyone with academic work.
+        from app.models.exam_attempt import ExamAttempt
+        from app.models.submission import Submission
+        for model in (Submission, ExamAttempt):
+            work = await self.db.execute(select(model.id).where(model.student_id == user_id).limit(1))
+            if work.first():
+                raise HTTPException(
+                    status_code=409,
+                    detail="This account has submitted work or grades, so it cannot be deleted. Suspend it instead.",
+                )
+
         await self.db.delete(user)
         await self.db.flush()
 
@@ -242,6 +253,11 @@ class UserService:
         user = await self.db.get(User, user_id)
         if not user:
             raise ValueError("User not found.")
+        if user.is_approved:
+            from fastapi import HTTPException
+            raise HTTPException(
+                status_code=409, detail="This account is already approved. Suspend it instead of rejecting it."
+            )
         email, full_name, role = user.email, user.full_name, user.role
         await self.db.delete(user)
         await self.db.flush()

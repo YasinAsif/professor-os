@@ -343,7 +343,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         return 'Internal assessment weightage cannot exceed 30 marks.';
       }
       if (weightVal > remainingInternalWeight + 0.01) {
-        return 'Exceeds remaining internal budget (${remainingInternalWeight.toStringAsFixed(1)} marks left).';
+        return 'Only ${remainingInternalWeight.toStringAsFixed(1)} marks are left for ${_internalSubCategory == 'quiz' ? 'quizzes' : 'assignments and projects'}. Lower the weightage or change the split in Course Settings.';
       }
     }
 
@@ -725,13 +725,21 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
       final cat = (a['category']?.toString() ?? 'assignment').toLowerCase();
       final status = (a['status']?.toString() ?? '').toLowerCase();
       if ((cat == 'quiz' || cat == 'assignment' || cat == 'project') &&
+          (cat == 'quiz') == (_internalSubCategory == 'quiz') &&
           status != 'archived') {
         return sum + ((a['weightage'] as num?)?.toDouble() ?? 0.0);
       }
       return sum;
     });
+    // Quizzes and assignments/projects each have their own share of the 30 marks.
+    final course = ref.watch(courseDetailProvider(widget.courseId)).valueOrNull;
+    final double internalBudget = ((course?[_internalSubCategory == 'quiz'
+                ? 'quiz_weight'
+                : 'assignment_weight'] as num?) ??
+            30.0)
+        .toDouble();
     final double remainingInternalWeight =
-        (30.0 - usedInternalWeight).clamp(0.0, 30.0);
+        (internalBudget - usedInternalWeight).clamp(0.0, 30.0);
 
     final draftIssue = _getDraftValidationIssue(
       remainingInternalWeight: remainingInternalWeight,
@@ -2376,7 +2384,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Course Internal Weightage Budget: ${usedInternalWeight.toStringAsFixed(0)} / 30 used  •  ${remainingInternalWeight.toStringAsFixed(0)} marks remaining',
+                            '${_internalSubCategory == 'quiz' ? 'Quizzes' : 'Assignments and projects'}: ${usedInternalWeight.toStringAsFixed(0)} of ${(usedInternalWeight + remainingInternalWeight).toStringAsFixed(0)} marks used  •  ${remainingInternalWeight.toStringAsFixed(0)} left',
                             style: GoogleFonts.ibmPlexSans(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,

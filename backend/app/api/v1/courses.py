@@ -48,9 +48,22 @@ async def list_courses(
 ):
     svc = CourseService(db)
     courses, enr_counts, assign_counts = await svc.list_courses_with_counts(user)
+    from sqlalchemy import select
+    from app.models.course import Enrollment
+    account_role = getattr(user.role, "value", user.role)
+    enrolled = await db.execute(
+        select(Enrollment.course_id, Enrollment.role).where(Enrollment.user_id == user.id)
+    )
+    enrolled_as = dict(enrolled.all())
     items = []
     for c in courses:
         resp = CourseResponse.model_validate(c)
+        if account_role == "admin":
+            resp.my_role = "admin"
+        elif c.professor_id == user.id:
+            resp.my_role = "professor"
+        else:
+            resp.my_role = enrolled_as.get(c.id)
         resp.professor_name = c.professor.full_name if c.professor else None
         resp.enrollment_count = enr_counts.get(c.id, 0)
         resp.assignment_count = assign_counts.get(c.id, 0)
@@ -142,13 +155,13 @@ async def get_my_course_grades(
             select(Submission).where(
                 Submission.assignment_id.in_(aids),
                 Submission.student_id == user.id,
-                Submission.status == "graded",
-                Submission.score.is_not(None),
             )
         )
         submissions = list(sub_res.scalars().all())
 
-    grade = compute_student_course_grade(assignments, submissions)
+    grade = compute_student_course_grade(
+        assignments, submissions, submitted_ids={s.assignment_id for s in submissions}
+    )
     return StudentCourseGradeSummary(
         course_id=course_id,
         midterm_score=grade["midterm_score"],
@@ -157,6 +170,10 @@ async def get_my_course_grades(
         total_score=grade["total_score"],
         letter_grade=grade["letter_grade"],
         is_passing=grade["is_passing"],
+        midterm_graded=grade["midterm_graded"],
+        final_graded=grade["final_graded"],
+        graded_weight=grade["graded_weight"],
+        current_percentage=grade["current_percentage"],
     )
 
 
@@ -176,7 +193,9 @@ async def get_course(
             if course.enrollments
             else 0
         )
-        caller_role = getattr(user.role, "value", user.role)
+        from app.core.auth_guards import course_role
+        caller_role = await course_role(db, course_id, user)
+        resp.my_role = caller_role
         if course.assignments:
             if caller_role == "student":
                 resp.assignment_count = sum(
@@ -303,6 +322,7 @@ async def enroll_user(
             user_id = account.id
         if user_id is None:
             raise ValueError("Provide a user id or email.")
+        account = await db.get(User, user_id)  # held so enrollment.user resolves without a lazy load
         enrollment = await svc.enroll_user(course_id, user_id, body.role)
         resp = EnrollmentResponse.model_validate(enrollment)
         resp.user_name = enrollment.user.full_name if enrollment.user else None
@@ -316,7 +336,7 @@ async def enroll_user(
 @router.post("/join", response_model=EnrollmentResponse, status_code=201)
 async def join_course(
     body: CourseJoinRequest,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     from app.core.auth_guards import check_join_rate_limit
@@ -336,15 +356,22 @@ async def join_course(
 @router.delete("/{course_id}/enroll/{uid}")
 async def remove_enrollment(
     course_id: int, uid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "student"))],
+    user: Annotated[User, Depends(require_roles("professor", "admin", "student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     force: bool = Query(False, description="Admin only: remove a student who has graded work."),
 ):
     svc = CourseService(db)
     role = getattr(user.role, "value", user.role)
-    if role == "student":
+    if role in ("student", "ta"):
         if user.id != uid:
             raise HTTPException(status_code=403, detail="Students can only unenroll themselves.")
+        from app.models.course import Course
+        course = await db.get(Course, course_id)
+        if course is not None and course.is_archived:
+            raise HTTPException(
+                status_code=409,
+                detail="This course is archived. It stays in your past courses so you keep your grades.",
+            )
         try:
             # Block self-drop once a graded Midterm or Final submission exists
             from app.models.assignment import Assignment
@@ -503,6 +530,7 @@ async def delegate_ta(
             target_user_id = found.id
         if target_user_id is None:
             raise ValueError("Provide either user_id or email to delegate a TA.")
+        account = await db.get(User, target_user_id)  # held so enrollment.user resolves without a lazy load
         enrollment = await svc.enroll_user(course_id, target_user_id, role="ta")
         resp = EnrollmentResponse.model_validate(enrollment)
         resp.user_name = enrollment.user.full_name if enrollment.user else None
@@ -676,14 +704,14 @@ async def export_course_gradebook_csv(
     subs_res = await db.execute(
         select(Submission)
         .join(Assignment, Assignment.id == Submission.assignment_id)
-        .where(
-            Assignment.course_id == course_id,
-            Submission.status == "graded",
-            Submission.score.is_not(None),
-        )
+        .where(Assignment.course_id == course_id)
     )
     all_subs = list(subs_res.scalars().all())
-    sub_map = {(s.student_id, s.assignment_id): s.score for s in all_subs}
+    sub_map = {
+        (s.student_id, s.assignment_id): s.score
+        for s in all_subs
+        if s.status == "graded" and s.score is not None
+    }
     subs_by_student: dict[int, list[Submission]] = {}
     for s in all_subs:
         subs_by_student.setdefault(s.student_id, []).append(s)
@@ -693,7 +721,7 @@ async def export_course_gradebook_csv(
     header = ["Student ID", "Student Name", "Email"]
     for a in assignments:
         header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks})"))
-    header.extend(["Total Earned", "Total Possible", "Overall Percentage", "HEC Letter Grade"])
+    header.extend(["Total Earned", "Total Possible", "Overall Percentage", "Grade So Far (%)", "HEC Letter Grade"])
     writer.writerow(header)
 
     for e in students:
@@ -712,8 +740,15 @@ async def export_course_gradebook_csv(
                 row.append("-")
             total_possible += float(a.max_marks or 100.0)
 
-        grade = compute_student_course_grade(assignments, subs_by_student.get(e.user_id, []))
-        row.extend([round(total_earned, 2), round(total_possible, 2), grade["total_score"], grade["letter_grade"]])
+        student_subs = subs_by_student.get(e.user_id, [])
+        grade = compute_student_course_grade(
+            assignments, student_subs, submitted_ids={s.assignment_id for s in student_subs}
+        )
+        so_far = grade["current_percentage"]
+        row.extend([
+            round(total_earned, 2), round(total_possible, 2), grade["total_score"],
+            "-" if so_far is None else so_far, grade["letter_grade"],
+        ])
         writer.writerow(row)
 
     csv_bytes = output.getvalue().encode("utf-8")

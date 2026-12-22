@@ -17,6 +17,19 @@ final courseListProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   return await repo.listCourses();
 });
 
+/// Roles the user holds across their active courses ('student', 'ta', ...).
+/// A student account can be a TA in one course, and a TA account a student in another.
+final myCourseRolesProvider = Provider<Set<String>>((ref) {
+  final courses =
+      ref.watch(courseListProvider).valueOrNull?['courses'] as List<dynamic>? ??
+          const <dynamic>[];
+  return {
+    for (final c in courses.whereType<Map>())
+      if (c['is_archived'] != true && c['my_role'] is String)
+        c['my_role'] as String,
+  };
+});
+
 final studentDashboardProvider =
     FutureProvider<Map<String, dynamic>>((ref) async {
   final authState = ref.watch(authProvider);

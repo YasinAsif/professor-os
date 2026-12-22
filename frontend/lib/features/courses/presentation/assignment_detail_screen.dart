@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/theme/professor_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/network/dio_client.dart';
@@ -94,11 +95,18 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
   String? _proctorError;
   bool _showAnswerKey = false;
 
+  /// The user's role in this course. A student account can be a TA here, so the
+  /// server's per-course role wins over the account role.
+  String _roleHere(Map<String, dynamic>? user) =>
+      (_assignment?['my_role'] ?? user?['role'] ?? 'student')
+          .toString()
+          .toLowerCase();
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       final role =
-          ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
+          _roleHere(ref.read(authProvider).valueOrNull);
       if ((role == 'professor' || role == 'admin' || role == 'ta') &&
           (_isTimedExam || _examAttempts.isNotEmpty)) {
         _startProctorRefresh();
@@ -699,6 +707,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     const SizedBox(height: 16),
                     const Divider(),
                     const SizedBox(height: 12),
+                    LateWorkNotice(submission: sub, scoreCtrl: scoreCtrl),
                     TextFormField(
                       controller: scoreCtrl,
                       keyboardType:
@@ -849,7 +858,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           .getAssignment(widget.courseId, widget.assignmentId);
       await _loadSubmissions();
       final role =
-          ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
+          _roleHere(ref.read(authProvider).valueOrNull);
       if ((role == 'professor' || role == 'admin' || role == 'ta') &&
           (_isTimedExam || _examAttempts.isNotEmpty)) {
         _startProctorRefresh();
@@ -863,7 +872,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
 
   Future<void> _loadSubmissions() async {
     final role =
-        ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
+        _roleHere(ref.read(authProvider).valueOrNull);
     final isProf = role == 'professor' || role == 'admin' || role == 'ta';
     if (isProf && _submissionsLoading) return;
     try {
@@ -1371,7 +1380,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final attemptNumber = attempt['attempt_number'] ?? 1;
     final autoSubmitted = attempt['auto_submitted'] == true;
     final currentRole =
-        ref.read(authProvider).valueOrNull?['role'] as String? ?? 'student';
+        _roleHere(ref.read(authProvider).valueOrNull);
     final canAdjudicate = currentRole == 'professor' || currentRole == 'admin';
     final status = attempt['status'] ??
         (attempt['submitted_at'] != null ? 'submitted' : 'active');
@@ -2166,7 +2175,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
 
     final a = _assignment!;
     final role =
-        ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
+        _roleHere(ref.watch(authProvider).valueOrNull);
     final isProf = role == 'professor' || role == 'admin' || role == 'ta';
     final canManageAssignment = role == 'professor' || role == 'admin';
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -3024,7 +3033,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
 
   Widget _buildLiveProctorConsole() {
     final currentRole =
-        ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
+        _roleHere(ref.watch(authProvider).valueOrNull);
     final canManageSettings =
         currentRole == 'professor' || currentRole == 'admin';
 
@@ -3957,8 +3966,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final allowLate = _assignment?['allow_late'] == true;
     final isAssignmentClosed =
         _assignment?['status']?.toString().toLowerCase() == 'closed';
-    final isSubmissionClosed =
-        isAssignmentClosed || (isPastDeadline && !allowLate);
+    final isCourseArchived = _assignment?['course_archived'] == true;
+    final isSubmissionClosed = isCourseArchived ||
+        isAssignmentClosed ||
+        (isPastDeadline && !allowLate);
 
     if (!hasSubmitted && isSubmissionClosed) {
       return ProfCard(
@@ -3978,7 +3989,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
               ),
               const SizedBox(height: 8),
               Text(
-                isAssignmentClosed
+                isCourseArchived
+                    ? 'This course has ended. You can still read its material and see your grades.'
+                    : isAssignmentClosed
                     ? 'This assignment has been closed for submissions by the instructor.'
                     : 'The submission deadline (${_formatSubmissionDate(deadlineRaw)}) has passed, and late submissions are not permitted.',
                 textAlign: TextAlign.center,
@@ -6165,12 +6178,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                       color: AppColors.inkSecondary)),
                             ],
                             if (isPending &&
-                                ((ref
-                                            .read(authProvider)
-                                            .valueOrNull?['role']
-                                            ?.toString()
-                                            .toLowerCase() ??
-                                        '') !=
+                                (_roleHere(ref.read(authProvider).valueOrNull) !=
                                     'ta')) ...[
                               const SizedBox(height: 14),
                               Row(
@@ -6425,6 +6433,101 @@ Widget buildMcqSubmissionView(List<FormattedMcqChoice> choices,
       );
     }).toList(),
   );
+}
+
+/// Tells the grader that work is late and offers the course's deduction.
+/// The grader keeps the final say: nothing changes until the button is pressed.
+class LateWorkNotice extends StatefulWidget {
+  final Map<String, dynamic> submission;
+  final TextEditingController scoreCtrl;
+
+  /// True when the current mark is an AI score, which already has the deduction.
+  final bool penaltyIncluded;
+
+  const LateWorkNotice({
+    super.key,
+    required this.submission,
+    required this.scoreCtrl,
+    this.penaltyIncluded = false,
+  });
+
+  @override
+  State<LateWorkNotice> createState() => _LateWorkNoticeState();
+}
+
+class _LateWorkNoticeState extends State<LateWorkNotice> {
+  /// The mark that already has the deduction (or was already saved), if any.
+  String? _settledMark;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.submission['status'] == 'graded') {
+      _settledMark = widget.scoreCtrl.text;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final days = (widget.submission['days_late'] as num?)?.toInt() ?? 0;
+    final pct =
+        (widget.submission['late_penalty_pct'] as num?)?.toDouble() ?? 0.0;
+    if (days <= 0) return const SizedBox.shrink();
+    final pctLabel = pct.toStringAsFixed(pct % 1 == 0 ? 0 : 1);
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: context.t.warnInk.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: context.t.warnInk.withOpacity(0.35)),
+      ),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: widget.scoreCtrl,
+        builder: (context, value, _) {
+          final mark = double.tryParse(value.text);
+          final settled = widget.penaltyIncluded || value.text == _settledMark;
+          final reduced =
+              mark == null ? null : (mark * (1 - pct / 100)).toStringAsFixed(1);
+          return Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Handed in $days day${days == 1 ? '' : 's'} late'
+                '${pct > 0 ? '. Late policy: −$pctLabel%' : ''}',
+                style: GoogleFonts.ibmPlexSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: context.t.warnInk,
+                ),
+              ),
+              if (pct > 0 && mark != null && settled)
+                Text(
+                  widget.submission['status'] == 'graded' &&
+                          !widget.penaltyIncluded
+                      ? 'Mark already saved'
+                      : 'Deduction included',
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12.5, color: context.t.ink2),
+                ),
+              if (pct > 0 && reduced != null && !settled)
+                TextButton(
+                  onPressed: () => setState(() {
+                    _settledMark = reduced;
+                    widget.scoreCtrl.text = reduced;
+                  }),
+                  child: Text('Deduct: $mark → $reduced'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 class SpeedGraderScreen extends ConsumerStatefulWidget {
@@ -7122,6 +7225,13 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                           ),
                       ],
 
+                      LateWorkNotice(
+                        key: ValueKey(
+                            'late_${widget.submissions[_currentIndex]['id']}'),
+                        submission: widget.submissions[_currentIndex],
+                        scoreCtrl: _scoreCtrl,
+                        penaltyIncluded: _isAiAccepted,
+                      ),
                       // Bounded 4-sided Surface Score Input Container
                       Directionality(
                         textDirection: TextDirection.ltr,

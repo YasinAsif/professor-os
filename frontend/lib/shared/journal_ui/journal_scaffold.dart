@@ -7,6 +7,15 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/theme/professor_tokens.dart';
 import '../../features/auth/providers/auth_provider.dart';
+import '../../features/courses/providers/course_providers.dart';
+
+bool _showsDashboard(WidgetRef ref, String role) =>
+    role == 'student' ||
+    (role == 'ta' && ref.watch(myCourseRolesProvider).contains('student'));
+
+bool _showsGrading(WidgetRef ref, String role) =>
+    role == 'ta' ||
+    (role != 'admin' && ref.watch(myCourseRolesProvider).contains('ta'));
 
 class _ToggleSidebarIntent extends Intent {
   const _ToggleSidebarIntent();
@@ -219,14 +228,14 @@ class JournalScaffold extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 children: [
-                  if (role == 'student')
+                  if (_showsDashboard(ref, role))
                     _MobileDrawerItem(
                       label: 'Dashboard',
                       icon: Icons.dashboard_outlined,
                       path: '/dashboard',
                       currentPath: currentPath,
                     ),
-                  if (role == 'ta')
+                  if (_showsGrading(ref, role))
                     _MobileDrawerItem(
                       label: 'Grading Queue',
                       icon: Icons.fact_check_outlined,
@@ -281,14 +290,14 @@ class JournalScaffold extends ConsumerWidget {
     final role = user?['role'] as String? ?? 'student';
 
     final items = <_BottomNavItem>[
-      if (role == 'student')
+      if (_showsDashboard(ref, role))
         const _BottomNavItem(
           path: '/dashboard',
           label: 'Dashboard',
           icon: Icons.dashboard_outlined,
           activeIcon: Icons.dashboard_rounded,
         ),
-      if (role == 'ta')
+      if (_showsGrading(ref, role))
         const _BottomNavItem(
           path: '/ta-dashboard',
           label: 'Grading',
@@ -562,7 +571,7 @@ class _JournalNavColumn extends ConsumerWidget {
             ),
           if (!isCollapsed) const SizedBox(height: 8),
 
-          if (role == 'student')
+          if (_showsDashboard(ref, role))
             _JournalNavItem(
               label: 'Dashboard',
               icon: Icons.dashboard_outlined,
@@ -572,7 +581,7 @@ class _JournalNavColumn extends ConsumerWidget {
               isDark: isDark,
               isCollapsed: isCollapsed,
             ),
-          if (role == 'ta')
+          if (_showsGrading(ref, role))
             _JournalNavItem(
               label: 'Grading Queue',
               icon: Icons.fact_check_outlined,

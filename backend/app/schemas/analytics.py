@@ -40,6 +40,10 @@ class StudentCourseGradeSummary(BaseModel):
     total_score: float    # out of 100
     letter_grade: str = "F"
     is_passing: bool = False
+    midterm_graded: bool = False
+    final_graded: bool = False
+    graded_weight: float = 0.0  # course marks decided so far, out of 100
+    current_percentage: Optional[float] = None  # grade so far; None until something is graded
 
 
 class AnalyticsDashboardResponse(BaseModel):

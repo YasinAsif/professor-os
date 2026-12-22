@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+from app.core.auth_guards import course_role
 from app.core.dependencies import get_current_user, require_roles
 from app.core.config import get_settings
 from app.db.base import get_db, lock_row
@@ -71,6 +72,14 @@ async def _get_timed_attempt(assignment_id: int, student_id: int, db: AsyncSessi
     return result.scalar_one_or_none()
 
 
+async def ensure_course_open(course_id: int, db: AsyncSession) -> None:
+    """Archived courses stay readable but accept no new student work."""
+    from app.models.course import Course
+    course = await db.get(Course, course_id)
+    if course is not None and course.is_archived:
+        raise HTTPException(status_code=409, detail="This course is archived and no longer accepts work.")
+
+
 async def _verify_student_assignment(course_id: int, aid: int, user: User, db: AsyncSession) -> Assignment:
     assignment = await db.get(Assignment, aid)
     if not assignment or assignment.course_id != course_id:
@@ -81,6 +90,8 @@ async def _verify_student_assignment(course_id: int, aid: int, user: User, db: A
         await CourseService(db).get_course_with_access_check(course_id, user)
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if await course_role(db, course_id, user) == "ta":
+        raise HTTPException(status_code=403, detail="You are a TA in this course, so you cannot submit work here.")
     return assignment
 
 
@@ -147,7 +158,8 @@ def _to_response(
         if requesting_user is not None
         else None
     )
-    if caller_role == "student":
+    # A TA account can be a student in this course, so the owner always gets the student view.
+    if caller_role == "student" or (getattr(requesting_user, "id", None) == sub.student_id):
         assign = assignment or getattr(sub, "assignment", None)
         if assign and not getattr(assign, "show_results_after", True):
             score = None
@@ -155,6 +167,11 @@ def _to_response(
             eval_meta = None
         else:
             eval_meta = _sanitize_evaluation_metadata_for_student(eval_meta)
+
+    days_late, late_penalty_pct = (0, 0.0)
+    if assignment is not None:
+        from app.services.grading_pipeline import late_penalty_for
+        days_late, late_penalty_pct = late_penalty_for(assignment, sub.submitted_at)
 
     return SubmissionResponse(
         id=sub.id,
@@ -179,6 +196,8 @@ def _to_response(
         injection_detected=bool(metadata.get("injection_detected", False)),
         can_retake=retake_granted,
         retake_granted=retake_granted,
+        days_late=days_late,
+        late_penalty_pct=late_penalty_pct,
     )
 
 
@@ -193,12 +212,13 @@ async def submit_assignment(
     course_id: int,
     aid: int,
     body: SubmissionCreate,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     svc = SubmissionService(db)
     try:
         assignment = await _verify_student_assignment(course_id, aid, user, db)
+        await ensure_course_open(course_id, db)
         validate_timed_submission_attempt(
             assignment,
             await _get_timed_attempt(aid, user.id, db),
@@ -218,13 +238,14 @@ async def submit_assignment(
 async def submit_file(
     course_id: int,
     aid: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     file: UploadFile = File(...),
     auto_submitted: bool = Form(False),
     attempt_id: Optional[int] = Form(None),
 ):
     assignment = await _verify_student_assignment(course_id, aid, user, db)
+    await ensure_course_open(course_id, db)
     active_attempt = await _get_timed_attempt(aid, user.id, db)
     try:
         validate_timed_submission_attempt(
@@ -294,7 +315,7 @@ async def submit_file(
 async def get_my_submission(
     course_id: int,
     aid: int,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     assignment = await _verify_student_assignment(course_id, aid, user, db)
@@ -332,12 +353,12 @@ async def get_my_submission(
 async def list_submissions(
     course_id: int,
     aid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     svc = SubmissionService(db)
     try:
-        assignment = await AssignmentService(db).verify_assignment_access(aid, user)
+        assignment = await AssignmentService(db).verify_assignment_access(aid, user, staff_only=True)
         if assignment.course_id != course_id:
             raise PermissionError("Assignment not found in this course.")
         subs = await svc.list_submissions(aid)
@@ -345,7 +366,7 @@ async def list_submissions(
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-    items = [_to_response(s) for s in subs]
+    items = [_to_response(s, assignment=assignment) for s in subs]
     pending = sum(1 for s in subs if s.status == "pending")
     graded = sum(1 for s in subs if s.status == "graded")
     return SubmissionListResponse(
@@ -362,13 +383,13 @@ async def list_submissions(
 async def grade_submission(
     sid: int,
     body: SubmissionGrade,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     svc = SubmissionService(db)
     try:
         submission = await svc.get_submission(sid)
-        await AssignmentService(db).verify_assignment_access(submission.assignment_id, user)
+        await AssignmentService(db).verify_assignment_access(submission.assignment_id, user, staff_only=True)
         assignment = await db.get(Assignment, submission.assignment_id)
         if not assignment:
             raise HTTPException(status_code=404, detail="Assignment not found.")
@@ -377,7 +398,7 @@ async def grade_submission(
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         sub = await svc.grade_submission(sid, body, user.id)
-        return _to_response(sub)
+        return _to_response(sub, assignment=assignment)
     except GradeConflictError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except PermissionError as e:
@@ -391,7 +412,7 @@ async def grade_submission(
 @router.post("/submissions/{sid}/ai-grade")
 async def trigger_ai_grading(
     sid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     sync: bool = True,
     preview_only: bool = Query(False),
@@ -406,7 +427,7 @@ async def trigger_ai_grading(
         raise HTTPException(status_code=404, detail="Submission not found.")
 
     try:
-        await AssignmentService(db).verify_assignment_access(submission.assignment_id, user)
+        await AssignmentService(db).verify_assignment_access(submission.assignment_id, user, staff_only=True)
     except PermissionError as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
     except ValueError as val_err:
@@ -805,12 +826,12 @@ async def trigger_ai_grading(
 async def batch_ai_grade_submissions(
     course_id: int,
     aid: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Batch-evaluates all pending submissions for an assignment against the rubric."""
     try:
-        assignment = await AssignmentService(db).verify_assignment_access(aid, user)
+        assignment = await AssignmentService(db).verify_assignment_access(aid, user, staff_only=True)
         ensure_assignment_in_course(course_id, assignment.course_id)
     except PermissionError as auth_err:
         raise HTTPException(status_code=403, detail=str(auth_err))
@@ -1041,39 +1062,14 @@ async def download_submission_file(
     if not sub or not sub.file_path:
         raise HTTPException(status_code=404, detail="File not found.")
     
-    # Students can only download their own files; profs/TAs can download any
-    caller_role = getattr(user.role, "value", user.role)
-    if caller_role == "student":
-        if sub.student_id != user.id:
-            raise HTTPException(status_code=403, detail="Access denied.")
-    else:
+    # Students can download their own files; course staff any file they may grade
+    if sub.student_id != user.id:
         try:
-            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user)
+            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user, staff_only=True)
         except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+            raise HTTPException(status_code=403, detail="Access denied.") from exc
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-    
-    if user.role in ("professor", "ta"):
-        from app.models.assignment import Assignment
-        from app.models.course import Course, Enrollment
-        assignment = await db.get(Assignment, sub.assignment_id)
-        if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found.")
-        if user.role == "professor":
-            course = await db.get(Course, assignment.course_id)
-            if not course or course.professor_id != user.id:
-                raise HTTPException(status_code=403, detail="Access denied.")
-        elif user.role == "ta":
-            enroll_res = await db.execute(
-                select(Enrollment).where(
-                    Enrollment.course_id == assignment.course_id,
-                    Enrollment.user_id == user.id,
-                    Enrollment.role == "ta"
-                )
-            )
-            if not enroll_res.scalar_one_or_none():
-                raise HTTPException(status_code=403, detail="Access denied.")
     path = Path(sub.file_path)
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing from storage.")
@@ -1111,7 +1107,7 @@ class ResolveAppealRequest(BaseModel):
 async def submit_grade_appeal(
     sid: int,
     payload: CreateAppealRequest,
-    user: Annotated[User, Depends(require_roles("student"))],
+    user: Annotated[User, Depends(require_roles("student", "ta"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Allows an enrolled student to appeal their grade for a finalized submission."""
@@ -1175,13 +1171,9 @@ async def get_grade_appeal(
     if not sub:
         raise HTTPException(status_code=404, detail="Submission not found.")
     
-    caller_role = getattr(user.role, "value", user.role)
-    if caller_role == "student":
-        if sub.student_id != user.id:
-            raise HTTPException(status_code=403, detail="Access denied.")
-    else:
+    if sub.student_id != user.id:
         try:
-            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user)
+            await AssignmentService(db).verify_assignment_access(sub.assignment_id, user, staff_only=True)
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
@@ -1213,7 +1205,7 @@ async def get_grade_appeal(
 @router.get("/submissions/assignments/{assignment_id}/appeals")
 async def list_assignment_appeals(
     assignment_id: int,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))],
+    user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Lists all student appeals for an assignment."""
@@ -1222,7 +1214,7 @@ async def list_assignment_appeals(
     if not assignment:
         raise HTTPException(status_code=404, detail="Assignment not found.")
     try:
-        await AssignmentService(db).verify_assignment_access(assignment_id, user)
+        await AssignmentService(db).verify_assignment_access(assignment_id, user, staff_only=True)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:

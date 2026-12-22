@@ -15,6 +15,7 @@ from app.api.v1.submissions import (
     validate_timed_submission_attempt,
 )
 from app.config.settings import get_settings
+from app.core.auth_guards import course_role
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
 from app.models.assignment import Assignment
@@ -186,8 +187,7 @@ async def run_assignment_code(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Compile and execute code against custom stdin or visible sample test cases."""
-    role = str(getattr(user.role, "value", user.role) or "").lower()
-    is_staff = role in ("professor", "admin", "ta")
+    is_staff = await course_role(db, course_id, user) in ("professor", "admin", "ta")
     active_attempt = None
 
     if not is_staff:

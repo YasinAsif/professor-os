@@ -55,7 +55,9 @@ class User(Base):
 
     # ── Relationships ─────────────────────────────────
     courses_owned = relationship("Course", back_populates="professor", lazy="selectin")
-    enrollments = relationship("Enrollment", back_populates="user", lazy="selectin")
+    enrollments = relationship(
+        "Enrollment", back_populates="user", lazy="selectin", cascade="save-update, merge, delete"
+    )
 
     def __repr__(self) -> str:
         return f"<User {self.id}: {self.email} ({self.role})>"

@@ -219,7 +219,7 @@ async def ingest_course_material(
     course_id: int,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))] = None,
+    user: Annotated[User, Depends(get_current_user)] = None,
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
     """Uploads lecture slides (PDF/PPTX/DOCX) and queues Docling conversion & FAISS indexing.
@@ -429,7 +429,7 @@ async def download_course_material(
 async def delete_course_material(
     course_id: int,
     material_id: str,
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))] = None,
+    user: Annotated[User, Depends(get_current_user)] = None,
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
     """Deletes an uploaded course lecture document and unindexes its chunks."""
@@ -543,7 +543,7 @@ async def list_course_question_bank(
     status: Optional[str] = Query(default=None, description="Filter: APPROVED, DRAFT, ARCHIVED"),
     bloom_level: Optional[str] = Query(default=None, description="Filter: C1 to C6"),
     clo_id: Optional[str] = Query(default=None, description="Filter by CLO UUID"),
-    user: Annotated[User, Depends(require_roles("professor", "admin", "ta"))] = None,
+    user: Annotated[User, Depends(get_current_user)] = None,
     db: Annotated[AsyncSession, Depends(get_db)] = None,
 ):
     """Lists question repository items with Bloom cognitive calibration and status filters."""
@@ -817,9 +817,14 @@ async def start_quiz_attempt(
     if user.role != "admin":
         course_svc = CourseService(db)
         try:
-            await course_svc.get_course_with_access_check(assignment.course_id, user)
+            course = await course_svc.get_course_with_access_check(assignment.course_id, user)
         except (ValueError, PermissionError) as auth_err:
             raise HTTPException(status_code=403, detail=str(auth_err))
+        from app.core.auth_guards import course_role
+        if await course_role(db, course.id, user) == "ta":
+            raise HTTPException(status_code=403, detail="You are a TA in this course, so you cannot sit its quizzes.")
+        if course.is_archived:
+            raise HTTPException(status_code=409, detail="This course is archived and no longer accepts work.")
 
     # Check for active (in-progress) attempt with row-level lock when supported
     res_active = await db.execute(
