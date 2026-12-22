@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/theme/professor_tokens.dart';
+import '../../data/course_labels.dart';
 
 /// Cross-course Professor Command Center banner displaying live grading,
 /// appeal, and proctoring queues with responsive KPI & quick-action controls.
@@ -92,7 +93,7 @@ class _ProfessorCommandCenterState extends State<ProfessorCommandCenter> {
                         ),
                       ),
                       subtitle: Text(
-                        '${c['code'] ?? ''} • ${c['section'] ?? 'Section'} • ${c['semester'] ?? ''}',
+                        '${c['code'] ?? ''} • ${classLabel(c)} • ${c['semester'] ?? ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.ibmPlexSans(

@@ -62,6 +62,9 @@ class Assignment(Base):
 
     category: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, default="assignment", index=True)  # midterm, final, quiz, assignment, project
     weightage: Mapped[Optional[float]] = mapped_column(Float, nullable=True, default=0.0)
+    # Quizzes only. "normal" uses its weightage, "extra" can replace a weaker normal quiz,
+    # "practice" never touches the grade.
+    counting: Mapped[str] = mapped_column(String(16), nullable=False, default="normal", server_default="normal")
 
     max_marks: Mapped[float] = mapped_column(Float, nullable=False, default=100.0)
     deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -23,6 +23,7 @@ class AssignmentCreate(BaseModel):
     type: str = Field(..., pattern="^(text|file|mcq|programming)$")
     category: Optional[str] = Field("assignment", pattern="^(midterm|final|quiz|assignment|project)$")
     weightage: Optional[float] = Field(0.0, ge=0)
+    counting: str = Field("normal", pattern="^(normal|extra|practice)$")
     max_marks: float = Field(default=100.0, gt=0, le=1000)
     deadline: Optional[datetime] = None
     allow_late: bool = False
@@ -45,6 +46,7 @@ class AssignmentUpdate(BaseModel):
     description: Optional[str] = None
     category: Optional[str] = Field(None, pattern="^(midterm|final|quiz|assignment|project)$")
     weightage: Optional[float] = Field(None, ge=0)
+    counting: Optional[str] = Field(None, pattern="^(normal|extra|practice)$")
     max_marks: Optional[float] = Field(None, gt=0, le=1000)
     deadline: Optional[datetime] = None
     allow_late: Optional[bool] = None
@@ -72,6 +74,7 @@ class AssignmentResponse(BaseModel):
     status: str
     category: Optional[str] = "assignment"
     weightage: Optional[float] = 0.0
+    counting: str = "normal"
     max_marks: float
     deadline: Optional[datetime] = None
     allow_late: bool

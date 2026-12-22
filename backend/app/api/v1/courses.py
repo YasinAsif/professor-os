@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config.llm_config import get_llm_client, LLMPipeline
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
+from app.models.course import DEPARTMENTS, class_department
 from app.models.user import User
 from app.schemas.course import (
     MasterCourseCreate,
@@ -71,6 +72,12 @@ async def list_courses(
         resp.assignment_count = assign_counts.get(c.id, 0)
         items.append(resp)
     return CourseListResponse(courses=items, total=len(items))
+
+
+@router.get("/departments")
+async def list_departments(user: Annotated[User, Depends(get_current_user)]) -> list[dict[str, str]]:
+    """Departments a class can belong to; the code starts the class name, e.g. BSSE-6A."""
+    return [{"code": code, "name": name} for code, name in DEPARTMENTS.items()]
 
 
 @router.get("/master", response_model=list[MasterCourseResponse])
@@ -175,6 +182,7 @@ async def get_my_course_grades(
     grade = compute_student_course_grade(
         assignments, submissions, submitted_ids={s.assignment_id for s in submissions}
     )
+    titles = {a.id: a.title for a in assignments}
     return StudentCourseGradeSummary(
         course_id=course_id,
         midterm_score=grade["midterm_score"],
@@ -188,6 +196,10 @@ async def get_my_course_grades(
         final_graded=grade["final_graded"],
         graded_weight=grade["graded_weight"],
         current_percentage=grade["current_percentage"],
+        replaced_quizzes=[
+            {"quiz_title": titles[quiz_id], "extra_title": titles[extra_id]}
+            for quiz_id, extra_id in grade["replaced_quizzes"].items()
+        ],
     )
 
 
@@ -760,9 +772,10 @@ async def export_course_gradebook_csv(
     combined = len(course.sections) > 1
     if combined:  # grouped by class so each department's result can be lifted out
         students.sort(key=lambda e: ((e.section or "~").lower(), e.user.full_name if e.user else ""))
-    header = ["Student ID", "Student Name", "Email"] + (["Class"] if combined else [])
+    header = ["Student ID", "Student Name", "Email"] + (["Class", "Department"] if combined else [])
     for a in assignments:
-        header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks})"))
+        kind = "" if a.counting == "normal" else f", {a.counting}"
+        header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks}{kind})"))
     header.extend(["Total Earned", "Total Possible", "Overall Percentage", "Grade So Far (%)", "Letter Grade", "Grade Point"])
     writer.writerow(header)
 
@@ -772,17 +785,17 @@ async def export_course_gradebook_csv(
         s_email = s_user.email if s_user else ""
         row = [e.user_id, escape_csv_cell(s_name), escape_csv_cell(s_email)]
         if combined:
-            row.append(escape_csv_cell(e.section or "Not set"))
+            row.extend([
+                escape_csv_cell(e.section or "Not set"), class_department(e.section or "") or "-",
+            ])
         total_earned = 0.0
         total_possible = 0.0
         for a in assignments:
             score = sub_map.get((e.user_id, a.id))
-            if score is not None:
-                row.append(score)
-                total_earned += score
-            else:
-                row.append("-")
-            total_possible += float(a.max_marks or 100.0)
+            row.append("-" if score is None else score)
+            if a.counting == "normal":
+                total_earned += score or 0.0
+                total_possible += float(a.max_marks or 100.0)
 
         student_subs = subs_by_student.get(e.user_id, [])
         grade = compute_student_course_grade(

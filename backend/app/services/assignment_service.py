@@ -26,6 +26,9 @@ def ensure_assignment_in_course(course_id: int, assignment_course_id: int) -> No
         raise PermissionError("Assignment not found in this course.")
 
 
+_EXTRA_HINT = " You can also make this an extra or practice quiz."
+
+
 def validate_assessment_rules(
     category: Optional[str],
     assignment_type: str,
@@ -170,7 +173,9 @@ def validate_assessment_rules(
             if c in ("quiz", "assignment", "project") and (other.status or "").lower() != "archived":
                 current_internal_sum += (other.weightage or 0.0)
         if current_internal_sum + target_w > 30.01:
-            raise ValueError("Internal assessment weightage cannot exceed 30 marks.")
+            raise ValueError(
+                "Internal assessment weightage cannot exceed 30 marks." + (_EXTRA_HINT if cat == "quiz" else "")
+            )
 
 
 def _is_auto_graded_coding_without_rubric(assignment: Assignment) -> bool:
@@ -220,6 +225,15 @@ def internal_weight_used(assignments, *, quizzes: bool, exclude_id: Optional[int
         and (a.category or "assignment").lower() not in ("midterm", "final")
         and ((a.category or "assignment").lower() == "quiz") == quizzes
     )
+
+
+def _counted_weightage(category: Optional[str], counting: str, weightage: Optional[float]) -> Optional[float]:
+    """Extra and practice quizzes take no marks of their own from the course total."""
+    if counting == "normal":
+        return weightage
+    if (category or "").lower() != "quiz":
+        raise ValueError("Only a quiz can be extra or practice.")
+    return 0.0
 
 
 def _question_paper(description: Optional[str]):
@@ -275,6 +289,7 @@ class AssignmentService:
             raise ValueError(
                 f"This course gives {budget:g} marks to {kind} and {left:g} are left. "
                 "Lower the weightage, or change the split in Course Settings."
+                + (_EXTRA_HINT if quizzes else "")
             )
 
     async def list_assignments(self, course_id: int, status_filter: Optional[str] = None) -> List[Assignment]:
@@ -289,23 +304,25 @@ class AssignmentService:
         if (data.category or "").lower() in ("midterm", "final"):
             await lock_row(self.db, Course, course_id)
         existing = await self.list_assignments(course_id)
+        weightage = _counted_weightage(data.category, data.counting, data.weightage)
         validate_assessment_rules(
             category=data.category,
             assignment_type=data.type,
             max_marks=data.max_marks,
-            weightage=data.weightage,
+            weightage=weightage,
             description=data.description,
             existing_assignments=existing,
             editing_assignment_id=None,
         )
-        await self._check_weight_split(course_id, data.category, data.weightage, existing)
+        await self._check_weight_split(course_id, data.category, weightage, existing)
         assignment = Assignment(
             course_id=course_id,
             title=data.title,
             description=data.description,
             type=data.type,
             category=data.category,
-            weightage=data.weightage,
+            weightage=weightage,
+            counting=data.counting,
             max_marks=data.max_marks,
             deadline=data.deadline,
             allow_late=data.allow_late,
@@ -512,9 +529,26 @@ class AssignmentService:
         ):
             await self._ensure_no_student_work(assignment_id, "Questions and answer keys")
 
+        if update_data.get("counting") is None:
+            update_data.pop("counting", None)
+        if {"counting", "category", "weightage"} & update_data.keys():
+            weightage = update_data.get("weightage", assignment.weightage)
+            counted = _counted_weightage(
+                update_data.get("category", assignment.category),
+                update_data.get("counting", assignment.counting),
+                weightage,
+            )
+            if counted != weightage:
+                update_data["weightage"] = counted
+
         regrades = [
             label
-            for key, label in (("max_marks", "Total marks"), ("weightage", "Weightage"), ("category", "Category"))
+            for key, label in (
+                ("max_marks", "Total marks"),
+                ("counting", "How this quiz counts"),
+                ("weightage", "Weightage"),
+                ("category", "Category"),
+            )
             if key in update_data and update_data[key] != getattr(assignment, key)
         ]
         if regrades:

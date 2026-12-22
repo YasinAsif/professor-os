@@ -245,3 +245,31 @@ async def test_archived_class_cannot_return_over_a_combined_one(db, people):
     await _create(db, section=COMBINED, professor_id=PROF2)
     with pytest.raises(ValueError, match="already assigned"):
         await svc.unarchive_course(old.id, admin)
+
+
+@pytest.mark.asyncio
+async def test_department_names_follow_the_class(api):
+    combined = (await api(ADMIN, "POST", "", json=_json(section="Section BSSE-6A + BSCY-6A"))).json()
+    assert combined["departments"] == ["Software Engineering", "Cyber Security"]
+    plain = (await api(ADMIN, "POST", "", json=_json(section="Section A"))).json()
+    assert plain["departments"] == []  # unknown is left empty, never guessed
+    assert {"code": "BSSE", "name": "Software Engineering"} in (await api(PROF1, "GET", "/departments")).json()
+
+    await api(ADMIN, "POST", f"/{combined['id']}/enroll", json={"user_id": STUDENT, "section": "BSCY-6A"})
+    rows = csv.DictReader(io.StringIO((await api(PROF1, "GET", f"/{combined['id']}/gradebook/csv")).text))
+    assert [r["Department"] for r in rows] == ["Cyber Security"]
+
+
+@pytest.mark.asyncio
+async def test_one_code_per_subject_however_it_is_spelled(api):
+    async def add(code, title):
+        return await api(ADMIN, "POST", "/master", json={"code": code, "title": title})
+
+    assert (await add("PC-405", "Parallel Computing")).status_code == 201
+    for spelling in ("PC405", "pc 405", "Pc-405"):
+        clash = await add(spelling, "Network Security")
+        assert clash.status_code == 400 and "PC-405 already belongs to Parallel Computing" in clash.text
+    renamed = await add("PC-999", "parallel  computing")
+    assert renamed.status_code == 400 and "PC-405" in renamed.text
+    assert (await add("PC-405L", "Parallel Computing Lab")).status_code == 201
+    assert (await add("--", "Nothing")).status_code == 400

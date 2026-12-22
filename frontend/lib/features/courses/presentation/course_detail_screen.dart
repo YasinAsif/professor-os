@@ -18,6 +18,7 @@ import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/utils/error_parser.dart';
 import '../data/course_repository.dart';
+import '../data/course_labels.dart';
 import '../providers/course_providers.dart';
 import '../../../core/utils/authenticated_download.dart';
 import 'widgets/class_picker.dart';
@@ -396,7 +397,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                           const SizedBox(height: 5),
                           Text(
                               [
-                                course['section'],
+                                classLabel(course),
                                 course['semester'],
                                 [
                                   course['professor_name'],
@@ -763,7 +764,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                                                   color: context.t.ink)),
                                           const SizedBox(height: 3),
                                           Text(
-                                              '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
+                                              ['${a['max_marks']} pts', a['type'].toString().toUpperCase(), countingLabel(a)].whereType<String>().join(' • '),
                                               style: GoogleFonts.ibmPlexMono(
                                                   fontSize: 12,
                                                   color: context.t.ink2)),
@@ -797,7 +798,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
                                               color: context.t.ink)),
                                       const SizedBox(height: 4),
                                       Text(
-                                          '${a['max_marks']} pts • ${a['type'].toString().toUpperCase()}',
+                                          ['${a['max_marks']} pts', a['type'].toString().toUpperCase(), countingLabel(a)].whereType<String>().join(' • '),
                                           style: GoogleFonts.ibmPlexMono(
                                               fontSize: 13,
                                               color: context.t.ink2)),
@@ -996,6 +997,15 @@ class _StudentGradeSummaryCard extends ConsumerWidget {
                   _gradeStatCard('Marks Collected', '${total.toStringAsFixed(1)} / 100', decided >= 100 ? 'All marks decided' : '${(100 - decided).toStringAsFixed(decided % 1 == 0 ? 0 : 1)} marks not decided', const Color(0xFF2648C8)),
                 ],
               ),
+              for (final r in grades['replaced_quizzes'] as List? ?? const [])
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    '${r['extra_title']} counts instead of ${r['quiz_title']}, because you did better in it.',
+                    style: GoogleFonts.ibmPlexSans(
+                        fontSize: 13, color: context.t.passInk),
+                  ),
+                ),
             ],
           ),
         );
@@ -1580,6 +1590,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                                 onPressed: () => _changeClass(
                                     (item['user_id'] as num).toInt(), name),
                               ),
+                            if (item['department'] != null)
+                              Text(item['department'] as String,
+                                  style: GoogleFonts.ibmPlexSans(
+                                      fontSize: 12.5, color: context.t.ink2)),
                             ProfBadge(
                               label: role,
                               color: role == 'TA'

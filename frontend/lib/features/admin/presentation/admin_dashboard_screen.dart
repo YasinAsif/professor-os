@@ -7,6 +7,7 @@ import '../../../core/theme/professor_tokens.dart';
 import '../../../core/utils/error_parser.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../courses/data/course_repository.dart';
+import '../../courses/data/course_labels.dart';
 import '../../courses/providers/course_providers.dart';
 import 'pending_approvals_tab.dart';
 import 'user_management_screen.dart';
@@ -541,7 +542,7 @@ class _AdminHECTabState extends ConsumerState<AdminHECTab> {
                         runSpacing: 4,
                         children: [
                           Text(
-                            '${s['section']} (${s['semester']}) • ${s['professor_name']}',
+                            '${classLabel(s)} (${s['semester']}) • ${s['professor_name']}',
                             style: GoogleFonts.ibmPlexSans(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,

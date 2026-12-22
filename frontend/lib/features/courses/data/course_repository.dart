@@ -529,6 +529,12 @@ class CourseRepository {
     return response.data as Map<String, dynamic>;
   }
 
+  /// Departments a class can belong to, as {code, name}.
+  Future<List<dynamic>> listDepartments() async {
+    final response = await _dio.get('${ApiConstants.courses}/departments');
+    return response.data as List<dynamic>;
+  }
+
   Future<List<dynamic>> listMasterCourses() async {
     final response = await _dio.get('${ApiConstants.courses}/master');
     return response.data as List<dynamic>;

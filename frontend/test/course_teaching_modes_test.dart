@@ -11,6 +11,8 @@ import 'package:professor_os/core/network/dio_client.dart';
 import 'package:professor_os/features/admin/providers/admin_providers.dart';
 import 'package:professor_os/features/auth/providers/auth_provider.dart';
 import 'package:professor_os/features/courses/data/course_repository.dart';
+import 'package:professor_os/features/courses/data/course_labels.dart';
+import 'package:professor_os/features/courses/presentation/assignment_creation_wizard.dart';
 import 'package:professor_os/features/courses/presentation/create_course_screen.dart';
 import 'package:professor_os/features/courses/presentation/widgets/class_picker.dart';
 import 'package:professor_os/features/courses/providers/course_providers.dart';
@@ -51,9 +53,17 @@ const _open = {
 
 Future<_Server> _openWizard(WidgetTester tester) async {
   FlutterSecureStorage.setMockInitialValues({});
-  final server = _Server((o) => o.path.endsWith('/master')
-      ? (200, [{'id': 1, 'code': 'CS201', 'title': 'Data Structures'}])
-      : (201, {'id': 9}));
+  final server = _Server((o) => switch (o.path.split('/').last) {
+        'master' => (200, [
+            {'id': 1, 'code': 'CS201', 'title': 'Data Structures'},
+            {'id': 2, 'code': 'CS-201', 'title': 'Old Structures'},
+          ]),
+        'departments' => (200, [
+            {'code': 'BSCS', 'name': 'Computer Science'},
+            {'code': 'BSSE', 'name': 'Software Engineering'},
+          ]),
+        _ => (201, {'id': 9}),
+      });
   DioClient.instance.httpClientAdapter = server;
   tester.view.physicalSize = const Size(1200, 2200);
   tester.view.devicePixelRatio = 1;
@@ -110,6 +120,86 @@ void main() {
     expect(body['section'], 'Section BSCS-6A + BSSE-6A');
     expect((body['professor_id'], body['co_teacher_id']), (2, 3));
     expect(find.text('course 9'), findsOneWidget);
+  });
+
+  testWidgets('choosing a department names the class, and typing the name picks the department',
+      (tester) async {
+    final server = await _openWizard(tester);
+    expect(find.textContaining('also used by Old Structures (CS-201)'), findsOneWidget);
+    final department = find.byWidgetPredicate((w) => w is DropdownButtonFormField<String> &&
+        w.decoration.labelText == 'Department');
+    final section = find.widgetWithText(TextFormField, 'Section *');
+
+    Future<void> pick(String name) async {
+      await tester.tap(department);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(section, '');
+    await pick('Software Engineering');
+    expect(find.text('Add the class, e.g. BSSE-6A'), findsOneWidget);
+    await tester.enterText(section, 'BSCS-6A');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: department, matching: find.text('Computer Science')), findsOneWidget);
+    await pick('Software Engineering');
+    await _choose(tester, 'Teacher *', 'Dr. Waseem');
+    await _submit(tester, 'Create Course Offering');
+    expect(server.writes.single.$2['section'], 'Section BSSE-6A');
+  });
+
+  test('labels name the department and the kind of quiz', () {
+    expect(classLabel({'section': 'Section BSSE-6A', 'departments': ['Software Engineering']}),
+        'Software Engineering  •  Section BSSE-6A');
+    expect(classLabel({'section': 'Section A', 'departments': []}), 'Section A');
+    expect([for (final c in ['extra', 'practice', 'normal', null]) countingLabel({'counting': c})],
+        ['Extra quiz', 'Practice quiz', null, null]);
+  });
+
+  testWidgets('a full quiz share still allows an extra quiz', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = _Server((o) => (201, {'id': 5}));
+    DioClient.instance.httpClientAdapter = server;
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final router = GoRouter(initialLocation: '/new', routes: [
+      GoRoute(path: '/new', builder: (_, __) => const AssignmentCreationWizard(courseId: 1)),
+      GoRoute(path: '/courses/:id', builder: (_, __) => const Text('course')),
+      GoRoute(path: '/courses/:id/assignments/:aid', builder: (_, __) => const Text('quiz')),
+    ]);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authProvider.overrideWith(_Admin.new),
+        courseDetailProvider(1).overrideWith((ref) async => {'quiz_weight': 15, 'assignment_weight': 15}),
+        courseClosProvider(1).overrideWith((ref) async => [{'id': 1, 'code': 'CLO-1', 'description': 'x'}]),
+        assignmentListProvider(1).overrideWith((ref) async => {
+              'assignments': [{'id': 2, 'category': 'quiz', 'status': 'published', 'weightage': 15.0}],
+              'total': 1,
+            }),
+        courseEnrollmentsProvider(1).overrideWith((ref) async => <dynamic>[]),
+      ],
+      child: MaterialApp.router(routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Assessment Title *'),
+        'Surprise quiz');
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(OutlinedButton, 'Save Draft');
+    expect(find.textContaining('All quiz marks are already used'), findsOneWidget);
+    expect(tester.widget<OutlinedButton>(save).onPressed, isNull);
+
+    await tester.tap(find.text('Extra'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weightage (Max 30) *'), findsNothing);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final sent = server.writes.first.$2;
+    expect((sent['counting'], sent['weightage'], sent['category']), ('extra', 0.0, 'quiz'));
+
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('separate sections are sent together, each with its own teacher', (tester) async {

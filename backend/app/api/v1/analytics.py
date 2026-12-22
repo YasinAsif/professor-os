@@ -110,7 +110,11 @@ async def get_analytics(
         from app.models.submission import Submission
 
         assign_res = await db.execute(
-            select(Assignment).where(Assignment.course_id == course_id, Assignment.status != "draft")
+            select(Assignment).where(
+                Assignment.course_id == course_id,
+                Assignment.status != "draft",
+                Assignment.counting != "practice",
+            )
         )
         assignments = list(assign_res.scalars().all())
         aids = [a.id for a in assignments]
@@ -126,12 +130,18 @@ async def get_analytics(
                 subs_by_student.setdefault(s.student_id, []).append(s)
                 subs_by_assignment.setdefault(s.assignment_id, []).append(s)
 
-            if subs_by_student:
-                student_grades_map = {
-                    sid: compute_student_course_grade(assignments, s_list)
-                    for sid, s_list in subs_by_student.items()
-                }
-                grades = list(student_grades_map.values())
+            # Missed work counts as zero here too, so teachers see the grade students see.
+            handed_in: dict[int, set] = {}
+            for sid, aid in await db.execute(
+                select(Submission.student_id, Submission.assignment_id).where(Submission.assignment_id.in_(aids))
+            ):
+                handed_in.setdefault(sid, set()).add(aid)
+            student_grades_map = {
+                sid: compute_student_course_grade(assignments, s_list, submitted_ids=handed_in.get(sid, set()))
+                for sid, s_list in subs_by_student.items()
+            }
+            grades = [g for g in student_grades_map.values() if g["current_percentage"] is not None]
+            if grades:
                 n_stu = len(grades)
                 # A student whose exam is not marked yet has no mark, not a zero.
                 midterms = [g["midterm_score"] for g in grades if g["midterm_graded"]]
@@ -656,6 +666,7 @@ async def get_master_course_parity(
         sections_payload.append({
             "course_id": c.id,
             "section": c.section,
+            "departments": c.departments,
             "semester": c.semester,
             "professor_id": c.professor_id,
             "professor_name": c.professor.full_name if c.professor else "Instructor",

@@ -47,6 +47,11 @@ class CohortTrendPoint(BaseModel):
     date: Optional[datetime] = None
 
 
+class ReplacedQuiz(BaseModel):
+    quiz_title: str
+    extra_title: str
+
+
 class StudentCourseGradeSummary(BaseModel):
     course_id: int
     midterm_score: float  # out of 20
@@ -60,6 +65,7 @@ class StudentCourseGradeSummary(BaseModel):
     final_graded: bool = False
     graded_weight: float = 0.0  # course marks decided so far, out of 100
     current_percentage: Optional[float] = None  # grade so far; None until something is graded
+    replaced_quizzes: list[ReplacedQuiz] = []  # weaker quizzes an extra quiz counts instead of
 
 
 class AnalyticsDashboardResponse(BaseModel):

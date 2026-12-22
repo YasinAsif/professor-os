@@ -27,6 +27,7 @@ import '../../../shared/widgets/marginalia_strip.dart';
 import '../../../shared/widgets/submission_triage.dart';
 import '../../../shared/widgets/code_workbench_widget.dart';
 import '../../../shared/widgets/code_syntax_controller.dart';
+import '../data/course_labels.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -2560,6 +2561,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     color: a['status'] == 'published'
                         ? AppColors.successGreen
                         : AppColors.accentAmber),
+                if (countingLabel(a) case final label?)
+                  ProfBadge(
+                      label: label.toUpperCase(), color: context.t.accentInk),
                 Text('Max Marks: ${a['max_marks']}',
                     style: GoogleFonts.ibmPlexSans(
                         fontSize: 14, color: AppColors.textSecondary)),
@@ -3075,7 +3079,8 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           const SizedBox(height: 12),
           row('Grading Mode', 'Deterministic Auto-Graded MCQ'),
           row('Max Marks', '${a['max_marks'] ?? 100}'),
-          row('Course Weightage', '${a['weightage'] ?? 0}%'),
+          row('Course Weightage',
+              countingLabel(a) ?? '${a['weightage'] ?? 0}%'),
           row('Max Attempts', '$maxAttempts'),
           row('Randomize Questions', randomize ? 'Enabled' : 'Fixed Order'),
           row('Results Visibility',

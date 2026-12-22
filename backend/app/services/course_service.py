@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.course import (
     CLO, CO_TEACHER, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester,
-    same_semester, section_parts,
+    course_code_key, same_semester, section_parts,
 )
 from app.db.base import lock_row
 from app.models.assignment import assignment_clo_table
@@ -209,16 +209,27 @@ class CourseService:
         )
         return list(result.scalars().all())
 
+    async def _master_course_with_code(self, code: str) -> Optional[MasterCourse]:
+        """The catalogue course using this code however it is spelled; an exact match wins."""
+        key = course_code_key(code)
+        alike = [mc for mc in await self.list_master_courses() if course_code_key(mc.code) == key]
+        return min(alike, key=lambda mc: mc.code != code.strip().upper(), default=None)
+
     async def create_master_course(self, data) -> MasterCourse:
         code_clean = data.code.strip().upper()
-        title_clean = data.title.strip()
-        existing = await self.db.execute(
-            select(MasterCourse).where(
-                (MasterCourse.code == code_clean) | (MasterCourse.title == title_clean)
+        title_clean = " ".join(data.title.split())
+        if not course_code_key(code_clean):
+            raise ValueError("The course code needs letters or numbers, e.g. CS-301.")
+        taken = await self._master_course_with_code(code_clean)
+        if taken:
+            raise ValueError(
+                f"Course code {taken.code} already belongs to {taken.title}. Every subject needs its own code."
             )
-        )
-        if existing.scalars().first():
-            raise ValueError(f"Master course with code '{code_clean}' or title '{title_clean}' already exists.")
+        same_title = (await self.db.execute(
+            select(MasterCourse).where(func.lower(MasterCourse.title) == title_clean.lower())
+        )).scalars().first()
+        if same_title:
+            raise ValueError(f"{same_title.title} already exists with the code {same_title.code}.")
 
         mc = MasterCourse(
             code=code_clean,
@@ -313,13 +324,12 @@ class CourseService:
             if not master_course:
                 raise ValueError("Selected master course does not exist.")
         else:
-            result = await self.db.execute(
-                select(MasterCourse).where(
-                    (MasterCourse.code == data.code.strip().upper()) |
-                    (MasterCourse.title == data.title.strip())
+            master_course = await self._master_course_with_code(data.code)
+            if master_course is None:
+                result = await self.db.execute(
+                    select(MasterCourse).where(MasterCourse.title == data.title.strip())
                 )
-            )
-            master_course = result.scalars().first()
+                master_course = result.scalars().first()
 
         title = master_course.title if master_course else data.title.strip()
         code = master_course.code if master_course else data.code.strip().upper()

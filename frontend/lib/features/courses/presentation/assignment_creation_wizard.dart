@@ -39,6 +39,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
 
   // Quiz internal type ('mcq', 'text', or 'programming')
   String _quizType = 'mcq';
+  String _counting = 'normal'; // quizzes only: normal, extra or practice
   // Assignment internal type ('text', 'mcq', 'file', 'programming')
   String _assignType = 'text';
 
@@ -252,6 +253,12 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     });
   }
 
+  bool get _isQuiz =>
+      _primaryCategory == 'internal' && _internalSubCategory == 'quiz';
+
+  /// Extra and practice quizzes take no marks of their own.
+  bool get _hasOwnMarks => !_isQuiz || _counting == 'normal';
+
   bool get _isStructuredPaperMode =>
       _primaryCategory == 'midterm' ||
       _primaryCategory == 'final' ||
@@ -445,16 +452,16 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     }
 
     final weightVal = double.tryParse(_weightageCtrl.text.trim());
-    if (weightVal == null || weightVal <= 0) {
+    if (_hasOwnMarks && (weightVal == null || weightVal <= 0)) {
       return 'Weightage must be a valid positive number.';
     }
 
-    if (_primaryCategory == 'internal') {
+    if (_primaryCategory == 'internal' && _hasOwnMarks && weightVal != null) {
       if (weightVal > 30.0) {
         return 'Internal assessment weightage cannot exceed 30 marks.';
       }
       if (weightVal > remainingInternalWeight + 0.01) {
-        return 'Only ${remainingInternalWeight.toStringAsFixed(1)} marks are left for ${_internalSubCategory == 'quiz' ? 'quizzes' : 'assignments and projects'}. Lower the weightage or change the split in Course Settings.';
+        return 'Only ${remainingInternalWeight.toStringAsFixed(1)} marks are left for ${_internalSubCategory == 'quiz' ? 'quizzes' : 'assignments and projects'}. ${_isQuiz ? 'Make this an extra or practice quiz, lower the weightage,' : 'Lower the weightage'} or change the split in Course Settings.';
       }
     }
 
@@ -740,7 +747,8 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
         'title': _titleCtrl.text.trim(),
         'description': descriptionPayload,
         'category': category,
-        'weightage': weightage,
+        'weightage': _hasOwnMarks ? weightage : 0.0,
+        'counting': _isQuiz ? _counting : 'normal',
         'type': mappedType,
         'max_marks': double.parse(_marksCtrl.text),
         'deadline': _deadline?.toUtc().toIso8601String(),
@@ -3093,6 +3101,43 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
     );
   }
 
+  Widget _countingChooser({required bool quizMarksFull}) {
+    final t = context.t;
+    const options = [
+      ('normal', 'Normal', 'Uses marks from the quiz share.'),
+      ('extra', 'Extra', "Replaces a student's weaker quiz, only if it helps them."),
+      ('practice', 'Practice', 'For revision. Never changes the grade.'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('How does this quiz count?',
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 13.5, fontWeight: FontWeight.w600, color: t.ink)),
+        if (quizMarksFull)
+          Text(
+              'All quiz marks are already used, so choose Extra or Practice.',
+              style: GoogleFonts.ibmPlexSans(
+                  fontSize: 12.5, height: 1.5, color: t.warnInk)),
+        for (final (value, title, hint) in options)
+          RadioListTile<String>(
+            value: value,
+            groupValue: _counting,
+            onChanged: (v) => setState(() => _counting = v!),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            activeColor: t.accent,
+            title: Text(title,
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 14, fontWeight: FontWeight.w600, color: t.ink)),
+            subtitle: Text(hint,
+                style:
+                    GoogleFonts.ibmPlexSans(fontSize: 12.5, color: t.ink2)),
+          ),
+      ],
+    );
+  }
+
   Widget _buildStep2Details({
     double usedInternalWeight = 0.0,
     double remainingInternalWeight = 30.0,
@@ -3150,6 +3195,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                       ],
                     ),
                   ),
+                ],
+                if (_isQuiz) ...[
+                  _countingChooser(quizMarksFull: remainingInternalWeight <= 0),
+                  const SizedBox(height: 18),
                 ],
                 TextFormField(
                   controller: _titleCtrl,
@@ -3283,8 +3332,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(child: marksField),
-                              const SizedBox(width: 12),
-                              Expanded(child: weightField),
+                              if (_hasOwnMarks) ...[
+                                const SizedBox(width: 12),
+                                Expanded(child: weightField),
+                              ],
                             ],
                           ),
                         ],
@@ -3296,8 +3347,10 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
                         Expanded(flex: 2, child: classificationBox),
                         const SizedBox(width: 12),
                         Expanded(flex: 2, child: marksField),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 2, child: weightField),
+                        if (_hasOwnMarks) ...[
+                          const SizedBox(width: 12),
+                          Expanded(flex: 2, child: weightField),
+                        ],
                       ],
                     );
                   },

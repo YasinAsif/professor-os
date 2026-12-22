@@ -37,6 +37,24 @@ def section_parts(value: Optional[str]) -> List[str]:
     return [part.strip() for part in text.split("+") if part.strip()]
 
 
+# Prefix of a class name -> the department it belongs to: "BSSE-6A" is Software Engineering.
+DEPARTMENTS = {
+    "BSCS": "Computer Science",
+    "BSSE": "Software Engineering",
+    "BSCY": "Cyber Security",
+}
+
+
+def class_department(name: str) -> Optional[str]:
+    """Department of a class such as "BSSE-6A"; None for a plain "A", which could be anyone's."""
+    return DEPARTMENTS.get(name.split("-")[0].upper())
+
+
+def course_code_key(code: str) -> str:
+    """"CS-301", "cs 301" and "CS301" are one course code."""
+    return "".join(ch for ch in code.upper() if ch.isalnum())
+
+
 def semester_key(column):
     """SQL expression matching normalize_semester().lower(), so legacy "Fall-2026" rows still compare equal."""
     return func.replace(func.lower(column), "-", " ")
@@ -119,6 +137,11 @@ class Course(Base):
         return section_parts(self.section)
 
     @property
+    def departments(self) -> List[str]:
+        """Departments taught in this offering, each once, in class order."""
+        return list(dict.fromkeys(d for d in map(class_department, self.sections) if d))
+
+    @property
     def co_teacher(self) -> Optional["Enrollment"]:
         return next((e for e in self.enrollments if e.role == CO_TEACHER), None)
 
@@ -186,6 +209,10 @@ class Enrollment(Base):
     # ── Relationships ─────────────────────────────────
     course = relationship("Course", back_populates="enrollments", lazy="selectin")
     user = relationship("User", back_populates="enrollments", lazy="selectin")
+
+    @property
+    def department(self) -> Optional[str]:
+        return class_department(self.section or "")
 
     def __repr__(self) -> str:
         return f"<Enrollment user={self.user_id} course={self.course_id} role={self.role}>"

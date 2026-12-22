@@ -10,6 +10,7 @@ import '../../../shared/widgets/prof_empty_state.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/course_repository.dart';
+import '../data/course_labels.dart';
 import '../providers/course_providers.dart';
 import 'widgets/professor_command_center.dart';
 import 'widgets/class_picker.dart';
@@ -587,6 +588,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                     c['code'],
                     c['semester'],
                     c['professor_name'],
+                    classLabel(c),
                   ].whereType<String>().join(' ').toLowerCase();
                   return searchable.contains(_searchQuery);
                 }).toList();
@@ -849,7 +851,7 @@ class _CourseCardState extends State<_CourseCard> {
                   separatorBuilder: (_, __) => Divider(color: context.t.border, height: 1),
                   itemBuilder: (ctx, i) {
                     final sec = group.sections[i];
-                    final secName = sec['section'] as String? ?? 'Section';
+                    final secName = classLabel(sec);
                     final secProf = sec['professor_name'] as String? ?? 'Faculty Instructor';
                     final stuCount = (sec['enrollment_count'] as num?)?.toInt() ?? 0;
                     return ListTile(
@@ -1081,7 +1083,7 @@ class _CourseCardState extends State<_CourseCard> {
                   Text(
                     hasMultipleSections
                         ? '$semester • Curriculum Master'
-                        : '${primaryCourse['section'] ?? 'Section A'} • $semester',
+                        : '${classLabel(primaryCourse)}  •  $semester',
                     style: GoogleFonts.ibmPlexSans(
                       fontSize: 12.5,
                       color: inkSecondary,
@@ -1094,7 +1096,7 @@ class _CourseCardState extends State<_CourseCard> {
                       runSpacing: 6,
                       children: [
                         ...visibleSections.map((sec) {
-                          final secName = sec['section'] as String? ?? 'Section';
+                          final secName = classLabel(sec);
                           final secProf = sec['professor_name'] as String? ?? '';
                           final chipLabel = secProf.isNotEmpty
                               ? '$secName • $secProf'

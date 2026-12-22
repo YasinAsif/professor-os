@@ -12,6 +12,7 @@ import '../../../shared/widgets/prof_weight_slider.dart';
 import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../admin/providers/admin_providers.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../data/course_labels.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 
@@ -94,6 +95,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   int? _coTeacherId;
   int? _selectedMasterCourseId;
   List<Map<String, dynamic>> _masterCourses = [];
+  List<Map<String, dynamic>> _departments = [];
   bool _loadingMasterCourses = false;
 
   late List<_CategoryItem> _categories;
@@ -108,6 +110,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       _CategoryItem(name: 'Final Exam', weight: 50, isCustom: false, isFixed: true),
     ];
     _loadMasterCourses();
+    _loadDepartments();
     if (widget.courseId != null) _load();
   }
 
@@ -142,6 +145,16 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     finally {
       if (mounted) setState(() => _loadingMasterCourses = false);
     }
+  }
+
+  /// Without the list the class name can still be typed in full.
+  Future<void> _loadDepartments() async {
+    try {
+      final list = await CourseRepository().listDepartments();
+      if (mounted) {
+        setState(() => _departments = List<Map<String, dynamic>>.from(list));
+      }
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -745,6 +758,34 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       .trim()
       .replaceFirst(RegExp(r'^section\s+', caseSensitive: false), '');
 
+  /// The department code a class name starts with: "BSSE-6A" gives "BSSE".
+  String? _departmentOf(_ClassRow row) {
+    final prefix = _className(row).split('-').first.toUpperCase();
+    return _departments.any((d) => d['code'] == prefix) ? prefix : null;
+  }
+
+  /// The name field stays the only record of the class; this swaps its prefix.
+  void _setDepartment(_ClassRow row, String? code) => setState(() {
+        final name = _className(row);
+        final bare = _departmentOf(row) == null
+            ? name
+            : name.split('-').skip(1).join('-');
+        row.name.text = code == null ? bare : '$code-$bare';
+      });
+
+  /// "CS-301", "cs 301" and "CS301" are one course code.
+  static String _codeKey(Object? code) =>
+      '$code'.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+
+  /// Older catalogue entries that share the chosen course's code.
+  List<Map<String, dynamic>> get _sameCodeCourses => [
+        for (final c in _masterCourses)
+          if (_selectedMasterCourseId != null &&
+              c['id'] != _selectedMasterCourseId &&
+              _codeKey(c['code']) == _codeKey(_codeCtrl.text))
+            c,
+      ];
+
   static String _semesterKey(Object? value) =>
       '$value'.toLowerCase().replaceAll('-', ' ').trim();
 
@@ -776,6 +817,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   String? _validateClass(_ClassRow row, List<Map<String, dynamic>> open) {
     final name = _className(row);
     if (name.isEmpty) return 'Enter the class, e.g. A or BSCS-6A';
+    if (name.endsWith('-')) return 'Add the class, e.g. ${name}6A';
     if (!RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name)) {
       return 'Use letters, numbers and hyphens only';
     }
@@ -963,7 +1005,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                     style: style.copyWith(fontWeight: FontWeight.w700)),
                 for (final c in open)
                   Text(
-                    '${c['section']}  •  '
+                    '${classLabel(c)}  •  '
                     '${[c['professor_name'], c['co_teacher_name']].whereType<String>().join(' and ')}'
                     '  •  ${c['enrollment_count'] ?? 0} '
                     '${c['enrollment_count'] == 1 ? 'student' : 'students'}',
@@ -981,6 +1023,23 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   ) {
     final row = _rows[index];
     final several = _mode != _TeachingMode.single;
+    final department = _departmentOf(row);
+    final departmentField = DropdownButtonFormField<String>(
+      // Typing "BSSE-6A" picks the department too, so follow the name.
+      key: ValueKey('department-$department'),
+      value: department,
+      isExpanded: true,
+      decoration: _fieldDecoration(label: 'Department'),
+      items: [
+        const DropdownMenuItem<String>(value: null, child: Text('Not set')),
+        for (final d in _departments)
+          DropdownMenuItem<String>(
+            value: d['code'] as String,
+            child: Text(d['name'] as String, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (code) => _setDepartment(row, code),
+    );
     final nameField = TextFormField(
       controller: row.name,
       // A clash with another teacher shows at once; an empty line waits for "Next".
@@ -1008,22 +1067,27 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       key: ObjectKey(row),
       padding: const EdgeInsets.only(bottom: 12),
       child: LayoutBuilder(builder: (context, box) {
-        final fields = teacher == null
-            ? nameField
-            : box.maxWidth < 560
-                ? Column(children: [
-                    nameField,
-                    const SizedBox(height: 10),
-                    teacher,
-                  ])
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 2, child: nameField),
-                      const SizedBox(width: 12),
-                      Expanded(flex: 3, child: teacher),
-                    ],
-                  );
+        final parts = [
+          if (_departments.isNotEmpty) (3, departmentField),
+          (2, nameField),
+          if (teacher != null) (3, teacher),
+        ];
+        final fields = box.maxWidth < 560
+            ? Column(children: [
+                for (final (i, (_, field)) in parts.indexed) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  field,
+                ],
+              ])
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (i, (flex, field)) in parts.indexed) ...[
+                    if (i > 0) const SizedBox(width: 12),
+                    Expanded(flex: flex, child: field),
+                  ],
+                ],
+              );
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1203,6 +1267,16 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               }
             },
           ),
+        if (isAdmin && _sameCodeCourses.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'This code is also used by '
+            '${_sameCodeCourses.map((c) => '${c['title']} (${c['code']})').join(', ')}. '
+            'Every subject should have its own code.',
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 12.5, height: 1.4, color: context.t.warnInk),
+          ),
+        ],
         if (isAdmin && courseChosen) ...[
           const SizedBox(height: 12),
           _openSectionsPanel(open),

@@ -80,6 +80,7 @@ class EnrollmentResponse(BaseModel):
     user_email: Optional[str] = None
     role: str
     section: Optional[str] = None
+    department: Optional[str] = None
     enrolled_at: datetime
 
     model_config = {"from_attributes": True}
@@ -148,6 +149,7 @@ class CourseResponse(BaseModel):
     master_course_id: Optional[int] = None
     section: Optional[str] = "Section A"
     sections: List[str] = []  # the classes in this offering; more than one means a combined class
+    departments: List[str] = []
     title: str
     code: str
     join_code: Optional[str] = None

@@ -44,6 +44,30 @@ def compute_student_grade(percentage: float) -> tuple[str, float]:
     return next((letter, point) for lowest, letter, point in STUDENT_GRADES if whole >= lowest)
 
 
+def _best_replacements(quizzes: List[tuple], extras: List[tuple]) -> List[tuple]:
+    """Which extra quiz should stand in for which normal quiz to help the student most.
+
+    `quizzes` are (id, fraction, weight) and `extras` are (id, fraction). Each extra replaces
+    at most one quiz, and only for a gain. Returns (quiz_id, extra_id, marks_gained).
+    """
+    extras = sorted(extras, key=lambda e: -e[1])
+    # best[k]: the most marks gained using the k strongest extras. The strongest extra
+    # belongs on the heaviest replaced quiz, so going by weight finds the true best.
+    best: List[tuple] = [(0.0, ())]
+    for quiz_id, pct, weight in sorted(quizzes, key=lambda q: -q[2]):
+        longer = [
+            (total + (extras[k][1] - pct) * weight,
+             pairs + ((quiz_id, extras[k][0], (extras[k][1] - pct) * weight),))
+            for k, (total, pairs) in enumerate(best) if k < len(extras)
+        ]
+        best = [
+            max((option for option in (keep, swap) if option), key=lambda option: option[0])
+            for keep, swap in zip(best + [None], [None] + longer)
+            if keep or swap
+        ]
+    return [pair for pair in max(best, key=lambda option: option[0])[1] if pair[2] > 1e-9]
+
+
 def compute_student_course_grade(
     assignments,
     submissions,
@@ -64,6 +88,8 @@ def compute_student_course_grade(
     an ungraded final does not read as a zero. The letter and pass status follow it.
     With `submitted_ids` (everything the student handed in, graded or not), work whose
     deadline passed without a submission counts as zero.
+    A practice quiz never counts. An extra quiz replaces a weaker normal quiz when that
+    helps the student, so skipping it or doing badly in it costs nothing.
     """
     now = now or datetime.now(timezone.utc)
 
@@ -105,11 +131,16 @@ def compute_student_course_grade(
     weighted_internal_sum = 0.0
     weighted_internal_budget = 0.0
     unweighted_internal_pcts: List[float] = []
+    quizzes: List[tuple] = []
+    extras: List[tuple] = []
     midterm_decided = final_decided = False
 
     for a in assignments:
         aid = getattr(a, "id", None)
         sub = latest_sub_by_aid.get(aid)
+        counting = getattr(a, "counting", None)
+        if counting == "practice" or (counting == "extra" and sub is None):
+            continue
         if sub is None and not _missed(a):
             continue
         max_m = float(getattr(a, "max_marks", None) or 100.0)
@@ -119,7 +150,9 @@ def compute_student_course_grade(
         pct = min(1.0, max(0.0, earned / max_m))
         cat = (getattr(a, "category", None) or "assignment").lower()
 
-        if cat == "midterm":
+        if counting == "extra":
+            extras.append((aid, pct))
+        elif cat == "midterm":
             midterm_decided = True
             midterm_score = max(midterm_score, round(pct * midterm_weight, 1))
         elif cat == "final":
@@ -127,6 +160,8 @@ def compute_student_course_grade(
             final_score = max(final_score, round(pct * final_weight, 1))
         else:
             w = float(getattr(a, "weightage", None) or 0.0)
+            if cat == "quiz":
+                quizzes.append((aid, pct, w))
             if w > 0:
                 weighted_internal_sum += pct * w
                 weighted_internal_budget += w
@@ -140,6 +175,11 @@ def compute_student_course_grade(
         )
     else:
         internal_raw = weighted_internal_sum
+
+    # Quizzes without a weightage share what is left of the internal marks equally.
+    shared = remaining_budget / len(unweighted_internal_pcts) if unweighted_internal_pcts else 0.0
+    replaced = _best_replacements([(qid, pct, w or shared) for qid, pct, w in quizzes], extras)
+    internal_raw += sum(gain for _, _, gain in replaced)
 
     internal_raw = min(internal_raw, internal_cap)
     internal_score = round(internal_raw, 1)
@@ -169,6 +209,7 @@ def compute_student_course_grade(
         "final_graded": final_decided,
         "graded_weight": round(graded_weight, 1),
         "current_percentage": current_percentage,
+        "replaced_quizzes": {quiz_id: extra_id for quiz_id, extra_id, _ in replaced},
     }
 
 
@@ -291,7 +332,8 @@ class AnalyticsService:
             text(
                 "SELECT s.score, a.max_marks, s.student_id, s.evaluation_metadata FROM submissions s "
                 "JOIN assignments a ON a.id = s.assignment_id "
-                "WHERE a.course_id = :cid AND s.status = 'graded' AND s.score IS NOT NULL"
+                "WHERE a.course_id = :cid AND s.status = 'graded' AND s.score IS NOT NULL "
+                "AND a.counting = 'normal'"  # an optional quiz must not pull an average down
             ),
             {"cid": course_id},
         )
@@ -352,6 +394,7 @@ class AnalyticsService:
                 select(Assignment.id).where(
                     Assignment.course_id == course_id,
                     Assignment.status != "draft",
+                    Assignment.counting == "normal",
                     Assignment.deadline.is_not(None),
                     Assignment.deadline < now,
                 ).limit(1)
