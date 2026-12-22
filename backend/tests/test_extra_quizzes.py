@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from app.models.assignment import Assignment
 from app.models.submission import Submission
 from app.services.analytics_service import _best_replacements, compute_student_course_grade
-from test_course_roles_and_records import OTHER, PROF, STUDENT, call, factory  # noqa: F401
+from test_course_roles_and_records import ADMIN, OTHER, PROF, STUDENT, call, factory  # noqa: F401
 
 PAST = datetime.now(timezone.utc) - timedelta(days=2)
 
@@ -152,3 +152,9 @@ async def test_student_teacher_and_gradebook_agree(call, factory):
     row = next(r for r in csv.DictReader(io.StringIO(text)) if r["Student ID"] == str(STUDENT))
     assert "practice quiz (Max 10.0, practice)" in row
     assert float(row["Overall Percentage"]) == mine["total_score"]
+
+
+async def test_only_teachers_create_assessments(call):
+    assert (await call(ADMIN, "POST", URL, json=_body("X", counting="practice"))).status_code == 403
+    assert (await call(ADMIN, "GET", URL)).status_code == 200  # an admin can still look
+    assert (await call(PROF, "POST", URL, json=_body("X", counting="practice"))).status_code == 201

@@ -163,7 +163,7 @@ async def list_assignments(
 @router.post("/courses/{course_id}/assignments", response_model=AssignmentResponse, status_code=201)
 async def create_assignment(
     course_id: int, body: AssignmentCreate,
-    user: Annotated[User, Depends(require_roles("professor", "admin"))],
+    user: Annotated[User, Depends(require_roles("professor"))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     course_svc = CourseService(db)

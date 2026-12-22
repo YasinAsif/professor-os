@@ -246,7 +246,7 @@ void main() {
   );
 
   testWidgets(
-    'CourseDetailScreen shows New Assessment FAB to Admin and hides student grade summary from TA',
+    'CourseDetailScreen shows New Assessment FAB to the professor and hides student grade summary from TA',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -255,7 +255,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            authProvider.overrideWith(_AdminAuthNotifier.new),
+            authProvider.overrideWith(_ProfessorAuthNotifier.new),
             courseDetailProvider(1).overrideWith(
               (ref) async => {'id': 1, 'title': 'Systems', 'code': 'CS301'},
             ),

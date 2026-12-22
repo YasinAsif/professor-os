@@ -246,7 +246,8 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
     final isAdmin = role == 'admin';
     final isProf = role == 'professor' || role == 'admin';
     final coursesAsync = ref.watch(courseListProvider);
-    final profDash = isProf ? ref.watch(professorDashboardProvider).valueOrNull : null;
+    // Grading queues and new assessments are a teacher's work, not an admin's.
+    final profDash = role == 'professor' ? ref.watch(professorDashboardProvider).valueOrNull : null;
     final activeCourses = (coursesAsync.valueOrNull?['courses'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .where((c) => c['is_archived'] != true)
@@ -424,7 +425,7 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
             ),
           ),
 
-          if (isProf && profDash != null)
+          if (profDash != null)
             SliverPadding(
               padding: EdgeInsets.fromLTRB(outerPad, 0, outerPad, 16),
               sliver: SliverToBoxAdapter(

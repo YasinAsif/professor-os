@@ -111,6 +111,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             role != 'admin') {
           return '/courses';
         }
+        if (role == 'admin' && path.endsWith('/assignments/new')) {
+          return '/courses';
+        }
         if (RegExp(r'^/courses/\d+/analytics$').hasMatch(path) &&
             role == 'student') {
           return '/courses';

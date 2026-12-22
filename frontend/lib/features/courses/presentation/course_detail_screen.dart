@@ -176,7 +176,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
     final isProf = _isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
     final role = currentUser?['role'] as String?;
-    final canCreateAssessment = role == 'professor' || role == 'admin';
+    final canCreateAssessment = role == 'professor';
     final bgPage = context.t.canvas;
     final surfaceColor = context.t.surface;
     final inkSecondary = context.t.ink2;
@@ -580,7 +580,7 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
     final isProf = widget.isProf;
     final currentUser = ref.watch(authProvider).valueOrNull;
     final role = (currentUser?['role'] as String?) ?? 'student';
-    final isTeacher = role == 'professor' || role == 'admin';
+    final isTeacher = role == 'professor';
     final myRole =
         ref.watch(courseDetailProvider(courseId)).valueOrNull?['my_role'] ?? role;
     final isStudent = !isProf && myRole == 'student';
@@ -614,7 +614,9 @@ class _AssignmentsTabState extends ConsumerState<_AssignmentsTab>
             title: 'No assessments created yet.',
             subtitle: isTeacher
                 ? 'Create an assessment with HEC rubric to start collecting submissions.'
-                : 'No assessments have been published for this course yet.',
+                : role == 'admin'
+                    ? 'The teacher of this course creates its assessments.'
+                    : 'No assessments have been published for this course yet.',
             actionLabel: isTeacher ? 'Create First Assessment' : null,
             onAction: isTeacher
                 ? () => context.go('/courses/$courseId/assignments/new')
