@@ -20,8 +20,14 @@ import '../../../core/utils/error_parser.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 import '../../../core/utils/authenticated_download.dart';
+import 'widgets/class_picker.dart';
 import '../../../core/network/api_constants.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+
+/// Settings, archive and delete belong to the main teacher and admins, not a co-teacher.
+bool _ownsCourse(Map<String, dynamic>? user, Map<String, dynamic>? course) =>
+    user?['role'] == 'admin' ||
+    (user != null && course != null && course['professor_id'] == user['id']);
 
 class CourseDetailScreen extends ConsumerStatefulWidget {
   final int courseId;
@@ -177,6 +183,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
     final courseAsync = ref.watch(courseDetailProvider(widget.courseId));
     final courseInfo = courseAsync.valueOrNull;
     // The server sends my_role only for a course that exists and is loaded.
+    final canEditCourse = _ownsCourse(currentUser, courseInfo);
     final canLeave = courseInfo?['my_role'] == 'student' &&
         courseInfo?['is_archived'] != true;
 
@@ -214,15 +221,15 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                             context.go('/courses/${widget.courseId}/edit');
                         }
                       },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
+                      itemBuilder: (context) => [
+                        const PopupMenuItem(
                             value: 'ai', child: Text('Ask Course AI')),
-                        PopupMenuItem(
+                        const PopupMenuItem(
                             value: 'gradebook', child: Text('Gradebook CSV')),
-                        PopupMenuItem(
+                        const PopupMenuItem(
                             value: 'analytics',
                             child: Text('Cohort Analytics')),
-                        PopupMenuItem(
+                        if (canEditCourse) const PopupMenuItem(
                             value: 'settings', child: Text('Course Settings')),
                       ],
                     ),
@@ -307,7 +314,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                       ),
                     ),
                   ),
-                  Padding(
+                  if (canEditCourse) Padding(
                     padding: const EdgeInsets.only(right: 16),
                     child: IconButton(
                       icon: Icon(Icons.settings_outlined,
@@ -388,7 +395,17 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                                   color: context.t.invertInk)),
                           const SizedBox(height: 5),
                           Text(
-                              'Materials, people, and assessments gathered in one room.',
+                              [
+                                course['section'],
+                                course['semester'],
+                                [
+                                  course['professor_name'],
+                                  course['co_teacher_name'],
+                                ].whereType<String>().join(' and '),
+                              ]
+                                  .whereType<String>()
+                                  .where((s) => s.isNotEmpty)
+                                  .join('  •  '),
                               style: GoogleFonts.ibmPlexSans(
                                   fontSize: isMobile ? 12.5 : 13,
                                   color: context.t.invertInk.withOpacity(.68))),
@@ -1026,6 +1043,7 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
 
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
+  String? _classFilter;
   int? _removingUserId;
 
   /// Removes a roster entry. The server refuses (409) when the student has
@@ -1059,9 +1077,34 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
     super.dispose();
   }
 
+  /// The classes in this course; more than one means a combined class.
+  List<String> get _classes => List<String>.from(
+      ref.read(courseDetailProvider(widget.courseId)).valueOrNull?['sections']
+              as List? ??
+          const []);
+
+  Future<void> _changeClass(int userId, String name) async {
+    final picked = await pickClass(context,
+        title: 'Class for $name', classes: _classes);
+    if (picked == null) return;
+    try {
+      await CourseRepository().setStudentClass(widget.courseId, userId, picked);
+      ref.invalidate(courseEnrollmentsProvider(widget.courseId));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ErrorParser.parse(e)),
+          backgroundColor: AppColors.dangerRose,
+        ));
+      }
+    }
+  }
+
   Future<void> _enrollDialog() async {
+    final classes = _classes;
     final emailCtrl = TextEditingController();
     String role = 'student';
+    String? className;
     bool saving = false;
     String? errorMsg;
 
@@ -1095,8 +1138,27 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                     DropdownMenuItem(
                         value: 'ta', child: Text('Teaching Assistant (TA)')),
                   ],
-                  onChanged: saving ? null : (val) => role = val ?? 'student',
+                  onChanged: saving
+                      ? null
+                      : (val) => setDlgState(() => role = val ?? 'student'),
                 ),
+                if (classes.length > 1 && role == 'student') ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: className,
+                    decoration: const InputDecoration(labelText: 'Class'),
+                    items: [
+                      for (final c in classes)
+                        DropdownMenuItem(value: c, child: Text(c)),
+                    ],
+                    onChanged: saving
+                        ? null
+                        : (val) => setDlgState(() {
+                              className = val;
+                              errorMsg = null;
+                            }),
+                  ),
+                ],
                 if (errorMsg != null) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -1122,13 +1184,21 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                             () => errorMsg = 'Please enter a user email.');
                         return;
                       }
+                      if (classes.length > 1 &&
+                          role == 'student' &&
+                          className == null) {
+                        setDlgState(
+                            () => errorMsg = "Choose the student's class.");
+                        return;
+                      }
                       setDlgState(() {
                         saving = true;
                         errorMsg = null;
                       });
                       try {
-                        await CourseRepository()
-                            .enrollUserByEmail(widget.courseId, email, role);
+                        await CourseRepository().enrollUserByEmail(
+                            widget.courseId, email, role,
+                            section: className);
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ref.invalidate(
@@ -1206,7 +1276,8 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
           final errors = (res['errors'] as List? ?? []);
           final msg = errors.isEmpty
               ? '$created ${created == 1 ? 'student' : 'students'} enrolled successfully.'
-              : '$created enrolled, ${errors.length} errors (check CSV format).';
+              : '$created enrolled, ${errors.length} not added. '
+                  'Row ${errors.first['row']}: ${errors.first['reason']}';
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(msg),
             backgroundColor:
@@ -1359,6 +1430,21 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                     contentPadding: EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
+                if (_classes.length > 1) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in <String?>[null, ..._classes])
+                        ChoiceChip(
+                          label: Text(c ?? 'All classes'),
+                          selected: _classFilter == c,
+                          onSelected: (_) => setState(() => _classFilter = c),
+                        ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 20),
                 enrollmentsAsync.when(
                   loading: () => ProfShimmer.lines(count: 4),
@@ -1367,6 +1453,9 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                           style: const TextStyle(color: AppColors.dangerRose))),
                   data: (enrollments) {
                     final filtered = enrollments.where((e) {
+                      if (_classFilter != null && e['section'] != _classFilter) {
+                        return false;
+                      }
                       final name =
                           (e['user_name'] ?? '').toString().toLowerCase();
                       final email =
@@ -1398,7 +1487,9 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                         final email = item['user_email'] ?? '';
                         final role = (item['role'] ?? 'student')
                             .toString()
+                            .replaceAll('_', '-')
                             .toUpperCase();
+                        final isCoTeacher = role == 'CO-TEACHER';
                         final initials = name.isNotEmpty
                             ? name
                                 .split(' ')
@@ -1408,7 +1499,8 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                                 .toUpperCase()
                             : 'U';
 
-                        final deleteBtn = widget.isProf
+                        // Only an admin changes who teaches, on the edit screen.
+                        final deleteBtn = widget.isProf && !isCoTeacher
                             ? IconButton(
                                 icon: _removingUserId == item['user_id']
                                     ? const SizedBox(
@@ -1476,11 +1568,25 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                               )
                             : const SizedBox.shrink();
 
-                        final roleBadge = ProfBadge(
-                          label: role,
-                          color: role == 'TA'
-                              ? context.t.warnInk
-                              : context.t.ink,
+                        final roleBadge = Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (_classes.length > 1 && role == 'STUDENT')
+                              ActionChip(
+                                tooltip: 'Change class',
+                                label: Text(item['section'] ?? 'Set class'),
+                                onPressed: () => _changeClass(
+                                    (item['user_id'] as num).toInt(), name),
+                              ),
+                            ProfBadge(
+                              label: role,
+                              color: role == 'TA'
+                                  ? context.t.warnInk
+                                  : context.t.ink,
+                            ),
+                          ],
                         );
 
                         return Padding(
@@ -1941,7 +2047,7 @@ class _SettingsTabState extends ConsumerState<_SettingsTab>
                 ),
               ),
               const SizedBox(height: 24),
-              if (canManageCourse) ...[
+              if (_ownsCourse(ref.watch(authProvider).valueOrNull, course)) ...[
                 ProfCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

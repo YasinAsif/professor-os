@@ -17,7 +17,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.pg
@@ -100,10 +100,16 @@ async def test_migration_resolves_existing_duplicates(engine, factory):
                            section="Section A", professor_id=PROF2)
         s.add_all([kept, empty_copy, busy_copy])
         await s.flush()
+        # Plain SQL: the model already has columns that this older schema lacks.
+        await s.execute(
+            text("INSERT INTO enrollments (course_id, user_id, role, enrolled_at) VALUES (:c, :u, :r, now())"),
+            [
+                {"c": 10, "u": STUDENT, "r": "student"},
+                {"c": 10, "u": STUDENT, "r": "student"},  # duplicate row (migration 012)
+                {"c": 12, "u": PROF1, "r": "ta"},
+            ],
+        )
         s.add_all([
-            Enrollment(course_id=10, user_id=STUDENT),
-            Enrollment(course_id=10, user_id=STUDENT),  # duplicate row (migration 012)
-            Enrollment(course_id=12, user_id=PROF1, role="ta"),
             CLO(id=1, course_id=10, code="CLO-1", description="a"),
             CLO(id=2, course_id=10, code="clo-1", description="b"),
         ])
@@ -279,3 +285,19 @@ async def test_double_tap_appeal_files_one(seeded, monkeypatch):
         pending = (await s.execute(select(func.count()).select_from(GradeAppeal)
                                    .where(GradeAppeal.submission_id == sid))).scalar()
     assert pending == 1
+
+
+@pytest.mark.asyncio
+async def test_combined_class_and_its_member_opened_at_once(seeded, monkeypatch):
+    """The unique index cannot see inside "A + B", so the master course lock must."""
+    _linger_after(monkeypatch, CourseService, "_ensure_no_duplicate_offering")
+    offers = iter([_offering(section="Section BSCS-6A + BSSE-6A"),
+                   _offering(section="Section BSSE-6A", professor_id=PROF2)])
+
+    async def create(s):
+        data = next(offers)
+        return await CourseService(s).create_course(data, data.professor_id)
+
+    ok, errors = _outcomes(await _race(seeded, create))
+    assert ok == 1
+    assert len(errors) == 1 and "BSSE-6A is already assigned" in str(errors[0])

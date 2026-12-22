@@ -1,5 +1,7 @@
 """Authorization helpers for assignment-level professor/TA access."""
 
+from app.models.course import CO_TEACHER
+
 
 def can_access_assignment(
     *,
@@ -13,7 +15,10 @@ def can_access_assignment(
     if role == "admin":
         return True
     if role == "professor":
-        return assignment.course.professor_id == user_id
+        course = assignment.course
+        return course.professor_id == user_id or any(
+            e.user_id == user_id and e.role == CO_TEACHER for e in getattr(course, "enrollments", [])
+        )
     if role == "ta":
         return user_id in delegated_ta_ids
     if role == "student":

@@ -24,6 +24,12 @@ class CourseRepository {
     return response.data as Map<String, dynamic>;
   }
 
+  /// Opens several sections at once, each with its own teacher. All or nothing.
+  Future<void> createCourses(List<Map<String, dynamic>> offerings) async {
+    await _dio.post('${ApiConstants.courses}/bulk',
+        data: {'offerings': offerings});
+  }
+
   Future<Map<String, dynamic>> updateCourse(
       int id, Map<String, dynamic> data) async {
     final response = await _dio.put(ApiConstants.course(id), data: data);
@@ -145,9 +151,11 @@ class CourseRepository {
     return response.data as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> joinCourse(String joinCode) async {
+  Future<Map<String, dynamic>> joinCourse(String joinCode,
+      {String? section}) async {
     final response = await _dio.post('${ApiConstants.courses}/join', data: {
       'join_code': joinCode,
+      if (section != null) 'section': section,
     });
     return response.data as Map<String, dynamic>;
   }
@@ -355,9 +363,18 @@ class CourseRepository {
   // ── Enroll by email ─────────────────────────────────
 
   Future<void> enrollUserByEmail(
-      int courseId, String email, String role) async {
-    await _dio.post(ApiConstants.courseEnroll(courseId),
-        data: {'email': email, 'role': role});
+      int courseId, String email, String role, {String? section}) async {
+    await _dio.post(ApiConstants.courseEnroll(courseId), data: {
+      'email': email,
+      'role': role,
+      if (section != null) 'section': section,
+    });
+  }
+
+  /// Moves a student to another class of a combined offering.
+  Future<void> setStudentClass(int courseId, int userId, String section) async {
+    await _dio.put('${ApiConstants.courseEnroll(courseId)}/$userId',
+        data: {'section': section});
   }
 
   // ── Exam methods ───────────────────────────────

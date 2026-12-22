@@ -12,6 +12,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../data/course_repository.dart';
 import '../providers/course_providers.dart';
 import 'widgets/professor_command_center.dart';
+import 'widgets/class_picker.dart';
 
 class CourseListScreen extends ConsumerStatefulWidget {
   const CourseListScreen({super.key});
@@ -177,7 +178,11 @@ class _CourseListScreenState extends ConsumerState<CourseListScreen> {
                                   error = '';
                                 });
                                 try {
-                                  await CourseRepository().joinCourse(code);
+                                  if (!await joinCourseAskingClass(
+                                      dialogCtx, code)) {
+                                    setDialogState(() => loading = false);
+                                    return;
+                                  }
                                   if (context.mounted) {
                                     ref.invalidate(courseListProvider);
                                     ref.invalidate(studentDashboardProvider);

@@ -215,6 +215,19 @@ class UserService:
                     status_code=409,
                     detail="Cannot change role while professor owns active courses. Reassign or archive their courses first.",
                 )
+            from app.models.course import CO_TEACHER, Enrollment
+            co_teaching = await self.db.execute(
+                select(Enrollment.id).join(Course, Course.id == Enrollment.course_id).where(
+                    Enrollment.user_id == user_id,
+                    Enrollment.role == CO_TEACHER,
+                    Course.is_archived.isnot(True),
+                ).limit(1)
+            )
+            if co_teaching.first():
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot change role while this professor co-teaches an active course. Remove them from that course first.",
+                )
         user.role = new_role
         user.token_valid_after = datetime.now(timezone.utc)
         await self.db.flush()

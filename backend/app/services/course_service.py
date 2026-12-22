@@ -11,7 +11,8 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.course import (
-    CLO, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester, same_semester,
+    CLO, CO_TEACHER, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester,
+    same_semester, section_parts,
 )
 from app.db.base import lock_row
 from app.models.assignment import assignment_clo_table
@@ -41,6 +42,26 @@ _CLO_UNIQUE = {"uq_clos_course_code": "This CLO code already exists in this cour
 
 
 _OWNER_ENROLL = "This person already teaches the course."
+
+
+class ClassChoiceNeeded(ValueError):
+    """A combined class was joined without saying which of its classes the student belongs to."""
+
+    def __init__(self, sections: List[str]):
+        self.sections = sections
+        super().__init__(f"This is a combined class. Choose the student's class: {', '.join(sections)}.")
+
+
+def _class_of(course: Course, role: str, section: Optional[str]) -> Optional[str]:
+    """The student's class within a combined offering, or None when there is nothing to choose."""
+    sections = section_parts(course.section)
+    if role != "student" or len(sections) < 2:
+        return None
+    wanted = " ".join(section_parts(section)).lower()
+    for name in sections:
+        if name.lower() == wanted:
+            return name
+    raise ClassChoiceNeeded(sections)
 
 
 def _read_roster(content: bytes) -> csv.DictReader:
@@ -90,10 +111,13 @@ class CourseService:
     ) -> None:
         """One active offering per course + section + semester (any professor).
 
-        Gives the friendly message; the uq_courses_active_offering index is the guarantee.
+        A combined class occupies each of its classes, so "BSCS-6A + BSSE-6A" clashes with a
+        separate "BSSE-6A". The master course row is locked because the unique index only
+        sees whole section names, not the classes inside a combined one.
         """
+        if master_course_id:
+            await lock_row(self.db, MasterCourse, master_course_id)
         stmt = select(Course).where(
-            func.lower(Course.section) == section.lower(),
             same_semester(Course.semester, semester),
             Course.is_archived.isnot(True),
         )
@@ -103,11 +127,58 @@ class CourseService:
             stmt = stmt.where(func.lower(Course.code) == code.lower())
         if exclude_course_id is not None:
             stmt = stmt.where(Course.id != exclude_course_id)
-        existing = (await self.db.execute(stmt)).scalars().first()
-        if existing:
+        wanted = {name.lower() for name in section_parts(section)}
+        for existing in (await self.db.execute(stmt)).scalars():
+            taken = [name for name in section_parts(existing.section) if name.lower() in wanted]
+            if not taken:
+                continue
             if existing.professor_id == professor_id:
-                raise ValueError("This course section is already assigned to this professor.")
-            raise ValueError("This course section is already assigned to another professor for this semester.")
+                raise ValueError(
+                    f"Section {', '.join(taken)} is already assigned to this professor for this course and semester."
+                )
+            teacher = existing.professor.full_name if existing.professor else "another professor"
+            raise ValueError(
+                f"Section {', '.join(taken)} is already assigned to {teacher} for this course and semester."
+            )
+
+    async def _set_co_teacher(self, course: Course, user_id: Optional[int]) -> None:
+        """Make this professor the course's second teacher; None removes the current one."""
+        if user_id == course.co_teacher_id:
+            return
+        if user_id is not None:
+            teacher = await self.db.get(User, user_id)
+            if not teacher or getattr(teacher.role, "value", teacher.role) != "professor":
+                raise ValueError("The second teacher must be a professor.")
+            if not teacher.is_active or not teacher.is_approved:
+                raise ValueError("The second teacher's account is inactive or not approved.")
+            if user_id == course.professor_id:
+                raise ValueError("The second teacher must be a different person from the main teacher.")
+        if course.co_teacher:
+            course.enrollments.remove(course.co_teacher)
+        if user_id is not None:
+            member = next((e for e in course.enrollments if e.user_id == user_id), None)
+            if member:
+                member.role = CO_TEACHER
+            else:
+                course.enrollments.append(Enrollment(user_id=user_id, user=teacher, role=CO_TEACHER))
+
+    @staticmethod
+    def _move_students_to_new_sections(course: Course, new_section: str) -> None:
+        """Keep each student's class valid when an admin combines or splits an offering."""
+        old, new = section_parts(course.section), section_parts(new_section)
+        kept = {name.lower(): name for name in new}
+        students = [e for e in course.enrollments if e.role == "student"]
+        if len(old) > 1:
+            for name in old:
+                count = sum(1 for e in students if (e.section or "").lower() == name.lower())
+                if count and name.lower() not in kept:
+                    raise ValueError(
+                        f"{count} student{'' if count == 1 else 's'} in this course {'belongs' if count == 1 else 'belong'} to {name}. "
+                        "Move or remove them before taking that class out."
+                    )
+        for e in students:
+            current = e.section if len(old) > 1 else (old[0] if old else None)
+            e.section = kept.get((current or "").lower()) if len(new) > 1 else None
 
     async def _flush_unique(self, messages: dict[str, str]) -> None:
         """Flush, turning a unique-index violation into a clean error.
@@ -180,7 +251,7 @@ class CourseService:
                     Enrollment,
                     (Enrollment.course_id == Course.id)
                     & (Enrollment.user_id == user.id)
-                    & (Enrollment.role == "ta"),
+                    & (Enrollment.role.in_(("ta", CO_TEACHER))),
                 )
                 .where(
                     or_(
@@ -232,6 +303,8 @@ class CourseService:
             raise ValueError("The selected user is not a professor.")
         if not professor.is_approved:
             raise ValueError("The selected professor's account is not yet approved.")
+        if professor.is_active is False:
+            raise ValueError("The selected professor's account is suspended.")
 
         # Master course validation
         master_course = None
@@ -277,8 +350,11 @@ class CourseService:
             midterm_weight=midterm_w,
             final_weight=final_w,
             professor_id=professor_id,
+            enrollments=[],
         )
         course.professor = professor
+        with self.db.no_autoflush:  # the course is not in the session yet
+            await self._set_co_teacher(course, data.co_teacher_id)
         if master_course:
             course.master_course = master_course
         self.db.add(course)
@@ -339,8 +415,10 @@ class CourseService:
         """
         course = await self.get_course(course_id)
 
-        # Only professor owner or admin can manage
-        if user.role != "admin" and (user.role != "professor" or course.professor_id != user.id):
+        # Only the course's teachers or an admin can manage
+        if user.role != "admin" and (
+            user.role != "professor" or user.id not in (course.professor_id, course.co_teacher_id)
+        ):
             raise PermissionError("No permission to manage this course.")
         if active_only and course.is_archived:
             raise HTTPException(
@@ -353,6 +431,9 @@ class CourseService:
         if course.professor_id != user.id and user.role != "admin":
             raise PermissionError("No permission to edit this course.")
         update_data = data.model_dump(exclude_unset=True)
+        co_teacher_id = update_data.pop("co_teacher_id", course.co_teacher_id)
+        if co_teacher_id != course.co_teacher_id and getattr(user.role, "value", user.role) != "admin":
+            raise PermissionError("Only administrators can change a course's second teacher.")
         if "professor_id" in update_data:
             new_prof_id = update_data.get("professor_id")
             if new_prof_id is None:
@@ -367,7 +448,13 @@ class CourseService:
                     raise ValueError("The selected user is not a professor.")
                 if not new_prof.is_active or not new_prof.is_approved:
                     raise ValueError("The selected professor account is inactive or not approved.")
+                if "co_teacher_id" not in data.model_fields_set and co_teacher_id == new_prof_id:
+                    co_teacher_id = None  # promoted from second teacher to main teacher
                 course.professor = new_prof
+                course.professor_id = new_prof_id
+                for member in [e for e in course.enrollments if e.user_id == new_prof_id]:
+                    course.enrollments.remove(member)
+        await self._set_co_teacher(course, co_teacher_id)
         for key in ("code", "section", "semester"):
             value = update_data.get(key)
             if isinstance(value, str):
@@ -407,6 +494,8 @@ class CourseService:
                 update_data.get("professor_id") or course.professor_id,
                 exclude_course_id=course.id,
             )
+            if "section" in structural:
+                self._move_students_to_new_sections(course, update_data["section"])
         weight_keys = {"quiz_weight", "assignment_weight", "midterm_weight", "final_weight"}
         if weight_keys & set(update_data.keys()):
             q = update_data.get("quiz_weight", course.quiz_weight)
@@ -516,7 +605,8 @@ class CourseService:
         if conflict_res.scalar_one_or_none() is not None:
             raise ValueError("Student is already enrolled in another section of this course for this semester.")
 
-    async def enroll_user(self, course_id: int, user_id: int, role: str = "student") -> Enrollment:
+    async def enroll_user(self, course_id: int, user_id: int, role: str = "student",
+                          section: Optional[str] = None) -> Enrollment:
         user = await self.db.get(User, user_id)
         if not user:
             raise ValueError("User not found.")
@@ -533,10 +623,11 @@ class CourseService:
             raise ValueError("Course not found.")
         if course.professor_id == user_id:
             raise ValueError(_OWNER_ENROLL)
+        class_name = _class_of(course, role, section)
         if role == "student":
             await lock_row(self.db, User, user_id)
             await self._ensure_no_other_section_enrollment(course, user_id)
-        enrollment = Enrollment(course_id=course_id, user_id=user_id, role=role)
+        enrollment = Enrollment(course_id=course_id, user_id=user_id, role=role, section=class_name)
         self.db.add(enrollment)
         await self._flush_enrollment()
         return enrollment
@@ -550,6 +641,20 @@ class CourseService:
             raise ValueError("Enrollment not found.")
         await self.db.delete(enrollment)
         await self.db.flush()
+
+    async def set_enrollment_section(self, course_id: int, user_id: int, section: str) -> Enrollment:
+        """Move a student to another class of the same combined offering."""
+        course = await self.get_course(course_id)
+        enrollment = next(
+            (e for e in course.enrollments if e.user_id == user_id and e.role == "student"), None
+        )
+        if not enrollment:
+            raise ValueError("Student not found in this course.")
+        if len(section_parts(course.section)) < 2:
+            raise ValueError("This course has only one class.")
+        enrollment.section = _class_of(course, "student", section)
+        await self.db.flush()
+        return enrollment
 
     async def import_enrollments_csv(self, course_id: int, file_content: bytes) -> dict:
         created = 0
@@ -568,7 +673,7 @@ class CourseService:
             if role not in ("student", "ta"):
                 errors.append({"row": row_num, "email": email, "reason": "Invalid enrollment role."})
                 continue
-            normalized.append((row_num, email, role))
+            normalized.append((row_num, email, role, row.get("section")))
             emails.add(email)
 
         users_by_email = {}
@@ -589,7 +694,7 @@ class CourseService:
 
         course = await self.db.get(Course, course_id)
         seen_ids = set(enrolled_ids)
-        for row_num, email, role in normalized:
+        for row_num, email, role, section in normalized:
             user = users_by_email.get(email)
             if not user:
                 errors.append({"row": row_num, "email": email, "reason": "User not found."})
@@ -604,14 +709,16 @@ class CourseService:
             if user.id in seen_ids:
                 errors.append({"row": row_num, "email": email, "reason": "Already enrolled."})
                 continue
+            class_name = None
             if role == "student" and course is not None:
                 try:
+                    class_name = _class_of(course, role, section)
                     await lock_row(self.db, User, user.id)
                     await self._ensure_no_other_section_enrollment(course, user.id)
                 except ValueError as sec_err:
                     errors.append({"row": row_num, "email": email, "reason": str(sec_err)})
                     continue
-            self.db.add(Enrollment(course_id=course_id, user_id=user.id, role=role))
+            self.db.add(Enrollment(course_id=course_id, user_id=user.id, role=role, section=class_name))
             seen_ids.add(user.id)
             created += 1
         await self._flush_enrollment()
@@ -662,7 +769,7 @@ class CourseService:
         await self.db.delete(clo)
         await self.db.flush()
 
-    async def join_course(self, user_id: int, join_code: str) -> Enrollment:
+    async def join_course(self, user_id: int, join_code: str, section: Optional[str] = None) -> Enrollment:
         user = await self.db.get(User, user_id)
         if not user or not can_student_join_course(user):
             raise PermissionError("Only approved active student accounts can join courses.")
@@ -680,11 +787,12 @@ class CourseService:
         if enroll_res.scalar_one_or_none():
             raise ValueError("You are already enrolled in this course.")
 
+        class_name = _class_of(course, "student", section)
         # Joining Section A and Section B at the same moment must not both succeed.
         await lock_row(self.db, User, user_id)
         await self._ensure_no_other_section_enrollment(course, user_id)
 
-        enrollment = Enrollment(course_id=course.id, user_id=user_id, role="student")
+        enrollment = Enrollment(course_id=course.id, user_id=user_id, role="student", section=class_name)
         self.db.add(enrollment)
         await self._flush_enrollment()
         return enrollment

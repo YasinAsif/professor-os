@@ -32,6 +32,29 @@ class _CategoryItem {
   }
 }
 
+/// How a course runs in one semester.
+enum _TeachingMode {
+  single('One class', 'One section with its own teacher.', Icons.person_outline_rounded),
+  separate('Separate sections',
+      'The same course, a different teacher for each section. Every section keeps its own students and grades.',
+      Icons.groups_outlined),
+  combined('Combined class',
+      'One teacher takes several classes or departments together, e.g. CS and SE, in one gradebook.',
+      Icons.merge_rounded);
+
+  const _TeachingMode(this.title, this.hint, this.icon);
+  final String title;
+  final String hint;
+  final IconData icon;
+}
+
+/// One class line in the form. The teacher is per line only for separate sections.
+class _ClassRow {
+  _ClassRow([String name = '']) : name = TextEditingController(text: name);
+  final TextEditingController name;
+  int? professorId;
+}
+
 class CreateCourseScreen extends ConsumerStatefulWidget {
   final String? courseId;
   const CreateCourseScreen({super.key, this.courseId});
@@ -60,24 +83,15 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     };
     return base.toList();
   }
-  final List<String> _availableSections = [
-    'Section A',
-    'Section B',
-    'Section C',
-    'Section D',
-    'Section BCS-6A',
-    'Section BCS-6B',
-    'Section BCS-8A',
-    'Section BCS-8B',
-  ];
-  final _sectionCtrl = TextEditingController(text: 'Section A');
   final _semCtrl = TextEditingController(text: 'Fall 2026');
   final _descCtrl = TextEditingController();
 
   double _atRisk = 40;
   bool _loading = false;
   Map<String, dynamic>? _existing;
-  int? _selectedProfessorId;
+  _TeachingMode _mode = _TeachingMode.single;
+  final List<_ClassRow> _rows = [_ClassRow('A')];
+  int? _coTeacherId;
   int? _selectedMasterCourseId;
   List<Map<String, dynamic>> _masterCourses = [];
   bool _loadingMasterCourses = false;
@@ -93,12 +107,6 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       _CategoryItem(name: 'Midterm', weight: 20, isCustom: false, isFixed: true),
       _CategoryItem(name: 'Final Exam', weight: 50, isCustom: false, isFixed: true),
     ];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final user = ref.read(authProvider).valueOrNull;
-      if (user != null && user['role'] != 'admin') {
-        _selectedProfessorId = user['id'] as int?;
-      }
-    });
     _loadMasterCourses();
     if (widget.courseId != null) _load();
   }
@@ -107,7 +115,9 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
   void dispose() {
     _titleCtrl.dispose();
     _codeCtrl.dispose();
-    _sectionCtrl.dispose();
+    for (final row in _rows) {
+      row.name.dispose();
+    }
     _semCtrl.dispose();
     _descCtrl.dispose();
     for (var c in _categories) {
@@ -140,11 +150,16 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       _existing = await CourseRepository().getCourse(int.parse(widget.courseId!));
       _titleCtrl.text = _existing!['title'] ?? '';
       _codeCtrl.text = _existing!['code'] ?? '';
-      _sectionCtrl.text = _existing!['section'] ?? 'Section A';
-      if (_sectionCtrl.text.isNotEmpty &&
-          !_availableSections.contains(_sectionCtrl.text)) {
-        _availableSections.insert(0, _sectionCtrl.text);
+      final classes = List<String>.from(_existing!['sections'] as List? ?? const []);
+      if (classes.isNotEmpty) {
+        for (final row in _rows) {
+          row.name.dispose();
+        }
+        _rows
+          ..clear()
+          ..addAll(classes.map(_ClassRow.new));
       }
+      _mode = _rows.length > 1 ? _TeachingMode.combined : _TeachingMode.single;
       _semCtrl.text = _existing!['semester'] ?? 'Spring 2027';
       if (_semCtrl.text.isNotEmpty &&
           !_availableSemesters.contains(_semCtrl.text)) {
@@ -152,7 +167,8 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       }
       _descCtrl.text = _existing!['description'] ?? '';
       _atRisk = (_existing!['at_risk_threshold'] as num?)?.toDouble() ?? 40;
-      _selectedProfessorId = _existing!['professor_id'] as int?;
+      _rows.first.professorId = _existing!['professor_id'] as int?;
+      _coTeacherId = _existing!['co_teacher_id'] as int?;
       _selectedMasterCourseId = _existing!['master_course_id'] as int?;
 
       final q = (_existing!['quiz_weight'] as num?)?.toDouble() ?? 15;
@@ -180,14 +196,6 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_selectedProfessorId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Please select an assigned professor for this course.'),
-        backgroundColor: AppColors.feedbackRed,
-      ));
-      return;
-    }
-
     double q = 0, a = 0, m = 20, f = 50;
     for (var cat in _categories) {
       final name = cat.nameCtrl.text.toLowerCase().trim();
@@ -237,14 +245,19 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
 
     setState(() => _loading = true);
     try {
-      final data = {
+      final isAdmin = ref.read(authProvider).valueOrNull?['role'] == 'admin';
+      final data = <String, dynamic>{
         if (_selectedMasterCourseId != null) 'master_course_id': _selectedMasterCourseId,
         'title': _titleCtrl.text.trim(),
         'code': _codeCtrl.text.trim().toUpperCase(),
-        'section': _sectionCtrl.text.trim().isEmpty ? 'Section A' : _sectionCtrl.text.trim(),
         'semester': _semCtrl.text.trim(),
         'description': _descCtrl.text.trim(),
-        if (_selectedProfessorId != null) 'professor_id': _selectedProfessorId,
+        // Classes and teachers are admin decisions; a professor's save leaves them alone.
+        if (isAdmin) ...{
+          'section': 'Section ${_activeRows.map(_className).join(' + ')}',
+          'professor_id': _rows.first.professorId,
+          'co_teacher_id': _coTeacherId,
+        },
         'at_risk_threshold': _atRisk,
         'quiz_weight': q.toInt(),
         'assignment_weight': a.toInt(),
@@ -255,6 +268,16 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
       Map<String, dynamic>? newCourse;
       if (_existing != null) {
         await CourseRepository().updateCourse(int.parse(widget.courseId!), data);
+      } else if (_mode == _TeachingMode.separate) {
+        await CourseRepository().createCourses([
+          for (final row in _rows)
+            {
+              ...data,
+              'section': 'Section ${_className(row)}',
+              'professor_id': row.professorId,
+              'co_teacher_id': null,
+            },
+        ]);
       } else {
         newCourse = await CourseRepository().createCourse(data);
       }
@@ -270,7 +293,9 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_existing != null
               ? 'Course updated successfully.'
-              : 'Course created successfully.'),
+              : _mode == _TeachingMode.separate
+                  ? '${_rows.length} sections created successfully.'
+                  : 'Course created successfully.'),
           backgroundColor: AppColors.verified,
         ));
         final newId = newCourse?['id'] ?? widget.courseId;
@@ -471,13 +496,6 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                                     : () {
                                         if (_currentStep == 0) {
                                           if (_formKey.currentState!.validate()) {
-                                            if (_selectedProfessorId == null) {
-                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                                                content: Text('Please select an assigned professor for this course.'),
-                                                backgroundColor: AppColors.feedbackRed,
-                                              ));
-                                              return;
-                                            }
                                             setState(() => _currentStep = 1);
                                           }
                                         } else {
@@ -503,7 +521,11 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                                     : Text(
                                         _currentStep == 0
                                             ? 'Next: Assessment Weightage →'
-                                            : (isEdit ? 'Save Changes' : 'Create Course Offering'),
+                                            : (isEdit
+                                                ? 'Save Changes'
+                                                : _mode == _TeachingMode.separate
+                                                    ? 'Create ${_rows.length} Sections'
+                                                    : 'Create Course Offering'),
                                         style: GoogleFonts.ibmPlexSans(fontWeight: FontWeight.w600),
                                       ),
                               ),
@@ -714,39 +736,321 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     deptCtrl.dispose();
   }
 
-  Future<void> _promptCustomSection(BuildContext context) async {
-    final ctrl = TextEditingController(text: 'Section ');
-    final res = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Custom Section'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Section Name',
-            hintText: 'e.g. Section E or Section BCS-7A',
+  /// Rows that count in the current mode ("One class" ignores the others).
+  List<_ClassRow> get _activeRows =>
+      _mode == _TeachingMode.single ? [_rows.first] : _rows;
+
+  /// "Section BSCS-6A" and "BSCS-6A" are the same class.
+  String _className(_ClassRow row) => row.name.text
+      .trim()
+      .replaceFirst(RegExp(r'^section\s+', caseSensitive: false), '');
+
+  static String _semesterKey(Object? value) =>
+      '$value'.toLowerCase().replaceAll('-', ' ').trim();
+
+  void _setMode(_TeachingMode mode) => setState(() {
+        _mode = mode;
+        while (mode != _TeachingMode.single && _rows.length < 2) {
+          _rows.add(_ClassRow());
+        }
+        if (mode == _TeachingMode.separate) _coTeacherId = null;
+      });
+
+  /// Active offerings in the chosen semester, except the one being edited.
+  List<Map<String, dynamic>> _semesterCourses() {
+    final all = ref.watch(courseListProvider).valueOrNull?['courses'] as List?;
+    return [
+      for (final c in all ?? const [])
+        if (c['is_archived'] != true &&
+            '${c['id']}' != widget.courseId &&
+            _semesterKey(c['semester']) == _semesterKey(_semCtrl.text))
+          Map<String, dynamic>.from(c as Map),
+    ];
+  }
+
+  bool _isSelectedCourse(Map<String, dynamic> c) {
+    final code = _codeCtrl.text.trim().toLowerCase();
+    return code.isNotEmpty && '${c['code']}'.toLowerCase() == code;
+  }
+
+  String? _validateClass(_ClassRow row, List<Map<String, dynamic>> open) {
+    final name = _className(row);
+    if (name.isEmpty) return 'Enter the class, e.g. A or BSCS-6A';
+    if (!RegExp(r'^[A-Za-z0-9-]+$').hasMatch(name)) {
+      return 'Use letters, numbers and hyphens only';
+    }
+    final key = name.toLowerCase();
+    if (_activeRows.any((o) => o != row && _className(o).toLowerCase() == key)) {
+      return 'This class is listed twice';
+    }
+    for (final c in open) {
+      final classes = c['sections'] as List? ?? const [];
+      if (classes.any((s) => '$s'.toLowerCase() == key)) {
+        return 'Already taught by ${c['professor_name'] ?? 'another teacher'}';
+      }
+    }
+    if (_mode == _TeachingMode.combined &&
+        'Section ${_rows.map(_className).join(' + ')}'.length > 50) {
+      return 'Too many classes to combine; use shorter names';
+    }
+    return null;
+  }
+
+  InputDecoration _fieldDecoration({String? label, String? hint, String? helper}) {
+    final t = context.t;
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      helperText: helper,
+      errorMaxLines: 2,
+      labelStyle: GoogleFonts.ibmPlexSans(color: t.ink2),
+      hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: t.ink2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      filled: true,
+      fillColor: t.canvas,
+      enabledBorder: border(t.border),
+      focusedBorder: border(t.accent, 1.5),
+      errorBorder: border(t.critInk),
+      focusedErrorBorder: border(t.critInk, 1.5),
+    );
+  }
+
+  Widget _sectionTitle(String text, [String? hint]) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(text,
+                style: GoogleFonts.ibmPlexSans(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.t.ink)),
+            if (hint != null)
+              Text(hint,
+                  style: GoogleFonts.ibmPlexSans(
+                      fontSize: 12.5, height: 1.4, color: context.t.ink2)),
+          ],
+        ),
+      );
+
+  Widget _teacherField({
+    required String label,
+    required int? value,
+    required ValueChanged<int?> onChanged,
+    required List<Map<String, dynamic>> semesterCourses,
+    bool optional = false,
+    int? exclude,
+  }) {
+    return ref.watch(professorsListProvider).when(
+          loading: () => LinearProgressIndicator(color: context.t.accent),
+          error: (e, _) => Text(
+              'Could not load the list of professors. ${ErrorParser.parse(e)}',
+              style: TextStyle(color: context.t.critInk)),
+          data: (all) {
+            final profs = all.where((p) => p['id'] != exclude).toList();
+            if (all.isEmpty) {
+              return Text(
+                  'There are no approved professors yet. Add one in User Management first.',
+                  style: TextStyle(color: context.t.critInk));
+            }
+            String describe(dynamic p) {
+              final name = p['full_name'] as String? ?? p['email'] as String;
+              final load = semesterCourses
+                  .where((c) =>
+                      c['professor_id'] == p['id'] ||
+                      c['co_teacher_id'] == p['id'])
+                  .length;
+              return load == 0
+                  ? name
+                  : '$name  •  $load ${load == 1 ? 'course' : 'courses'} this semester';
+            }
+
+            return DropdownButtonFormField<int>(
+              // A new key resets the field when the value changes from outside it.
+              key: ValueKey('$label-$value-$exclude'),
+              value: profs.any((p) => p['id'] == value) ? value : null,
+              isExpanded: true,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              validator: (v) =>
+                  v == null && !optional ? 'Choose a teacher' : null,
+              decoration: _fieldDecoration(label: label),
+              items: [
+                if (optional)
+                  const DropdownMenuItem<int>(
+                      value: null, child: Text('No second teacher')),
+                for (final p in profs)
+                  DropdownMenuItem<int>(
+                    value: p['id'] as int,
+                    child: Text(describe(p), overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: onChanged,
+            );
+          },
+        );
+  }
+
+  Widget _modeCard(_TeachingMode mode) {
+    final t = context.t;
+    final selected = _mode == mode;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      checked: selected,
+      child: InkWell(
+        onTap: () => _setMode(mode),
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: selected ? t.accentSoft : t.canvas,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+                color: selected ? t.accent : t.border,
+                width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(mode.icon, size: 20, color: selected ? t.accentInk : t.ink2),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(mode.title,
+                        style: GoogleFonts.ibmPlexSans(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? t.accentInk : t.ink)),
+                    const SizedBox(height: 2),
+                    Text(mode.hint,
+                        style: GoogleFonts.ibmPlexSans(
+                            fontSize: 12.5, height: 1.4, color: t.ink2)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Add Section'),
-          ),
-        ],
       ),
     );
-    ctrl.dispose();
-    if (res != null && res.isNotEmpty) {
-      final formatted = res.startsWith('Section') ? res : 'Section $res';
-      setState(() {
-        if (!_availableSections.contains(formatted)) {
-          _availableSections.add(formatted);
-        }
-        _sectionCtrl.text = formatted;
-      });
-    }
   }
+
+  /// What is already running, so the admin sees taken sections before choosing.
+  Widget _openSectionsPanel(List<Map<String, dynamic>> open) {
+    final t = context.t;
+    final style = GoogleFonts.ibmPlexSans(fontSize: 13, height: 1.5, color: t.ink);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.canvas,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: t.border),
+      ),
+      child: open.isEmpty
+          ? Text('No other section of this course is open in ${_semCtrl.text} yet.',
+              style: style)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Already open in ${_semCtrl.text}',
+                    style: style.copyWith(fontWeight: FontWeight.w700)),
+                for (final c in open)
+                  Text(
+                    '${c['section']}  •  '
+                    '${[c['professor_name'], c['co_teacher_name']].whereType<String>().join(' and ')}'
+                    '  •  ${c['enrollment_count'] ?? 0} '
+                    '${c['enrollment_count'] == 1 ? 'student' : 'students'}',
+                    style: style,
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _classRow(
+    int index,
+    List<Map<String, dynamic>> open,
+    List<Map<String, dynamic>> semesterCourses,
+  ) {
+    final row = _rows[index];
+    final several = _mode != _TeachingMode.single;
+    final nameField = TextFormField(
+      controller: row.name,
+      // A clash with another teacher shows at once; an empty line waits for "Next".
+      autovalidateMode: _className(row).isEmpty
+          ? AutovalidateMode.onUserInteraction
+          : AutovalidateMode.always,
+      validator: (_) => _validateClass(row, open),
+      onChanged: (_) => setState(() {}),
+      decoration: _fieldDecoration(
+        label: several ? 'Class ${index + 1} *' : 'Section *',
+        hint: _mode == _TeachingMode.combined
+            ? 'e.g. ${index == 0 ? 'BSCS-6A' : 'BSSE-6A'}'
+            : 'e.g. A or BSCS-6A',
+      ),
+    );
+    final teacher = _mode == _TeachingMode.separate
+        ? _teacherField(
+            label: 'Teacher *',
+            value: row.professorId,
+            semesterCourses: semesterCourses,
+            onChanged: (v) => setState(() => row.professorId = v),
+          )
+        : null;
+    return Padding(
+      key: ObjectKey(row),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LayoutBuilder(builder: (context, box) {
+        final fields = teacher == null
+            ? nameField
+            : box.maxWidth < 560
+                ? Column(children: [
+                    nameField,
+                    const SizedBox(height: 10),
+                    teacher,
+                  ])
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 2, child: nameField),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 3, child: teacher),
+                    ],
+                  );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: fields),
+            if (several && _rows.length > 2)
+              IconButton(
+                tooltip: 'Remove class ${index + 1}',
+                icon: Icon(Icons.close_rounded, color: context.t.ink2),
+                onPressed: () {
+                  setState(() => _rows.removeAt(index));
+                  // The field still uses the controller until this frame is gone.
+                  WidgetsBinding.instance
+                      .addPostFrameCallback((_) => row.name.dispose());
+                },
+              ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Widget _readOnlyField(String label, String value) => InputDecorator(
+        decoration: _fieldDecoration(label: label),
+        child: Text(value,
+            style: GoogleFonts.ibmPlexSans(
+                fontSize: 14, fontWeight: FontWeight.w600, color: context.t.ink)),
+      );
 
   Future<void> _promptCustomSemester(BuildContext context) async {
     final ctrl = TextEditingController(text: 'Fall 2026');
@@ -787,202 +1091,61 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
     Color inkSecondary,
     Color ruleColor,
   ) {
-    final role = ref.watch(authProvider).valueOrNull?['role'] as String? ?? 'student';
-    final isAdmin = role == 'admin';
+    final isAdmin = ref.watch(authProvider).valueOrNull?['role'] == 'admin';
+    final isEdit = widget.courseId != null;
+    final semesterCourses = _semesterCourses();
+    final open = semesterCourses.where(_isSelectedCourse).toList();
+    final courseChosen = _codeCtrl.text.trim().isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: context.t.accentSoft,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.menu_book_rounded, color: context.t.accentInk, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Step 1: Course Offering & Faculty Assignment',
-                    style: GoogleFonts.ibmPlexSans(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: inkPrimary,
-                    ),
-                  ),
-                  Text(
-                    'Select master curriculum course, assign section and faculty instructor.',
-                    style: GoogleFonts.ibmPlexSans(fontSize: 12.5, color: inkSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-
-        // Assigned Professor Dropdown (read-only for non-admin professors)
-        if (!isAdmin) ...[
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: ruleColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Assigned Professor / Faculty',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 12, color: inkSecondary),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _existing?['professor_name'] ?? 'Faculty Instructor',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 14, fontWeight: FontWeight.w600, color: inkPrimary),
-                ),
-              ],
-            ),
-          ),
-        ] else ...[
-          Consumer(
-            builder: (context, ref, child) {
-              final profsAsync = ref.watch(professorsListProvider);
-              return profsAsync.when(
-                loading: () => const LinearProgressIndicator(color: Color(0xFF2648C8)),
-                error: (e, _) => Text('Could not load the list of professors. ${ErrorParser.parse(e)}',
-                    style: const TextStyle(color: AppColors.feedbackRed)),
-                data: (profs) {
-                  return DropdownButtonFormField<int>(
-                    value: _selectedProfessorId,
-                    isExpanded: true,
-                    validator: (v) => v == null ? 'Select an assigned professor' : null,
-                    decoration: InputDecoration(
-                      labelText: 'Assigned Professor / Faculty *',
-                      labelStyle: GoogleFonts.ibmPlexSans(color: inkSecondary),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: ruleColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
-                      ),
-                    ),
-                    items: profs.map<DropdownMenuItem<int>>((p) {
-                      final id = p['id'] as int;
-                      final name = p['full_name'] as String? ?? p['email'] as String;
-                      return DropdownMenuItem<int>(
-                          value: id,
-                          child: Text(name, overflow: TextOverflow.ellipsis));
-                    }).toList(),
-                    onChanged: (val) => setState(() => _selectedProfessorId = val),
-                  );
-                },
-              );
-            },
-          ),
-        ],
-        const SizedBox(height: 18),
-
-        // Multi-Teacher Isolation Banner
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF2648C8).withOpacity(0.06),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFF2648C8).withOpacity(0.2)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(Icons.hub_outlined, size: 18, color: Color(0xFF2648C8)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Multi-Section Isolation: Multiple professors can teach the same curriculum course by creating distinct sections (e.g. Dr. Waseem in Section A, Engr. Rayyan in Section B). Each professor receives a 100% isolated gradebook, student roster, and SpeedGrader workflow.',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 12, height: 1.4, color: inkPrimary),
-                ),
-              ),
-            ],
+        Text(
+          isEdit ? 'Course, classes and teachers' : 'What is being taught, to whom, and by whom?',
+          style: GoogleFonts.ibmPlexSans(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: inkPrimary,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
 
-        // Master Course Title Selection & Add New Course button
+        // Course
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
-          runSpacing: 6,
           children: [
-            Text(
-              'Master Course Curriculum *',
-              style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-            ),
-            if (isAdmin)
+            _sectionTitle('Course *'),
+            if (isAdmin && !isEdit)
               TextButton.icon(
                 onPressed: () => _openNewMasterCourseDialog(context, isDark, inkPrimary, inkSecondary, ruleColor),
                 icon: Icon(Icons.add_rounded, size: 16, color: context.t.accentInk),
                 label: Text(
                   'New Curriculum Course',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 12, fontWeight: FontWeight.w600, color: context.t.accentInk),
-                ),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  style: GoogleFonts.ibmPlexSans(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.t.accentInk),
                 ),
               ),
           ],
         ),
-        const SizedBox(height: 6),
-        if (_loadingMasterCourses)
-          const LinearProgressIndicator(color: Color(0xFF2648C8))
+        if (isEdit)
+          _readOnlyField('Title and code', '${_titleCtrl.text} (${_codeCtrl.text})')
+        else if (_loadingMasterCourses)
+          LinearProgressIndicator(color: context.t.accent)
         else if (_masterCourses.isNotEmpty)
           DropdownButtonFormField<int>(
             value: _selectedMasterCourseId,
             isExpanded: true,
-            validator: (v) => v == null ? 'Please select a course from the curriculum list' : null,
-            decoration: InputDecoration(
-              hintText: 'Select master course (e.g. Design & Analysis of Algorithms)',
-              hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: ruleColor),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
-              ),
-            ),
-            items: _masterCourses.map<DropdownMenuItem<int>>((c) {
-              final id = c['id'] as int;
-              final title = c['title'] as String;
-              final code = c['code'] as String;
-              return DropdownMenuItem<int>(
-                value: id,
-                child: Text(
-                  '$title ($code)',
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.ibmPlexSans(fontSize: 13.5),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: (v) => v == null ? 'Choose a course' : null,
+            decoration: _fieldDecoration(hint: 'Choose a course'),
+            items: [
+              for (final c in _masterCourses)
+                DropdownMenuItem<int>(
+                  value: c['id'] as int,
+                  child: Text('${c['title']} (${c['code']})', overflow: TextOverflow.ellipsis),
                 ),
-              );
-            }).toList(),
+            ],
             onChanged: (val) {
               setState(() {
                 _selectedMasterCourseId = val;
@@ -994,216 +1157,140 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
               });
             },
           )
-        else
+        else ...[
           TextFormField(
             controller: _titleCtrl,
             validator: Validators.required,
-            style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
-            decoration: InputDecoration(
-              hintText: 'e.g. Design & Analysis of Algorithms',
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              filled: true,
-              fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: ruleColor),
-              ),
-            ),
+            decoration: _fieldDecoration(label: 'Course title *', hint: 'e.g. Design & Analysis of Algorithms'),
           ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _codeCtrl,
+            validator: Validators.required,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() {}),
+            decoration: _fieldDecoration(label: 'Course code *', hint: 'e.g. CS-301'),
+          ),
+        ],
         const SizedBox(height: 18),
 
-        // Course Code & Section & Semester (responsive for mobile & desktop)
-        LayoutBuilder(
-          builder: (ctx, box) {
-            final narrow = box.maxWidth < 680;
-            final codeField = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _masterCourses.isEmpty ? 'Course Code *' : 'Course Code (Locked)',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                ),
-                const SizedBox(height: 6),
-                TextFormField(
-                  controller: _codeCtrl,
-                  readOnly: _masterCourses.isNotEmpty && _selectedMasterCourseId != null,
-                  validator: Validators.required,
-                  textCapitalization: TextCapitalization.characters,
-                  style: GoogleFonts.ibmPlexMono(fontSize: 14, color: inkPrimary, fontWeight: FontWeight.w600),
-                  decoration: InputDecoration(
-                    hintText: _masterCourses.isEmpty ? 'e.g. CS-301' : 'Auto-fills code',
-                    hintStyle: GoogleFonts.ibmPlexMono(fontSize: 12, color: inkSecondary.withOpacity(0.5)),
-                    helperText: _masterCourses.isEmpty ? 'Enter course code' : 'Auto-synced with master course',
-                    helperStyle: GoogleFonts.ibmPlexSans(fontSize: 11, color: inkSecondary),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    filled: true,
-                    fillColor: (_masterCourses.isNotEmpty && _selectedMasterCourseId != null)
-                        ? (isDark ? const Color(0xFF0F172A).withOpacity(0.6) : const Color(0xFFF1F5F9))
-                        : (isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB)),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: ruleColor),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: ruleColor),
-                    ),
-                  ),
-                ),
-              ],
-            );
-            final sectionField = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Section Offering *',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                ),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  value: _availableSections.contains(_sectionCtrl.text)
-                      ? _sectionCtrl.text
-                      : _availableSections.first,
-                  isExpanded: true,
-                  items: [
-                    ..._availableSections.map((sec) => DropdownMenuItem(
-                          value: sec,
-                          child: Text(sec,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 14, color: inkPrimary)),
-                        )),
-                    DropdownMenuItem(
-                      value: '__custom__',
-                      child: Text('+ Custom Section...',
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.ibmPlexSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF2648C8))),
-                    ),
-                  ],
-                  // Section and semester define the offering; only admins change them.
-                  onChanged: !isAdmin
-                      ? null
-                      : (val) {
-                          if (val == '__custom__') {
-                            _promptCustomSection(context);
-                          } else if (val != null) {
-                            setState(() => _sectionCtrl.text = val);
-                          }
-                        },
-                  decoration: InputDecoration(
-                    helperText: isAdmin
-                        ? 'Enables multi-teacher offerings'
-                        : 'Set by your administrator',
-                    helperStyle: GoogleFonts.ibmPlexSans(
-                        fontSize: 11, color: inkSecondary),
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    filled: true,
-                    fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: ruleColor),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: const BorderSide(
-                          color: Color(0xFF2648C8), width: 1.5),
-                    ),
-                  ),
-                ),
-              ],
-            );
-            final semField = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Semester *',
-                  style: GoogleFonts.ibmPlexSans(fontSize: 13, fontWeight: FontWeight.w600, color: inkPrimary),
-                ),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  value: _availableSemesters.contains(_semCtrl.text)
-                      ? _semCtrl.text
-                      : _availableSemesters.first,
-                  isExpanded: true,
-                  items: [
-                    ..._availableSemesters.map((sem) => DropdownMenuItem(
-                          value: sem,
-                          child: Text(sem,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.ibmPlexSans(
-                                  fontSize: 14, color: inkPrimary)),
-                        )),
-                    DropdownMenuItem(
-                      value: '__custom_sem__',
-                      child: Text('+ Custom Semester...',
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.ibmPlexSans(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF2648C8))),
-                    ),
-                  ],
-                  onChanged: !isAdmin
-                      ? null
-                      : (val) {
-                          if (val == '__custom_sem__') {
-                            _promptCustomSemester(context);
-                          } else if (val != null) {
-                            setState(() => _semCtrl.text = val);
-                          }
-                        },
-                    decoration: InputDecoration(
-                      helperText: isAdmin
-                          ? 'Active academic period'
-                          : 'Set by your administrator',
-                      helperStyle: GoogleFonts.ibmPlexSans(
-                          fontSize: 11, color: inkSecondary),
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 12),
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: ruleColor),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(
-                            color: Color(0xFF2648C8), width: 1.5),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            if (narrow) {
-              return Column(
+        // Semester
+        _sectionTitle('Semester *'),
+        if (!isAdmin)
+          _readOnlyField('Set by your administrator', _semCtrl.text)
+        else
+          DropdownButtonFormField<String>(
+            // Rebuilt after "Custom Semester", which sets the value from a dialog.
+            key: ValueKey(_semCtrl.text),
+            value: _availableSemesters.contains(_semCtrl.text) ? _semCtrl.text : _availableSemesters.first,
+            isExpanded: true,
+            decoration: _fieldDecoration(),
+            items: [
+              for (final sem in _availableSemesters)
+                DropdownMenuItem(value: sem, child: Text(sem, overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(
+                value: '__custom_sem__',
+                child: Text('+ Custom Semester...',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w600, color: context.t.accentInk)),
+              ),
+            ],
+            onChanged: (val) {
+              if (val == '__custom_sem__') {
+                _promptCustomSemester(context);
+              } else if (val != null) {
+                setState(() => _semCtrl.text = val);
+              }
+            },
+          ),
+        if (isAdmin && courseChosen) ...[
+          const SizedBox(height: 12),
+          _openSectionsPanel(open),
+        ],
+        const SizedBox(height: 24),
+
+        // Classes and teachers
+        if (!isAdmin) ...[
+          _sectionTitle('Classes and teachers', 'Set by your administrator.'),
+          _readOnlyField('Section', _rows.map(_className).join(' + ')),
+          const SizedBox(height: 12),
+          _readOnlyField(
+              'Teacher',
+              [_existing?['professor_name'], _existing?['co_teacher_name']]
+                  .whereType<String>()
+                  .join(' and ')),
+        ] else ...[
+          _sectionTitle('How is it taught?'),
+          LayoutBuilder(builder: (context, box) {
+            final modes = [
+              for (final m in _TeachingMode.values)
+                if (!isEdit || m != _TeachingMode.separate) m,
+            ];
+            if (box.maxWidth < 680) {
+              return Column(children: [
+                for (final m in modes)
+                  Padding(padding: const EdgeInsets.only(bottom: 8), child: _modeCard(m)),
+              ]);
+            }
+            return IntrinsicHeight(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  codeField,
-                  const SizedBox(height: 12),
-                  sectionField,
-                  const SizedBox(height: 12),
-                  semField,
+                  for (final m in modes) ...[
+                    if (m != modes.first) const SizedBox(width: 10),
+                    Expanded(child: _modeCard(m)),
+                  ],
                 ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: codeField),
-                const SizedBox(width: 12),
-                Expanded(flex: 3, child: sectionField),
-                const SizedBox(width: 12),
-                Expanded(flex: 3, child: semField),
-              ],
+              ),
             );
-          },
-        ),
-        const SizedBox(height: 18),
+          }),
+          const SizedBox(height: 20),
+          _sectionTitle(
+            switch (_mode) {
+              _TeachingMode.single => 'Class and teacher',
+              _TeachingMode.separate => 'Sections and their teachers',
+              _TeachingMode.combined => 'Classes sitting together',
+            },
+            _mode == _TeachingMode.combined
+                ? 'Each student is tagged with their own class, so results can be separated by department.'
+                : null,
+          ),
+          for (var i = 0; i < _activeRows.length; i++) _classRow(i, open, semesterCourses),
+          if (_mode != _TeachingMode.single && _rows.length < 10)
+            TextButton.icon(
+              onPressed: () => setState(() => _rows.add(_ClassRow())),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(_mode == _TeachingMode.separate ? 'Add another section' : 'Add another class'),
+            ),
+          if (_mode != _TeachingMode.separate) ...[
+            const SizedBox(height: 8),
+            _teacherField(
+              label: 'Teacher *',
+              value: _rows.first.professorId,
+              semesterCourses: semesterCourses,
+              onChanged: (v) => setState(() {
+                _rows.first.professorId = v;
+                if (_coTeacherId == v) _coTeacherId = null;
+              }),
+            ),
+            const SizedBox(height: 12),
+            _teacherField(
+              label: 'Second teacher (optional)',
+              value: _coTeacherId,
+              exclude: _rows.first.professorId,
+              optional: true,
+              semesterCourses: semesterCourses,
+              onChanged: (v) => setState(() => _coTeacherId = v),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'A second teacher shares the same students: they can create assessments, grade and manage the roster. '
+              'Course settings stay with the main teacher.',
+              style: GoogleFonts.ibmPlexSans(fontSize: 12.5, height: 1.4, color: inkSecondary),
+            ),
+          ],
+        ],
+        const SizedBox(height: 24),
 
         // Description
         Text(
@@ -1215,21 +1302,7 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
           controller: _descCtrl,
           maxLines: 3,
           style: GoogleFonts.ibmPlexSans(fontSize: 14, color: inkPrimary),
-          decoration: InputDecoration(
-            hintText: 'Summary of course learning outcomes, syllabus objectives, and cohort scope…',
-            hintStyle: GoogleFonts.ibmPlexSans(fontSize: 13, color: inkSecondary.withOpacity(0.5)),
-            contentPadding: const EdgeInsets.all(14),
-            filled: true,
-            fillColor: isDark ? const Color(0xFF0B0E14) : const Color(0xFFF7F8FB),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: ruleColor),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(0xFF2648C8), width: 1.5),
-            ),
-          ),
+          decoration: _fieldDecoration(hint: 'What the course covers and what students will learn'),
         ),
         const SizedBox(height: 24),
 

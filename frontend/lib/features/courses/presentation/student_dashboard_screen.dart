@@ -12,11 +12,11 @@ import '../../../shared/widgets/prof_breadcrumbs.dart';
 import '../../../shared/widgets/prof_empty_state.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/course_providers.dart';
-import '../data/course_repository.dart';
 import '../../../core/utils/error_parser.dart';
 import 'widgets/upcoming_deadlines_widget.dart';
 import 'widgets/recent_feedback_widget.dart';
 import 'course_detail_screen.dart';
+import 'widgets/class_picker.dart';
 
 final studentActionFilterProvider = StateProvider<String>((ref) => 'all');
 
@@ -528,7 +528,12 @@ class StudentDashboardScreen extends ConsumerWidget {
                       if (code.isEmpty) return;
                       setDlgState(() => loading = true);
                       try {
-                        await CourseRepository().joinCourse(code);
+                        if (!await joinCourseAskingClass(dlgCtx, code)) {
+                          if (dlgCtx.mounted) {
+                            setDlgState(() => loading = false);
+                          }
+                          return;
+                        }
                         if (dialogCtx.mounted) {
                           Navigator.pop(dialogCtx);
                           ref.invalidate(courseListProvider);

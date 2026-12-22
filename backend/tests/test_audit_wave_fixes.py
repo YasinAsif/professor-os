@@ -373,7 +373,7 @@ async def test_multi_section_uniqueness_cross_semester_and_student_duplicate_blo
         professor_id=env["prof1"].id,
     )
     # Different professor on exact same section + semester -> blocked
-    with pytest.raises(ValueError, match="another professor"):
+    with pytest.raises(ValueError, match="already assigned to Prof One"):
         await svc.create_course(
             CourseCreate(
                 title="Intro Computing", code="CS101", semester="Fall 2026",

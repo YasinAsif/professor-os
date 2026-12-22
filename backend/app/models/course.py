@@ -15,6 +15,10 @@ import secrets
 # Single source for the at-risk cut-off (course average %, below = at risk).
 DEFAULT_AT_RISK_THRESHOLD = 40.0
 
+# Enrollment role of a second professor who teaches the same class: full teaching rights
+# (assessments, grading, roster), while settings, archive and delete stay with Course.professor.
+CO_TEACHER = "co_teacher"
+
 
 def generate_join_code() -> str:
     return secrets.token_hex(3).upper()
@@ -23,6 +27,14 @@ def generate_join_code() -> str:
 def normalize_semester(value: str) -> str:
     """Canonical semester text: "Fall-2026" becomes "Fall 2026", "Semester 4.0" becomes "Semester 4"."""
     return " ".join(value.replace("-", " ").split()).removesuffix(".0")
+
+
+def section_parts(value: Optional[str]) -> List[str]:
+    """Classes taught together in one offering: "Section BSCS-6A + BSSE-6A" -> ["BSCS-6A", "BSSE-6A"]."""
+    text = " ".join((value or "").split())
+    if text.lower().startswith("section "):
+        text = text[len("section "):]
+    return [part.strip() for part in text.split("+") if part.strip()]
 
 
 def semester_key(column):
@@ -102,6 +114,22 @@ class Course(Base):
         "Assignment", back_populates="course", lazy="selectin", cascade="all, delete-orphan"
     )
 
+    @property
+    def sections(self) -> List[str]:
+        return section_parts(self.section)
+
+    @property
+    def co_teacher(self) -> Optional["Enrollment"]:
+        return next((e for e in self.enrollments if e.role == CO_TEACHER), None)
+
+    @property
+    def co_teacher_id(self) -> Optional[int]:
+        return self.co_teacher.user_id if self.co_teacher else None
+
+    @property
+    def co_teacher_name(self) -> Optional[str]:
+        return self.co_teacher.user.full_name if self.co_teacher and self.co_teacher.user else None
+
     def __repr__(self) -> str:
         return f"<Course {self.id}: {self.code} – {self.title} ({self.section})>"
 
@@ -148,7 +176,9 @@ class Enrollment(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    role: Mapped[str] = mapped_column(String(20), nullable=False, default="student")  # "student" or "ta"
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="student")  # "student", "ta" or CO_TEACHER
+    # Which class a student belongs to when the offering combines several (see section_parts).
+    section: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     enrolled_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

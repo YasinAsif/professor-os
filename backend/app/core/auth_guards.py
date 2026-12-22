@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.course import Course, Enrollment
+from app.models.course import CO_TEACHER, Course, Enrollment
 from app.models.assignment import Assignment, assignment_ta_table
 from app.models.user import User
 
@@ -26,7 +26,10 @@ async def course_role(db: AsyncSession, course_id: int, user: User) -> Optional[
             Enrollment.course_id == course_id, Enrollment.user_id == user.id
         )
     )
-    return enrollment.scalar_one_or_none()
+    role = enrollment.scalar_one_or_none()
+    if role == CO_TEACHER:
+        return "professor" if account_role == "professor" else None
+    return role
 
 
 async def verify_course_staff_access(
@@ -52,7 +55,9 @@ async def verify_course_staff_access(
     if not course:
         raise HTTPException(status_code=404, detail="Course not found.")
 
-    if user_role == "professor" and course.professor_id == user.id:
+    if user_role == "professor" and (
+        course.professor_id == user.id or await course_role(db, course_id, user) == "professor"
+    ):
         return True
 
     if allow_ta:

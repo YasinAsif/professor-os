@@ -198,7 +198,11 @@ async def get_professor_dashboard(
     role = getattr(user.role, "value", user.role)
     course_stmt = select(Course).where(Course.is_archived == False)
     if str(role).lower() == "professor":
-        course_stmt = course_stmt.where(Course.professor_id == user.id)
+        from app.models.course import CO_TEACHER
+        course_stmt = course_stmt.where(
+            (Course.professor_id == user.id)
+            | Course.enrollments.any((Enrollment.user_id == user.id) & (Enrollment.role == CO_TEACHER))
+        )
     courses_res = await db.execute(course_stmt.order_by(Course.created_at.desc()))
     courses = list(courses_res.scalars().unique().all())
     course_ids = [c.id for c in courses]

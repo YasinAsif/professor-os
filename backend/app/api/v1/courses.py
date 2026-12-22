@@ -17,9 +17,10 @@ from app.schemas.course import (
     CLOCreate, CLOResponse, CourseCreate, CourseListResponse, CourseResponse,
     MasterCourseResponse,
     CourseUpdate, EnrollRequest, EnrollmentResponse, CourseJoinRequest,
+    CourseBulkCreate, EnrollmentSectionUpdate,
     CourseChatRequest, CourseChatResponse, SourceReference,
 )
-from app.services.course_service import CourseService
+from app.services.course_service import ClassChoiceNeeded, CourseService
 from app.services.document_ingestion import DoclingPipeline
 from app.services.intent_router import LocalIntentRouter, get_intent_router
 
@@ -49,7 +50,7 @@ async def list_courses(
     svc = CourseService(db)
     courses, enr_counts, assign_counts = await svc.list_courses_with_counts(user)
     from sqlalchemy import select
-    from app.models.course import Enrollment
+    from app.models.course import CO_TEACHER, Enrollment
     account_role = getattr(user.role, "value", user.role)
     enrolled = await db.execute(
         select(Enrollment.course_id, Enrollment.role).where(Enrollment.user_id == user.id)
@@ -63,7 +64,8 @@ async def list_courses(
         elif c.professor_id == user.id:
             resp.my_role = "professor"
         else:
-            resp.my_role = enrolled_as.get(c.id)
+            role = enrolled_as.get(c.id)
+            resp.my_role = "professor" if role == CO_TEACHER else role
         resp.professor_name = c.professor.full_name if c.professor else None
         resp.enrollment_count = enr_counts.get(c.id, 0)
         resp.assignment_count = assign_counts.get(c.id, 0)
@@ -118,6 +120,17 @@ async def create_course(
         raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/bulk", response_model=CourseListResponse, status_code=201)
+async def create_courses_bulk(
+    body: CourseBulkCreate,
+    user: Annotated[User, Depends(require_roles("admin"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Admin only: open several sections at once, each with its own teacher. All or nothing."""
+    created = [await create_course(offering, user, db) for offering in body.offerings]
+    return CourseListResponse(courses=created, total=len(created))
 
 
 @router.get("/{course_id}/grades/me", response_model=StudentCourseGradeSummary)
@@ -324,7 +337,7 @@ async def enroll_user(
         if user_id is None:
             raise ValueError("Provide a user id or email.")
         account = await db.get(User, user_id)  # held so enrollment.user resolves without a lazy load
-        enrollment = await svc.enroll_user(course_id, user_id, body.role)
+        enrollment = await svc.enroll_user(course_id, user_id, body.role, body.section)
         resp = EnrollmentResponse.model_validate(enrollment)
         resp.user_name = enrollment.user.full_name if enrollment.user else None
         resp.user_email = enrollment.user.email if enrollment.user else None
@@ -344,11 +357,14 @@ async def join_course(
     check_join_rate_limit(user.id)
     svc = CourseService(db)
     try:
-        enrollment = await svc.join_course(user.id, body.join_code)
+        enrollment = await svc.join_course(user.id, body.join_code, body.section)
         resp = EnrollmentResponse.model_validate(enrollment)
         resp.user_name = user.full_name
         resp.user_email = user.email
         return resp
+    except ClassChoiceNeeded as e:
+        # The app asks the student for their class and sends the join again.
+        raise HTTPException(status_code=409, detail={"message": str(e), "sections": e.sections})
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else 400
         raise HTTPException(status_code=code, detail=str(e))
@@ -400,7 +416,9 @@ async def remove_enrollment(
 
     try:
         # Verify access - only course professor or admin can remove enrollments
-        await svc.verify_course_management_access(course_id, user)
+        course = await svc.verify_course_management_access(course_id, user)
+        if uid == course.co_teacher_id and role != "admin":
+            raise PermissionError("Only administrators can change a course's second teacher.")
         from app.models.assignment import Assignment
         from app.models.submission import Submission, SubmissionStatus
         graded_res = await db.execute(
@@ -434,6 +452,26 @@ async def remove_enrollment(
         return {"message": "Enrollment removed."}
     except (ValueError, PermissionError) as e:
         code = 403 if isinstance(e, PermissionError) else 404
+        raise HTTPException(status_code=code, detail=str(e))
+
+
+@router.put("/{course_id}/enroll/{uid}", response_model=EnrollmentResponse)
+async def set_enrollment_section(
+    course_id: int, uid: int, body: EnrollmentSectionUpdate,
+    user: Annotated[User, Depends(require_roles("professor", "admin"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Move a student to another class of a combined offering."""
+    svc = CourseService(db)
+    try:
+        await svc.verify_course_management_access(course_id, user, active_only=True)
+        enrollment = await svc.set_enrollment_section(course_id, uid, body.section)
+        resp = EnrollmentResponse.model_validate(enrollment)
+        resp.user_name = enrollment.user.full_name if enrollment.user else None
+        resp.user_email = enrollment.user.email if enrollment.user else None
+        return resp
+    except (ValueError, PermissionError) as e:
+        code = 403 if isinstance(e, PermissionError) else 400
         raise HTTPException(status_code=code, detail=str(e))
 
 
@@ -719,7 +757,10 @@ async def export_course_gradebook_csv(
 
     output = io.StringIO()
     writer = csv.writer(output)
-    header = ["Student ID", "Student Name", "Email"]
+    combined = len(course.sections) > 1
+    if combined:  # grouped by class so each department's result can be lifted out
+        students.sort(key=lambda e: ((e.section or "~").lower(), e.user.full_name if e.user else ""))
+    header = ["Student ID", "Student Name", "Email"] + (["Class"] if combined else [])
     for a in assignments:
         header.append(escape_csv_cell(f"{a.title} (Max {a.max_marks})"))
     header.extend(["Total Earned", "Total Possible", "Overall Percentage", "Grade So Far (%)", "Letter Grade", "Grade Point"])
@@ -730,6 +771,8 @@ async def export_course_gradebook_csv(
         s_name = s_user.full_name if s_user else f"Student #{e.user_id}"
         s_email = s_user.email if s_user else ""
         row = [e.user_id, escape_csv_cell(s_name), escape_csv_cell(s_email)]
+        if combined:
+            row.append(escape_csv_cell(e.section or "Not set"))
         total_earned = 0.0
         total_possible = 0.0
         for a in assignments:
