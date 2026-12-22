@@ -9,7 +9,8 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assignment import Assignment, AssignmentStatus, assignment_clo_table, assignment_ta_table
-from app.models.course import CLO, Enrollment
+from app.db.base import lock_row
+from app.models.course import CLO, Course, Enrollment
 from app.models.user import User
 from app.services.assignment_access import can_access_assignment
 from app.models.rubric import Rubric, RubricCriterion, RubricLevel, LevelName
@@ -221,6 +222,8 @@ class AssignmentService:
         return list(result.scalars().all())
 
     async def create_assignment(self, course_id: int, data: AssignmentCreate) -> Assignment:
+        if (data.category or "").lower() in ("midterm", "final"):
+            await lock_row(self.db, Course, course_id)
         existing = await self.list_assignments(course_id)
         validate_assessment_rules(
             category=data.category,
@@ -429,6 +432,8 @@ class AssignmentService:
                         detail="Cannot modify maximum attempts: exam attempts have already commenced for this assignment.",
                     )
 
+        if (update_data.get("category", assignment.category) or "").lower() in ("midterm", "final"):
+            await lock_row(self.db, Course, assignment.course_id)
         existing = await self.list_assignments(assignment.course_id)
         validate_assessment_rules(
             category=update_data.get("category", assignment.category),

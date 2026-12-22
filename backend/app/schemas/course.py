@@ -3,9 +3,9 @@
 from datetime import datetime
 from typing import Optional, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from app.models.course import DEFAULT_AT_RISK_THRESHOLD
+from app.models.course import DEFAULT_AT_RISK_THRESHOLD, normalize_semester
 
 
 # ── Master Course ─────────────────────────────────────
@@ -78,6 +78,11 @@ class CourseCreate(BaseModel):
     midterm_weight: int = Field(default=20, ge=0, le=100)
     final_weight: int = Field(default=50, ge=0, le=100)
 
+    @field_validator("semester")
+    @classmethod
+    def _canonical_semester(cls, value):
+        return normalize_semester(value) if value else value
+
 
 class CourseUpdate(BaseModel):
     title: Optional[str] = Field(None, min_length=1, max_length=255)
@@ -91,6 +96,11 @@ class CourseUpdate(BaseModel):
     assignment_weight: Optional[int] = Field(None, ge=0, le=100)
     midterm_weight: Optional[int] = Field(None, ge=0, le=100)
     final_weight: Optional[int] = Field(None, ge=0, le=100)
+
+    @field_validator("semester")
+    @classmethod
+    def _canonical_semester(cls, value):
+        return normalize_semester(value) if value else value
 
 
 class CourseResponse(BaseModel):

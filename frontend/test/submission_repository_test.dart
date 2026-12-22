@@ -53,4 +53,24 @@ void main() {
 
     expect(result['id'], 1);
   });
+
+  test('removeEnrollment sends force only for an admin override', () async {
+    final sent = <Map<String, dynamic>>[];
+    final dio = Dio()
+      ..httpClientAdapter = _MockHttpClientAdapter((options) {
+        expect(options.method, 'DELETE');
+        expect(options.path, '/courses/7/enroll/42');
+        sent.add(options.queryParameters);
+        return {'data': {'message': 'Enrollment removed.'}};
+      });
+    final repo = CourseRepository(dio: dio);
+
+    await repo.removeEnrollment(7, 42);
+    await repo.removeEnrollment(7, 42, force: true);
+
+    expect(sent, [
+      <String, dynamic>{},
+      {'force': true},
+    ]);
+  });
 }

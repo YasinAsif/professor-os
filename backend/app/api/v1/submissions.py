@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.dependencies import get_current_user, require_roles
 from app.core.config import get_settings
-from app.db.base import get_db
+from app.db.base import get_db, lock_row
 from app.models.user import User
 from app.models.assignment import Assignment
 from app.models.exam_attempt import ExamAttempt
@@ -1129,6 +1129,8 @@ async def submit_grade_appeal(
             detail="Grades have not been released yet and cannot be appealed.",
         )
 
+    # A double-tap must not file two pending appeals.
+    await lock_row(db, Submission, sid)
     existing_res = await db.execute(
         select(GradeAppeal).where(GradeAppeal.submission_id == sid)
     )

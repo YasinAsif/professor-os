@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -911,6 +912,31 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
 
+  /// Removes a roster entry. The server refuses (409) when the student has
+  /// graded work; an admin may then confirm an audited override.
+  /// Returns false if the admin backed out of the override.
+  Future<bool> _removeWithAdminOverride(int userId, String name) async {
+    final repo = CourseRepository();
+    try {
+      await repo.removeEnrollment(widget.courseId, userId);
+      return true;
+    } on DioException catch (e) {
+      final isAdmin = ref.read(authProvider).valueOrNull?['role'] == 'admin';
+      if (e.response?.statusCode != 409 || !isAdmin || !mounted) rethrow;
+      final override = await ProfConfirmSheet.show(
+        context,
+        title: 'Student Has Graded Work',
+        body: '"$name" already has graded work in this course. Removing them '
+            'hides those grades from the student. This is recorded in the audit log.',
+        confirmLabel: 'Remove Anyway',
+        isDangerous: true,
+      );
+      if (override != true) return false;
+      await repo.removeEnrollment(widget.courseId, userId, force: true);
+      return true;
+    }
+  }
+
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -1250,9 +1276,10 @@ class _StudentsTabState extends ConsumerState<_StudentsTab>
                                       body:
                                           'Are you sure you want to remove "$name" from this course?',
                                     );
-                                    if (confirm == true) {
-                                      await CourseRepository().removeEnrollment(
-                                          widget.courseId, item['user_id']);
+                                    if (confirm == true &&
+                                        await _removeWithAdminOverride(
+                                            (item['user_id'] as num).toInt(),
+                                            name)) {
                                       ref.invalidate(courseEnrollmentsProvider(
                                           widget.courseId));
                                     }

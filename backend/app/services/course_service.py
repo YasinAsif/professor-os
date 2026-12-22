@@ -5,18 +5,109 @@ import io
 from typing import List, Optional
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.course import CLO, Course, Enrollment, MasterCourse
+from app.models.course import (
+    CLO, Course, Enrollment, MasterCourse, generate_join_code, normalize_semester, semester_key,
+)
+from app.db.base import lock_row
 from app.models.user import User
 from app.schemas.course import CourseCreate, CourseUpdate
 from app.services.student_access import can_student_join_course
 
 
+def _validate_weights(quiz_w: int, assign_w: int) -> None:
+    """HEC weightage: Midterm 20 and Final 50 are fixed, so quizzes + assignments must be exactly 30."""
+    internal_sum = quiz_w + assign_w
+    if internal_sum > 30:
+        raise ValueError("Internal assessment weightage cannot exceed 30 marks.")
+    total = internal_sum + 20 + 50
+    if total != 100:
+        raise ValueError(f"Total weightage must equal 100 marks (currently {total}).")
+
+
+_ENROLLMENT_UNIQUE = {
+    "uq_enrollments_course_user": "User already enrolled.",
+    "enrollments.course_id": "User already enrolled.",
+}
+_OFFERING_UNIQUE = {
+    "uq_courses_active_offering": "This course section is already assigned for this semester.",
+}
+_CLO_UNIQUE = {"uq_clos_course_code": "This CLO code already exists in this course."}
+
+
+def _validate_enrollee(user: User, role: str) -> Optional[str]:
+    """Return why this account cannot take this course role, or None if it can."""
+    if role not in ("student", "ta"):
+        return f"Invalid enrollment role: {role}. Must be 'student' or 'ta'."
+    if not user.is_active or not user.is_approved:
+        return "User is inactive or not approved."
+    platform_role = getattr(user.role, "value", user.role)
+    if role == "student" and platform_role != "student":
+        return f"Cannot enroll user with platform role '{platform_role}' as student."
+    if role == "ta" and platform_role not in ("student", "ta", "professor"):
+        return "Invalid user role for TA delegation."
+    return None
+
+
 class CourseService:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def _ensure_no_duplicate_offering(
+        self,
+        master_course_id: Optional[int],
+        code: str,
+        section: str,
+        semester: str,
+        professor_id: int,
+        exclude_course_id: Optional[int] = None,
+    ) -> None:
+        """One active offering per course + section + semester (any professor).
+
+        Gives the friendly message; the uq_courses_active_offering index is the guarantee.
+        """
+        stmt = select(Course).where(
+            func.lower(Course.section) == section.lower(),
+            semester_key(Course.semester) == normalize_semester(semester).lower(),
+            Course.is_archived.isnot(True),
+        )
+        if master_course_id:
+            stmt = stmt.where(Course.master_course_id == master_course_id)
+        else:
+            stmt = stmt.where(func.lower(Course.code) == code.lower())
+        if exclude_course_id is not None:
+            stmt = stmt.where(Course.id != exclude_course_id)
+        existing = (await self.db.execute(stmt)).scalars().first()
+        if existing:
+            if existing.professor_id == professor_id:
+                raise ValueError("This course section is already assigned to this professor.")
+            raise ValueError("This course section is already assigned to another professor for this semester.")
+
+    async def _flush_unique(self, messages: dict[str, str]) -> None:
+        """Flush, turning a unique-index violation into a clean error.
+
+        The pre-checks give friendly messages for ordinary mistakes; this catches the
+        request that raced past them. `messages` maps text found in the database error
+        (index name, or SQLite's "table.column") to the message to show.
+        """
+        try:
+            await self.db.flush()
+        except IntegrityError as exc:
+            await self.db.rollback()
+            detail = str(exc.orig)
+            for marker, message in messages.items():
+                if marker in detail:
+                    raise ValueError(message) from exc
+            raise
+
+    async def _flush_enrollment(self) -> None:
+        await self._flush_unique(_ENROLLMENT_UNIQUE)
+
+    async def _flush_offering(self) -> None:
+        await self._flush_unique(_OFFERING_UNIQUE)
 
     async def list_master_courses(self) -> List[MasterCourse]:
         result = await self.db.execute(
@@ -143,44 +234,17 @@ class CourseService:
         section = " ".join((data.section or "Section A").strip().split())
         semester = " ".join(data.semester.strip().split())
 
-        # Prevent duplicate section offering in the same semester (regardless of professor),
-        # while allowing the same course+section across different semesters.
-        if master_course_id:
-            dup_stmt = select(Course).where(
-                Course.master_course_id == master_course_id,
-                func.lower(Course.section) == section.lower(),
-                func.lower(Course.semester) == semester.lower(),
-                Course.is_archived.isnot(True),
-            )
-        else:
-            dup_stmt = select(Course).where(
-                func.lower(Course.code) == code.lower(),
-                func.lower(Course.section) == section.lower(),
-                func.lower(Course.semester) == semester.lower(),
-                Course.is_archived.isnot(True),
-            )
-        dup_res = await self.db.execute(dup_stmt)
-        existing_offering = dup_res.scalars().first()
-        if existing_offering:
-            if existing_offering.professor_id == professor_id:
-                raise ValueError("This course section is already assigned to this professor.")
-            raise ValueError("This course section is already assigned to another professor for this semester.")
+        await self._ensure_no_duplicate_offering(master_course_id, code, section, semester, professor_id)
 
-        # Requirement D & Weightage validation
-        # Midterm = 20, Final = 50 fixed.
-        # Internal assessment (quiz + assignment) capped at 30 marks.
         midterm_w = 20
         final_w = 50
         quiz_w = data.quiz_weight
         assign_w = data.assignment_weight
-        internal_sum = quiz_w + assign_w
-        if internal_sum > 30.01:
-            raise ValueError("Internal assessment weightage cannot exceed 30 marks.")
-        total = internal_sum + midterm_w + final_w
-        if total > 100:
-            raise ValueError(f"Total weightage cannot exceed 100 marks (currently {total}).")
+        _validate_weights(quiz_w, assign_w)
 
+        join_code = await self._unused_join_code()
         course = Course(
+            join_code=join_code,
             master_course_id=master_course_id,
             section=section,
             title=title,
@@ -198,8 +262,17 @@ class CourseService:
         if master_course:
             course.master_course = master_course
         self.db.add(course)
-        await self.db.flush()
+        await self._flush_offering()
         return course
+
+    async def _unused_join_code(self) -> str:
+        """A join code no other course uses (6 hex chars, so clashes are rare but possible)."""
+        for _ in range(10):
+            code = generate_join_code()
+            taken = await self.db.execute(select(Course.id).where(Course.join_code == code))
+            if taken.scalar_one_or_none() is None:
+                return code
+        raise ValueError("Could not generate a unique join code. Please try again.")
 
     async def get_course(self, course_id: int) -> Course:
         result = await self.db.execute(
@@ -270,25 +343,55 @@ class CourseService:
                 if not new_prof.is_active or not new_prof.is_approved:
                     raise ValueError("The selected professor account is inactive or not approved.")
                 course.professor = new_prof
+        for key in ("code", "section", "semester"):
+            value = update_data.get(key)
+            if isinstance(value, str):
+                value = " ".join(value.strip().split())
+                update_data[key] = value.upper() if key == "code" else value
+        # Code, title, section and semester define the offering; only admins restructure it.
+        def _changed(key: str) -> bool:
+            new, old = update_data.get(key), getattr(course, key) or ""
+            if new is None:
+                return False
+            if key == "semester":
+                return normalize_semester(new).lower() != normalize_semester(old).lower()
+            return str(new).lower() != str(old).lower()
+
+        structural = {key for key in ("code", "title", "section", "semester") if _changed(key)}
+        for key in ("code", "title", "section", "semester"):
+            if key in update_data and key not in structural:
+                update_data.pop(key)  # unchanged; keep the stored value as is
+        if structural:
+            if getattr(user.role, "value", user.role) != "admin":
+                raise PermissionError(
+                    "Only administrators can change a course's code, title, section or semester."
+                )
+            master = course.master_course
+            if master and (
+                update_data.get("code", master.code).upper() != master.code.upper()
+                or update_data.get("title", master.title) != master.title
+            ):
+                raise ValueError(
+                    "This offering is linked to a master course; its code and title come from the catalog."
+                )
+            await self._ensure_no_duplicate_offering(
+                course.master_course_id,
+                update_data.get("code", course.code),
+                update_data.get("section", course.section),
+                update_data.get("semester", course.semester),
+                update_data.get("professor_id") or course.professor_id,
+                exclude_course_id=course.id,
+            )
         weight_keys = {"quiz_weight", "assignment_weight", "midterm_weight", "final_weight"}
         if weight_keys & set(update_data.keys()):
             q = update_data.get("quiz_weight", course.quiz_weight)
             a = update_data.get("assignment_weight", course.assignment_weight)
-            m = 20
-            f = 50
-            if q + a > 30.01:
-                raise ValueError("Internal assessment weightage cannot exceed 30 marks.")
-            if q + a + m + f > 100:
-                raise ValueError(f"Total weightage cannot exceed 100 marks (currently {q+a+m+f}).")
-            update_data["midterm_weight"] = m
-            update_data["final_weight"] = f
+            _validate_weights(q, a)
+            update_data["midterm_weight"] = 20
+            update_data["final_weight"] = 50
         for key, value in update_data.items():
-            if key == "code" and value:
-                value = value.upper()
-            elif key in ("section", "semester") and isinstance(value, str):
-                value = " ".join(value.strip().split())
             setattr(course, key, value)
-        await self.db.flush()
+        await self._flush_offering()
         return course
 
     async def archive_course(self, course_id: int, user: User) -> Course:
@@ -303,8 +406,14 @@ class CourseService:
         course = await self.get_course(course_id)
         if course.professor_id != user.id and getattr(user.role, "value", user.role) != "admin":
             raise PermissionError("No permission to unarchive this course.")
+        if course.is_archived:
+            # Another active offering may have taken this section while it was archived.
+            await self._ensure_no_duplicate_offering(
+                course.master_course_id, course.code, course.section, course.semester,
+                course.professor_id, exclude_course_id=course.id,
+            )
         course.is_archived = False
-        await self.db.flush()
+        await self._flush_offering()
         return course
 
     async def delete_course(self, course_id: int, user: User) -> None:
@@ -316,14 +425,22 @@ class CourseService:
         if course.professor_id != user.id and user.role != "admin":
             raise PermissionError("No permission to delete this course.")
 
-        # Check if course has any assignments with exam attempts
+        from app.models.submission import Submission
+
+        # Deleting cascades to submissions and grades, so refuse once any student work exists.
         att_res = await self.db.execute(
             select(ExamAttempt.id)
             .join(Assignment, Assignment.id == ExamAttempt.assignment_id)
             .where(Assignment.course_id == course_id)
             .limit(1)
         )
-        if att_res.first():
+        sub_res = await self.db.execute(
+            select(Submission.id)
+            .join(Assignment, Assignment.id == Submission.assignment_id)
+            .where(Assignment.course_id == course_id)
+            .limit(1)
+        )
+        if att_res.first() or sub_res.first():
             raise HTTPException(
                 status_code=409,
                 detail="Cannot permanently delete course with existing student exam attempts or academic submissions. Archive the course instead.",
@@ -353,7 +470,7 @@ class CourseService:
                 Enrollment.role == "student",
                 Course.id != course.id,
                 Course.is_archived.isnot(True),
-                func.lower(Course.semester) == (course.semester or "").strip().lower(),
+                semester_key(Course.semester) == normalize_semester(course.semester or "").lower(),
             )
         )
         if course.master_course_id is not None:
@@ -366,17 +483,12 @@ class CourseService:
             raise ValueError("Student is already enrolled in another section of this course for this semester.")
 
     async def enroll_user(self, course_id: int, user_id: int, role: str = "student") -> Enrollment:
-        if role not in ("student", "ta"):
-            raise ValueError(f"Invalid enrollment role: {role}. Must be 'student' or 'ta'.")
         user = await self.db.get(User, user_id)
         if not user:
             raise ValueError("User not found.")
-        if not user.is_active or not user.is_approved:
-            raise ValueError("User is inactive or not approved.")
-        if role == "student" and user.role != "student":
-            raise ValueError(f"Cannot enroll user with platform role '{user.role}' as student.")
-        if role == "ta" and user.role not in ("student", "ta", "professor"):
-            raise ValueError("Invalid user role for TA delegation.")
+        reason = _validate_enrollee(user, role)
+        if reason:
+            raise ValueError(reason)
         result = await self.db.execute(
             select(Enrollment).where(Enrollment.course_id == course_id, Enrollment.user_id == user_id)
         )
@@ -386,10 +498,11 @@ class CourseService:
             course = await self.db.get(Course, course_id)
             if not course:
                 raise ValueError("Course not found.")
+            await lock_row(self.db, User, user_id)
             await self._ensure_no_other_section_enrollment(course, user_id)
         enrollment = Enrollment(course_id=course_id, user_id=user_id, role=role)
         self.db.add(enrollment)
-        await self.db.flush()
+        await self._flush_enrollment()
         return enrollment
 
     async def remove_enrollment(self, course_id: int, user_id: int) -> None:
@@ -445,17 +558,16 @@ class CourseService:
             if not user:
                 errors.append({"row": row_num, "email": email, "reason": "User not found."})
                 continue
-            if not user.is_active or not user.is_approved:
-                errors.append({"row": row_num, "email": email, "reason": "User is inactive or not approved."})
-                continue
-            if role == "student" and user.role != "student":
-                errors.append({"row": row_num, "email": email, "reason": f"Cannot enroll user with platform role '{user.role}' as student."})
+            reason = _validate_enrollee(user, role)
+            if reason:
+                errors.append({"row": row_num, "email": email, "reason": reason})
                 continue
             if user.id in seen_ids:
                 errors.append({"row": row_num, "email": email, "reason": "Already enrolled."})
                 continue
             if role == "student" and course is not None:
                 try:
+                    await lock_row(self.db, User, user.id)
                     await self._ensure_no_other_section_enrollment(course, user.id)
                 except ValueError as sec_err:
                     errors.append({"row": row_num, "email": email, "reason": str(sec_err)})
@@ -463,7 +575,7 @@ class CourseService:
             self.db.add(Enrollment(course_id=course_id, user_id=user.id, role=role))
             seen_ids.add(user.id)
             created += 1
-        await self.db.flush()
+        await self._flush_enrollment()
         await self.db.commit()
         return {"created": created, "errors": errors}
 
@@ -480,9 +592,15 @@ class CourseService:
         return list(result.scalars().all())
 
     async def create_clo(self, course_id: int, code: str, description: str) -> CLO:
+        code = code.strip()
+        taken = await self.db.execute(
+            select(CLO.id).where(CLO.course_id == course_id, func.lower(CLO.code) == code.lower())
+        )
+        if taken.scalar_one_or_none() is not None:
+            raise ValueError(_CLO_UNIQUE["uq_clos_course_code"])
         clo = CLO(course_id=course_id, code=code, description=description)
         self.db.add(clo)
-        await self.db.flush()
+        await self._flush_unique(_CLO_UNIQUE)
         return clo
 
     async def delete_clo(self, course_id: int, clo_id: int) -> None:
@@ -513,9 +631,11 @@ class CourseService:
         if enroll_res.scalar_one_or_none():
             raise ValueError("You are already enrolled in this course.")
 
+        # Joining Section A and Section B at the same moment must not both succeed.
+        await lock_row(self.db, User, user_id)
         await self._ensure_no_other_section_enrollment(course, user_id)
 
         enrollment = Enrollment(course_id=course.id, user_id=user_id, role="student")
         self.db.add(enrollment)
-        await self.db.flush()
+        await self._flush_enrollment()
         return enrollment

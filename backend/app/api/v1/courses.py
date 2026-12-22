@@ -4,7 +4,7 @@ from app.schemas.analytics import StudentCourseGradeSummary
 import asyncio
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -338,6 +338,7 @@ async def remove_enrollment(
     course_id: int, uid: int,
     user: Annotated[User, Depends(require_roles("professor", "admin", "student"))],
     db: Annotated[AsyncSession, Depends(get_db)],
+    force: bool = Query(False, description="Admin only: remove a student who has graded work."),
 ):
     svc = CourseService(db)
     role = getattr(user.role, "value", user.role)
@@ -372,6 +373,35 @@ async def remove_enrollment(
     try:
         # Verify access - only course professor or admin can remove enrollments
         await svc.verify_course_management_access(course_id, user)
+        from app.models.assignment import Assignment
+        from app.models.submission import Submission, SubmissionStatus
+        graded_res = await db.execute(
+            select(Submission.id)
+            .join(Assignment, Assignment.id == Submission.assignment_id)
+            .where(
+                Assignment.course_id == course_id,
+                Submission.student_id == uid,
+                Submission.status == SubmissionStatus.GRADED.value,
+            )
+            .limit(1)
+        )
+        if graded_res.scalar_one_or_none() is not None:
+            # The student would lose access to recorded grades; only an admin may
+            # override, explicitly and on the audit trail.
+            if role != "admin" or not force:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This student has graded work in this course. Ask an administrator to remove them.",
+                )
+            from app.models.user import UserAuditLog
+            target = await db.get(User, uid)
+            db.add(UserAuditLog(
+                admin_id=user.id,
+                user_id=uid,
+                action=f"course_{course_id}_unenroll_with_grades",
+                role=getattr(target.role, "value", target.role) if target else "student",
+                email=target.email if target else "",
+            ))
         await svc.remove_enrollment(course_id, uid)
         return {"message": "Enrollment removed."}
     except (ValueError, PermissionError) as e:

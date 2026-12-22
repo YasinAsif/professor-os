@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth_guards import verify_course_staff_access
 from app.core.dependencies import get_current_user, require_roles
 from app.db.base import get_db
-from app.models.course import DEFAULT_AT_RISK_THRESHOLD
+from app.models.course import DEFAULT_AT_RISK_THRESHOLD, normalize_semester, semester_key
 from app.models.user import User
 from app.schemas.analytics import (
     AnalyticsDashboardResponse, AtRiskStudentResponse,
@@ -529,7 +529,7 @@ async def get_master_course_parity(
         .order_by(Course.semester.desc(), Course.section.asc())
     )
     if semester and semester.strip():
-        stmt = stmt.where(func.lower(Course.semester) == semester.strip().lower())
+        stmt = stmt.where(semester_key(Course.semester) == normalize_semester(semester).lower())
 
     sec_res = await db.execute(stmt)
     offerings = list(sec_res.scalars().unique().all())

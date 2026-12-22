@@ -11,7 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.base import lock_row
 from app.models.submission import Submission, SubmissionStatus
+from app.models.user import User
 from app.models.assignment import Assignment
 from app.schemas.submission import SubmissionCreate, SubmissionGrade
 from app.config.settings import get_settings
@@ -73,7 +75,9 @@ class SubmissionService:
             if now > dl and not assignment.allow_late and not auto_submitted:
                 raise ValueError("The submission deadline has passed and late submissions are not allowed.")
 
-        # Check if already submitted (update instead of create)
+        # Check if already submitted (update instead of create). The lock makes a
+        # double-tap wait, then find the first row instead of inserting a second.
+        await lock_row(self.db, User, student_id)
         existing = await self._get_submission(assignment_id, student_id)
         if existing:
             if existing.status == SubmissionStatus.GRADED.value:
@@ -128,6 +132,7 @@ class SubmissionService:
                 raise ValueError("The submission deadline has passed and late submissions are not allowed.")
 
         # Check graded lock BEFORE writing anything to disk
+        await lock_row(self.db, User, student_id)
         existing = await self._get_submission(assignment_id, student_id)
         if existing and existing.status == SubmissionStatus.GRADED.value:
             raise ValueError("This assignment has already been evaluated and graded. Submissions can no longer be modified.")

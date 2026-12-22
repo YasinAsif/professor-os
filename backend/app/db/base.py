@@ -40,6 +40,18 @@ class Base(DeclarativeBase):
     pass
 
 
+async def lock_row(db: AsyncSession, model, row_id: int) -> None:
+    """Hold a row lock until this transaction ends (SELECT ... FOR UPDATE).
+
+    Use before a "check, then insert" rule that spans several rows, so two requests
+    for the same row run one after the other and the second re-checks after the first
+    committed (Postgres READ COMMITTED). SQLite skips FOR UPDATE; it serializes writes.
+    """
+    from sqlalchemy import select
+
+    await db.execute(select(model.id).where(model.id == row_id).with_for_update())
+
+
 async def get_db():
     """Yield an async database session per request."""
     async with async_session() as session:

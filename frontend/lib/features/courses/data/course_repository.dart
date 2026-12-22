@@ -54,8 +54,13 @@ class CourseRepository {
     });
   }
 
-  Future<void> removeEnrollment(int courseId, int userId) async {
-    await _dio.delete('${ApiConstants.courseEnroll(courseId)}/$userId');
+  /// [force] lets an admin remove a student who already has graded work (audited).
+  Future<void> removeEnrollment(int courseId, int userId,
+      {bool force = false}) async {
+    await _dio.delete(
+      '${ApiConstants.courseEnroll(courseId)}/$userId',
+      queryParameters: force ? {'force': true} : null,
+    );
   }
 
   Future<Map<String, dynamic>> importEnrollmentsCsv(

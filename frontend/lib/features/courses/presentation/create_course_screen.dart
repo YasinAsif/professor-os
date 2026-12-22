@@ -1033,15 +1033,20 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                               color: const Color(0xFF2648C8))),
                     ),
                   ],
-                  onChanged: (val) {
-                    if (val == '__custom__') {
-                      _promptCustomSection(context);
-                    } else if (val != null) {
-                      setState(() => _sectionCtrl.text = val);
-                    }
-                  },
+                  // Section and semester define the offering; only admins change them.
+                  onChanged: !isAdmin
+                      ? null
+                      : (val) {
+                          if (val == '__custom__') {
+                            _promptCustomSection(context);
+                          } else if (val != null) {
+                            setState(() => _sectionCtrl.text = val);
+                          }
+                        },
                   decoration: InputDecoration(
-                    helperText: 'Enables multi-teacher offerings',
+                    helperText: isAdmin
+                        ? 'Enables multi-teacher offerings'
+                        : 'Set by your administrator',
                     helperStyle: GoogleFonts.ibmPlexSans(
                         fontSize: 11, color: inkSecondary),
                     contentPadding: const EdgeInsets.symmetric(
@@ -1089,15 +1094,19 @@ class _CreateCourseScreenState extends ConsumerState<CreateCourseScreen> {
                               color: const Color(0xFF2648C8))),
                     ),
                   ],
-                  onChanged: (val) {
-                    if (val == '__custom_sem__') {
-                      _promptCustomSemester(context);
-                    } else if (val != null) {
-                      setState(() => _semCtrl.text = val);
-                    }
-                  },
+                  onChanged: !isAdmin
+                      ? null
+                      : (val) {
+                          if (val == '__custom_sem__') {
+                            _promptCustomSemester(context);
+                          } else if (val != null) {
+                            setState(() => _semCtrl.text = val);
+                          }
+                        },
                     decoration: InputDecoration(
-                      helperText: 'Active academic period',
+                      helperText: isAdmin
+                          ? 'Active academic period'
+                          : 'Set by your administrator',
                       helperStyle: GoogleFonts.ibmPlexSans(
                           fontSize: 11, color: inkSecondary),
                       contentPadding: const EdgeInsets.symmetric(

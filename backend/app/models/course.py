@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Optional, List
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
+    Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,6 +18,16 @@ DEFAULT_AT_RISK_THRESHOLD = 40.0
 
 def generate_join_code() -> str:
     return secrets.token_hex(3).upper()
+
+
+def normalize_semester(value: str) -> str:
+    """Canonical semester text: "Fall-2026" and "Fall  2026" both become "Fall 2026"."""
+    return " ".join(value.replace("-", " ").split())
+
+
+def semester_key(column):
+    """SQL expression matching normalize_semester().lower(), so legacy "Fall-2026" rows still compare equal."""
+    return func.replace(func.lower(column), "-", " ")
 
 
 class MasterCourse(Base):
@@ -91,6 +101,21 @@ class Course(Base):
         return f"<Course {self.id}: {self.code} – {self.title} ({self.section})>"
 
 
+# One active offering per course code + section + semester, enforced by the database so two
+# admins saving at the same moment cannot both succeed. The expressions match
+# CourseService._ensure_no_duplicate_offering (case-insensitive, "Fall-2026" == "Fall 2026").
+# Linked offerings always carry their master course's code, so code identifies the course.
+Index(
+    "uq_courses_active_offering",
+    func.lower(Course.code),
+    func.lower(Course.section),
+    semester_key(Course.semester),
+    unique=True,
+    postgresql_where=Course.is_archived.isnot(True),
+    sqlite_where=Course.is_archived.isnot(True),
+)
+
+
 class CLO(Base):
     """Course Learning Outcome – HEC requires assignments to link to at least one."""
     __tablename__ = "clos"
@@ -107,8 +132,13 @@ class CLO(Base):
         return f"<CLO {self.code}: {self.description[:40]}>"
 
 
+# "CLO-1" and "clo-1" are the same outcome within one course.
+Index("uq_clos_course_code", CLO.course_id, func.lower(CLO.code), unique=True)
+
+
 class Enrollment(Base):
     __tablename__ = "enrollments"
+    __table_args__ = (UniqueConstraint("course_id", "user_id", name="uq_enrollments_course_user"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True)
