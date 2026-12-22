@@ -140,4 +140,50 @@ void main() {
     expect(await DioClient.getAccessToken(), isNull);
     expect(await DioClient.getRefreshToken(), isNull);
   });
+
+  group('AuthRepository.logout', () {
+    late Map<String, String> mockStorage;
+
+    setUp(() {
+      mockStorage = {};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureStorageChannel, (call) async {
+        final args = call.arguments as Map;
+        final key = args['key'] as String;
+        if (call.method == 'write') mockStorage[key] = args['value'] as String;
+        if (call.method == 'read') return mockStorage[key];
+        if (call.method == 'delete') mockStorage.remove(key);
+        return null;
+      });
+    });
+
+    Future<Object?> logoutAndCaptureBody() async {
+      Object? sentBody = 'not sent';
+      final dio = Dio()
+        ..httpClientAdapter = _MockHttpClientAdapter((options) {
+          expect(options.path, '/auth/logout');
+          sentBody = options.data;
+          return {'data': {'message': 'Logged out successfully.'}};
+        });
+      await AuthRepository(dio: dio).logout();
+      return sentBody;
+    }
+
+    test('revokes the refresh token when biometric sign-in is off', () async {
+      await DioClient.saveTokens('access', 'refresh-1');
+
+      expect(await logoutAndCaptureBody(), {'refresh_token': 'refresh-1'});
+      expect(await DioClient.getRefreshToken(), isNull);
+    });
+
+    test('keeps the refresh token for biometric sign-in', () async {
+      await DioClient.saveTokens('access', 'refresh-1');
+      await DioClient.saveBiometricRefreshToken('a@b.pk', 'refresh-1');
+
+      expect(await logoutAndCaptureBody(), isNull);
+      expect(await DioClient.getRefreshToken(), isNull);
+      expect((await DioClient.getBiometricCreds())?['refresh_token'],
+          'refresh-1');
+    });
+  });
 }

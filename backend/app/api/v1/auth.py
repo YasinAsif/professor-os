@@ -12,7 +12,7 @@ from app.core.dependencies import get_current_user
 from app.db.base import get_db
 from app.models.user import User
 from app.schemas.auth import (
-    ForgotPasswordRequest, LoginRequest, MessageResponse, RefreshRequest,
+    ForgotPasswordRequest, LoginRequest, LogoutRequest, MessageResponse, RefreshRequest,
     RegisterRequest, RegisterResponse, ResendVerificationRequest, ResetPasswordRequest, TokenResponse,
 )
 from app.services.auth_service import AuthService
@@ -121,20 +121,27 @@ async def refresh(body: RefreshRequest, db: Annotated[AsyncSession, Depends(get_
 async def logout(
     request: Request,
     user: Annotated[User, Depends(get_current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    body: LogoutRequest | None = None,
 ):
-    token = None
+    """Sign out this device only. DELETE /users/me/sessions signs out every device."""
+    from app.core.security import decode_token
+    from app.services.cache_service import blacklist_token
+
+    async def _revoke(token: str | None, token_type: str) -> None:
+        payload = decode_token(token) if token else None
+        if not payload or payload.get("type") != token_type or not payload.get("jti"):
+            return
+        # Never let one user revoke another user's token.
+        if str(payload.get("sub")) != str(user.id):
+            return
+        remaining = int(payload.get("exp", 0) - time.time())
+        await blacklist_token(payload["jti"], ttl_seconds=max(remaining, 60))
+
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.lower().startswith("bearer "):
-        token = auth_header.split(" ")[1]
-    if token:
-        from app.core.security import decode_token
-        payload = decode_token(token)
-        if payload and payload.get("jti"):
-            from app.services.cache_service import blacklist_token
-            await blacklist_token(payload["jti"], ttl_seconds=3600)
-    svc = AuthService(db)
-    await svc.revoke_all_sessions(user.id)
+        await _revoke(auth_header.split(" ")[1], "access")
+    # The client omits its refresh token when it keeps it for biometric sign-in.
+    await _revoke(body.refresh_token if body else None, "refresh")
     return MessageResponse(message="Logged out successfully.")
 
 

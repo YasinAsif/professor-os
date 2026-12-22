@@ -77,12 +77,23 @@ class AuthRepository {
       // Best-effort revocation; local tokens must always be cleared.
     } finally {
       await DioClient.clearTokens();
+      // Signing out everywhere revokes the biometric token as well.
+      await DioClient.clearBiometricCreds();
     }
   }
 
   Future<void> logout() async {
     try {
-      await _dio.post(ApiConstants.logout);
+      // Revoke this device's refresh token too, unless it is kept for
+      // biometric sign-in (it then stays behind the device's fingerprint).
+      final refresh = await DioClient.getRefreshToken();
+      final biometric = await DioClient.getBiometricCreds();
+      final keepForBiometric =
+          refresh != null && biometric?['refresh_token'] == refresh;
+      await _dio.post(
+        ApiConstants.logout,
+        data: keepForBiometric ? null : {'refresh_token': refresh},
+      );
     } catch (_) {
       // Do not fail local logout when offline or when access token is expired.
     } finally {

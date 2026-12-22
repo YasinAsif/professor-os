@@ -47,6 +47,12 @@ class DioClient {
     await _storage.delete(key: 'biometric_password');
   }
 
+  /// Forget biometric sign-in on this device.
+  static Future<void> clearBiometricCreds() async {
+    await _storage.delete(key: 'biometric_email');
+    await _storage.delete(key: 'biometric_refresh_token');
+  }
+
   /// Check if biometric credentials exist.
   static Future<Map<String, String>?> getBiometricCreds() async {
     await _storage.delete(key: 'biometric_password');

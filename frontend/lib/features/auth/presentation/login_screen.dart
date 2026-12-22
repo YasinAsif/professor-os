@@ -39,15 +39,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _checkBiometrics();
   }
 
-  Future<void> _checkBiometrics() async {
-    if (kIsWeb) return;
+  Future<bool> _deviceSupportsBiometrics() async {
+    if (kIsWeb) return false;
     try {
-      final canCheck = await _localAuth.canCheckBiometrics;
-      final isDeviceSupported = await _localAuth.isDeviceSupported();
+      return await _localAuth.canCheckBiometrics &&
+          await _localAuth.isDeviceSupported();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _checkBiometrics() async {
+    if (!await _deviceSupportsBiometrics()) return;
+    try {
       final creds = await DioClient.getBiometricCreds();
-      if (canCheck && isDeviceSupported && creds != null) {
-        if (mounted) setState(() => _canUseBiometrics = true);
-      }
+      if (creds != null && mounted) setState(() => _canUseBiometrics = true);
     } catch (_) {}
   }
 
@@ -141,9 +147,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       setState(() => _loading = false);
       final refresh = await DioClient.getRefreshToken();
       TextInput.finishAutofillContext();
-      if (refresh != null) {
+      // Only keep a sign-in token after logout where a fingerprint guards it;
+      // on web or shared devices logout must revoke it instead.
+      if (refresh != null && await _deviceSupportsBiometrics()) {
         await DioClient.saveBiometricRefreshToken(
             _emailCtrl.text.trim(), refresh);
+      } else {
+        await DioClient.clearBiometricCreds();
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
