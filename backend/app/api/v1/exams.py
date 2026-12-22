@@ -226,6 +226,7 @@ async def auto_close_attempt(
             existing_sub.content = fallback_content
         if sub_file and not existing_sub.file_name:
             existing_sub.file_name = sub_file
+        new_sub = existing_sub
     else:
         sub_type_val = getattr(sub_type, "value", str(sub_type)).lower()
         if "." in sub_type_val:
@@ -243,6 +244,8 @@ async def auto_close_attempt(
         )
         db.add(new_sub)
 
+    from app.services.grading_pipeline import auto_mark_mcq
+    await auto_mark_mcq(assignment, new_sub)
     await db.flush()
     return True
 
@@ -905,6 +908,8 @@ async def submit_exam(
         )
         db.add(submission)
 
+    from app.services.grading_pipeline import auto_mark_mcq
+    await auto_mark_mcq(assignment, submission)
     await db.flush()
     return {
         "message": "Exam submitted successfully.",

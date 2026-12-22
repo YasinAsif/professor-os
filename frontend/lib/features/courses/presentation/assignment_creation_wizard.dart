@@ -885,6 +885,7 @@ class _WizardState extends ConsumerState<AssignmentCreationWizard> {
           return _mcqQuestions.isNotEmpty &&
               _mcqQuestions.every((q) =>
                   q.questionCtrl.text.trim().isNotEmpty &&
+                  q.correctIndex >= 0 &&
                   q.optionCtrls[q.correctIndex].text.trim().isNotEmpty);
         }
         return _mainQuestions.isNotEmpty &&
@@ -4232,7 +4233,7 @@ class _McqQuestion {
   _McqQuestion()
       : questionCtrl = TextEditingController(),
         optionCtrls = List.generate(4, (_) => TextEditingController()),
-        correctIndex = 0;
+        correctIndex = -1; // nothing chosen until the professor picks one
 
   void dispose() {
     questionCtrl.dispose();
@@ -4241,11 +4242,17 @@ class _McqQuestion {
     }
   }
 
-  Map<String, dynamic> toJson() => {
-        'question': questionCtrl.text.trim(),
-        'options': optionCtrls.map((c) => c.text.trim()).toList(),
-        'correct': correctIndex,
-      };
+  /// Blank options are dropped here, so students and the key count the same list.
+  Map<String, dynamic> toJson() {
+    final filled =
+        optionCtrls.where((c) => c.text.trim().isNotEmpty).toList();
+    return {
+      'question': questionCtrl.text.trim(),
+      'options': filled.map((c) => c.text.trim()).toList(),
+      'correct':
+          correctIndex < 0 ? -1 : filled.indexOf(optionCtrls[correctIndex]),
+    };
+  }
 }
 
 class _RubricLevel {

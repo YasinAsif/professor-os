@@ -325,7 +325,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     final pending = _submissions.where((s) => s['status'] == 'pending').length;
     if (pending == 0) return;
 
-    final confirm = await showDialog<bool>(
+    final confirm = _isMcq || await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(
@@ -351,9 +351,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
           ),
         ],
       ),
-    );
+    ) == true;
 
-    if (confirm != true) return;
+    if (!confirm) return;
 
     setState(() => _batchGrading = true);
     try {
@@ -362,8 +362,9 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       final count = res['graded_count'] ?? 0;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(
-              '✓ Successfully AI-graded $count submissions against rubric.'),
+          content: Text(_isMcq
+              ? 'Marked $count submissions from the answer key.'
+              : '✓ Successfully AI-graded $count submissions against rubric.'),
           backgroundColor: AppColors.successGreen,
         ));
         await _loadSubmissions();
@@ -371,7 +372,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Batch AI grading failed: ${ErrorParser.parse(e)}'),
+          content: Text('Batch grading failed: ${ErrorParser.parse(e)}'),
           backgroundColor: AppColors.dangerRose,
         ));
       }
@@ -532,7 +533,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                     ),
                     const SizedBox(height: 16),
                     // AI Evaluation Action Card
-                    Container(
+                    if (!_isMcq) Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -3325,6 +3326,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                             assignmentId: widget.assignmentId,
                             assignmentDescription:
                                 _assignment?['description'] as String?,
+                            isMcq: _isMcq,
                             maxMarks: (_assignment?['max_marks'] as num?)
                                     ?.toDouble() ??
                                 100.0,
@@ -3377,12 +3379,18 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                               height: 14,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.auto_awesome,
-                              size: 16, color: Colors.white),
+                          : Icon(
+                              _isMcq
+                                  ? Icons.fact_check_outlined
+                                  : Icons.auto_awesome,
+                              size: 16,
+                              color: Colors.white),
                       label: Text(
-                        _batchGrading
-                            ? 'AI Batch Grading...'
-                            : 'Batch AI Grade ($pendingCount Pending)',
+                        _isMcq
+                            ? 'Mark from Answer Key ($pendingCount Pending)'
+                            : _batchGrading
+                                ? 'AI Batch Grading...'
+                                : 'Batch AI Grade ($pendingCount Pending)',
                         style: GoogleFonts.ibmPlexSans(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -3746,7 +3754,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                           ),
                                           datePill,
                                           gradeBtn,
-                                          aiBtn,
+                                          if (!_isMcq) aiBtn,
                                         ],
                                       ),
                                     ],
@@ -3771,7 +3779,7 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
                                               const SizedBox(width: 12),
                                               gradeBtn,
                                               const SizedBox(width: 6),
-                                              aiBtn,
+                                              if (!_isMcq) aiBtn,
                                             ],
                                           ),
                                         ),
@@ -3801,6 +3809,10 @@ class _AssignmentDetailScreenState extends ConsumerState<AssignmentDetailScreen>
       ),
     );
   }
+
+  /// MCQs are marked from the answer key on submit, so AI is never offered.
+  bool get _isMcq =>
+      _assignment?['type']?.toString().toLowerCase() == 'mcq';
 
   bool get _isTimedExam {
     final type = _assignment?['type']?.toString().toLowerCase() ?? '';
@@ -7464,6 +7476,7 @@ class SpeedGraderScreen extends ConsumerStatefulWidget {
   final int initialIndex;
   final int assignmentId;
   final String? assignmentDescription;
+  final bool isMcq;
   final double maxMarks;
   final Function(int index, Map<String, dynamic> updatedSub) onSave;
 
@@ -7473,6 +7486,7 @@ class SpeedGraderScreen extends ConsumerStatefulWidget {
     required this.initialIndex,
     required this.assignmentId,
     this.assignmentDescription,
+    this.isMcq = false,
     this.maxMarks = 100.0,
     required this.onSave,
   });
@@ -8471,15 +8485,17 @@ class _SpeedGraderScreenState extends ConsumerState<SpeedGraderScreen> {
                       ),
                       const SizedBox(height: 20),
 
-                      SecondaryButton(
-                        label: _aiGrading
-                            ? 'AI Evaluating...'
-                            : 'Auto-Grade with AI',
-                        isLoading: _aiGrading,
-                        width: double.infinity,
-                        onPressed: _aiGrading ? null : _runAiGrade,
-                      ),
-                      const SizedBox(height: 12),
+                      if (!widget.isMcq) ...[
+                        SecondaryButton(
+                          label: _aiGrading
+                              ? 'AI Evaluating...'
+                              : 'Auto-Grade with AI',
+                          isLoading: _aiGrading,
+                          width: double.infinity,
+                          onPressed: _aiGrading ? null : _runAiGrade,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
 
                       PrimaryButton(
                         label: 'Save Grade & Comments',

@@ -56,7 +56,8 @@ bool _selected(WidgetTester tester, String criterion, String level) =>
     tester.widget<ChoiceChip>(_chip(criterion, level)).selected;
 
 Future<_GradeServer> _open(
-    WidgetTester tester, List<Map<String, dynamic>> submissions) async {
+    WidgetTester tester, List<Map<String, dynamic>> submissions,
+    {bool isMcq = false}) async {
   FlutterSecureStorage.setMockInitialValues({});
   final server = _GradeServer();
   DioClient.instance.httpClientAdapter = server;
@@ -75,6 +76,7 @@ Future<_GradeServer> _open(
         submissions: submissions,
         initialIndex: 0,
         assignmentId: 1,
+        isMcq: isMcq,
         maxMarks: 10,
         onSave: (_, __) {},
       ),
@@ -96,6 +98,16 @@ Map<String, dynamic> _submission(int id, {Object? metadata}) => {
     };
 
 void main() {
+  testWidgets('AI grading is offered for written work but never for MCQs',
+      (tester) async {
+    await _open(tester, [_submission(1)]);
+    expect(find.text('Auto-Grade with AI'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _open(tester, [_submission(1)], isMcq: true);
+    expect(find.text('Auto-Grade with AI'), findsNothing);
+    expect(find.text('Save Grade & Comments'), findsOneWidget);
+  });
+
   testWidgets('reopening a graded submission shows the saved rubric levels',
       (tester) async {
     await _open(tester, [

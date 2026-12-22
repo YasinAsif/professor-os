@@ -22,6 +22,7 @@ from app.models.submission import Submission
 from sqlalchemy import select
 import json
 import re
+from datetime import datetime, timezone
 
 
 _STUDENT_SECRET_KEYS = (
@@ -278,6 +279,14 @@ async def get_assignment(
                 latest_sub = sub_res.scalars().first()
                 is_graded = latest_sub is not None and latest_sub.status == SubmissionStatus.GRADED.value
                 show_answers = is_graded and bool(getattr(assignment, "show_results_after", True))
+                if show_answers and latest_sub.graded_by_id is None:
+                    # Marked automatically on submit: hold the key while classmates can still answer.
+                    deadline = assignment.deadline
+                    if deadline and deadline.tzinfo is None:
+                        deadline = deadline.replace(tzinfo=timezone.utc)
+                    show_answers = assignment.status == "closed" or bool(
+                        deadline and not assignment.allow_late and datetime.now(timezone.utc) > deadline
+                    )
                 if not show_answers:
                     resp.description = _sanitize_mcq_description(resp.description)
         return resp

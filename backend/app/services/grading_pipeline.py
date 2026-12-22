@@ -12,6 +12,8 @@ Features:
 
 import json
 import logging
+import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
@@ -651,17 +653,19 @@ def grade_submission_task(
         raise self.retry(exc=exc)
 
 
-def grade_mcq_submission(assignment, submission) -> dict:
-    """Deterministic MCQ grading. Auto-scores choices against answer key; bypasses LLM.
-    Supports both JSON and human-readable plaintext answers ("Question 1: Option A").
-    """
-    import json
-    import re
-    from datetime import datetime, timezone
+def _option_index(value, options) -> Optional[int]:
+    """Position of an answer given as an index, a letter (A-E) or the option's own text."""
+    text = str(value if value is not None else "").strip().lower()
+    if re.fullmatch(r"\d+", text):
+        return int(text)
+    if re.fullmatch(r"[a-e]", text):
+        return ord(text) - ord("a")
+    labels = [str(o.get("text", "") if isinstance(o, dict) else o).strip().lower() for o in options]
+    return labels.index(text) if text and text in labels else None
 
-    sub_type = str(getattr(submission, "submission_type", "") or "").lower()
-    raw_content = getattr(submission, "content", "") or ""
 
+def mcq_answer_key(assignment) -> list[tuple[list, int]]:
+    """(options, correct option index) per question, or [] unless every question has both."""
     desc = getattr(assignment, "description", "") or ""
     questions = []
     if desc.strip().startswith("{") and desc.strip().endswith("}"):
@@ -696,17 +700,67 @@ def grade_mcq_submission(assignment, submission) -> dict:
                 questions.append({
                     "question": prompt,
                     "options": options,
-                    "correct": correct if correct is not None else 0
+                    "correct": correct
                 })
+
+    key = []
+    for q in questions if isinstance(questions, list) else []:
+        options = q.get("options") if isinstance(q, dict) else None
+        if not isinstance(options, list) or len(options) < 2:
+            return []
+        correct = q.get("correct")
+        if correct is None:
+            correct = q.get("answer")
+        if correct is None:
+            correct = next((i for i, o in enumerate(options) if isinstance(o, dict) and o.get("is_correct")), None)
+        index = _option_index(correct, options)
+        if index is None or index >= len(options):
+            return []
+        key.append((options, index))
+    return key
+
+
+def _mcq_manual_review(submission, message: str) -> dict:
+    submission.status = "needs_review"
+    submission.score = None
+    submission.feedback = f"{message} Requires manual review."
+    return {
+        "status": "needs_review",
+        "mode": "manual_review",
+        "submission_id": getattr(submission, "id", None),
+        "needs_review": True,
+        "message": message,
+    }
+
+
+# What the exam endpoints store when a student hands in nothing.
+_NO_ANSWER_MARKERS = ("// [Time Expired", "[Submitted with empty response]", "[No answers selected]")
+
+
+def grade_mcq_submission(assignment, submission) -> dict:
+    """Mark MCQ choices against the professor's correct options. No AI involved.
+    Supports both JSON and human-readable plaintext answers ("Question 1: Option A").
+    """
+    raw_content = (getattr(submission, "content", "") or "").strip()
+    if raw_content.startswith(_NO_ANSWER_MARKERS):
+        raw_content = ""
+    answer_key = mcq_answer_key(assignment)
+    if not answer_key:
+        return _mcq_manual_review(submission, "This quiz has no complete answer key.")
 
     student_choices = {}
     if raw_content:
         try:
             parsed = json.loads(raw_content)
             if isinstance(parsed, dict):
+                for wrapper in ("answers", "data"):
+                    if isinstance(parsed.get(wrapper), dict):
+                        parsed = parsed[wrapper]
                 student_choices = {str(k): v for k, v in parsed.items()}
             elif isinstance(parsed, list):
                 student_choices = {str(i): v for i, v in enumerate(parsed)}
+            if parsed in ({}, []):
+                raw_content = ""
         except Exception:
             pass
 
@@ -721,94 +775,19 @@ def grade_mcq_submission(assignment, submission) -> dict:
                 if single_match:
                     student_choices["0"] = single_match.group(1).strip()
 
-    if not student_choices and raw_content.strip():
-        # Fallback to manual review if content cannot be parsed
-        submission.status = "needs_review"
-        submission.score = None
-        submission.feedback = "MCQ answer format unreadable; requires manual review."
-        return {
-            "status": "needs_review",
-            "mode": "manual_review",
-            "submission_id": getattr(submission, "id", None),
-            "needs_review": True,
-            "message": "MCQ answer format unreadable.",
-        }
+    if raw_content and not any(k.isdigit() for k in student_choices):
+        return _mcq_manual_review(submission, "MCQ answer format unreadable.")
 
-    total_q = len(questions)
-    correct_count = 0
-    letter_to_idx = {'a': 0, 'b': 1, 'c': 2, 'd': 3, 'e': 4}
+    # Older clients counted options from 1. Only a choice equal to the option count proves it.
+    chosen = [_option_index(student_choices.get(str(i)), opts) for i, (opts, _) in enumerate(answer_key)]
+    numeric = [str(student_choices.get(str(i))).strip().isdigit() for i in range(len(answer_key))]
+    if 0 not in chosen and any(n and c == len(opts) for n, c, (opts, _) in zip(numeric, chosen, answer_key)):
+        chosen = [c - 1 if n else c for n, c in zip(numeric, chosen)]
 
-    # Detect if the submission is using 1-based indexing from legacy clients
-    is_one_based = False
-    has_zero = any(str(v).strip() == "0" for v in student_choices.values() if v is not None)
-    if not has_zero:
-        for idx_check, q_check in enumerate(questions):
-            ch = student_choices.get(str(idx_check))
-            if ch is not None and str(ch).strip().isdigit():
-                c_val = int(str(ch).strip())
-                opts = q_check.get("options") or []
-                if opts and c_val == len(opts):
-                    is_one_based = True
-                    break
-
-    if total_q > 0:
-        for idx, q in enumerate(questions):
-            correct_ans = q.get("correct")
-            if correct_ans is None:
-                correct_ans = q.get("answer")
-            if correct_ans is None and isinstance(q.get("options"), list):
-                for opt_idx, opt in enumerate(q["options"]):
-                    if isinstance(opt, dict) and opt.get("is_correct"):
-                        correct_ans = opt_idx
-                        break
-
-            chosen = student_choices.get(str(idx))
-            if chosen is not None and correct_ans is not None:
-                matched = False
-                c_str = str(chosen).strip().lower()
-                ans_str = str(correct_ans).strip().lower()
-                c_int = None
-                ans_int = None
-                try:
-                    c_int = int(c_str)
-                except ValueError:
-                    pass
-                try:
-                    ans_int = int(ans_str)
-                except ValueError:
-                    pass
-
-                if is_one_based and c_int is not None:
-                    c_int = c_int - 1
-                    c_str = str(c_int)
-
-                # 1. Exact integer match (e.g. 0 == 0)
-                if c_int is not None and ans_int is not None and c_int == ans_int:
-                    matched = True
-                # 2. Exact string match (e.g. 'a' == 'a')
-                elif c_str == ans_str:
-                    matched = True
-                else:
-                    c_letter_idx = letter_to_idx.get(c_str)
-                    ans_letter_idx = letter_to_idx.get(ans_str)
-                    # 3. Student sent letter 'a', correct was index 0
-                    if c_letter_idx is not None and ans_int is not None and c_letter_idx == ans_int:
-                        matched = True
-                    # 4. Correct was letter 'a', student sent index 0
-                    elif ans_letter_idx is not None and c_int is not None and c_int == ans_letter_idx:
-                        matched = True
-                    # 5. Both are letters
-                    elif c_letter_idx is not None and ans_letter_idx is not None and c_letter_idx == ans_letter_idx:
-                        matched = True
-
-                if matched:
-                    correct_count += 1
-
-        max_m = float(getattr(assignment, "max_marks", 100.0) or 100.0)
-        score = round((correct_count / total_q) * max_m, 2)
-    else:
-        max_m = float(getattr(assignment, "max_marks", 100.0) or 100.0)
-        score = 0.0
+    total_q = len(answer_key)
+    correct_count = sum(c == correct for c, (_, correct) in zip(chosen, answer_key))
+    max_m = float(getattr(assignment, "max_marks", 100.0) or 100.0)
+    score = round((correct_count / total_q) * max_m, 2)
 
     submission.score = score
     submission.status = "graded"
@@ -831,6 +810,23 @@ def grade_mcq_submission(assignment, submission) -> dict:
         "submission_id": getattr(submission, "id", None),
         "feedback": submission.feedback,
     }
+
+
+async def auto_mark_mcq(assignment, submission) -> None:
+    """Mark a just-submitted MCQ from the professor's correct options.
+
+    Leaves it pending when it is not a pure MCQ or its answer key is incomplete.
+    """
+    kind = str(getattr(assignment.type, "value", assignment.type) or "").lower()
+    sub_kind = (submission.submission_type or "").lower()
+    if submission.status != "pending" or sub_kind == "file" or "mcq" not in (kind, sub_kind):
+        return
+    if not mcq_answer_key(assignment):
+        return
+    if grade_mcq_submission(assignment, submission)["status"] == "graded":
+        apply_late_penalty_if_applicable(assignment, submission)
+        from app.services.cache_service import cache_delete
+        await cache_delete(f"analytics:{assignment.course_id}")
 
 
 def late_penalty_for(assignment, submitted_at) -> tuple[int, float]:

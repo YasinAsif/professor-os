@@ -270,6 +270,7 @@ async def test_mcq_answer_key_locked_while_pending(prod_db):
 
     sub.status = SubmissionStatus.GRADED.value
     sub.score = 10.0
+    sub.graded_by_id = env["prof1"].id
     await prod_db.commit()
 
     resp_graded = await get_assignment(course_id=env["course"].id, aid=a.id, user=env["stu"], db=prod_db)

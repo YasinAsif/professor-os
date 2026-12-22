@@ -467,7 +467,12 @@ async def trigger_ai_grading(
         if submission.status == "graded":
             apply_late_penalty_if_applicable(assignment, submission)
             submission.graded_by_id = user.id
+            mcq_res["score"] = submission.score
+        if preview_only:
+            await db.rollback()
+            return mcq_res
         await db.commit()
+        await svc._recompute_analytics(submission.assignment_id)
         return mcq_res
 
     # 3.2: Deterministic + Hybrid Coding grading (pure programming or mixed coding+written exams)

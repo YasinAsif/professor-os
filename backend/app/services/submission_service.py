@@ -63,6 +63,8 @@ class SubmissionService:
         auto_submitted: Optional[bool] = None,
     ) -> Submission:
         """Create or update a student's submission (one per student per assignment)."""
+        from app.services.grading_pipeline import auto_mark_mcq
+
         if auto_submitted is None:
             auto_submitted = bool(getattr(data, "auto_submitted", False))
         # Check assignment exists and is published
@@ -97,6 +99,7 @@ class SubmissionService:
             existing.graded_by_id = None
             existing.graded_at = None
             existing.submitted_at = datetime.now(timezone.utc)
+            await auto_mark_mcq(assignment, existing)
             await self.db.flush()
             return existing
 
@@ -110,7 +113,10 @@ class SubmissionService:
         )
         self.db.add(submission)
         await self.db.flush()
-        return await self._reload(submission.id)
+        submission = await self._reload(submission.id)
+        await auto_mark_mcq(assignment, submission)
+        await self.db.flush()
+        return submission
 
     async def save_file(
         self,
